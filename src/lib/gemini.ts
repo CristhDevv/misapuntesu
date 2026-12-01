@@ -74,14 +74,33 @@ export async function generateContentResilient(
 
   let lastError: unknown = null;
 
+  const withTimeout = <T>(promise: Promise<T>, ms: number, modelName: string): Promise<T> =>
+    Promise.race([
+      promise,
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error(`Tiempo de espera agotado (${modelName}).`)), ms)
+      ),
+    ]);
+
   for (const m of candidateModels) {
     try {
       const model = genAI.getGenerativeModel({ model: m });
-      const result = await model.generateContent(prompt);
+      const result = await withTimeout(model.generateContent(prompt), 12000, m);
       return result.response.text();
     } catch (err: unknown) {
       lastError = err;
-      // Continuar al siguiente modelo disponible ante cualquier error (404, deprecado, quota, etc.)
+      const msg = (err as Error)?.message || String(err);
+      if (
+        msg.includes("API_KEY_INVALID") ||
+        msg.includes("API key not valid") ||
+        msg.includes("401") ||
+        msg.includes("403")
+      ) {
+        throw new Error(
+          "La API Key de Gemini no es válida o no tiene permisos. Revísala en Configurar."
+        );
+      }
+      // Continuar al siguiente modelo disponible ante 404, deprecado, timeout o cuota
       continue;
     }
   }

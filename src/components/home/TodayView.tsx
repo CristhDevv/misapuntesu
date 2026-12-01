@@ -187,18 +187,21 @@ export function TodayView({ data }: TodayViewProps) {
   const [taskDescription, setTaskDescription] = useState("");
   const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
 
-  const handleGenerateBriefing = () => {
+  const handleGenerateBriefing = async () => {
     setIsBriefingLoading(true);
     setBriefingError(null);
-    startTransition(async () => {
+    try {
       const res = await generateDailyBriefingAction();
-      setIsBriefingLoading(false);
       if (res.success) {
         setBriefing(res.data);
       } else {
         setBriefingError(res.error || "No se pudo generar el briefing con Gemini.");
       }
-    });
+    } catch (err: unknown) {
+      setBriefingError((err as Error)?.message || "No se pudo generar el briefing con Gemini.");
+    } finally {
+      setIsBriefingLoading(false);
+    }
   };
 
   const handleToggleHabit = (blockId: string) => {

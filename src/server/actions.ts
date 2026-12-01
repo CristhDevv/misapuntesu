@@ -751,7 +751,7 @@ export async function generateFlashcardsAction(noteId: string): Promise<
 
     safeRevalidate("/");
     safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
-    return { success: true, data: newCards };
+    return { success: true, data: updated };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }

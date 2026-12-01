@@ -72,6 +72,7 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
     },
   ]);
   const [input, setInput] = useState("");
+  const [isSending, setIsSending] = useState(false);
   const [isPending, startTransition] = useTransition();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -101,7 +102,7 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
     overrideMode?: "default" | "exercise"
   ) => {
     const promptText = (textToSend || input).trim();
-    if (!promptText || isPending) return;
+    if (!promptText || isSending) return;
     const modeToUse = overrideMode || copilotMode;
 
     const userMsg: Message = {
@@ -112,8 +113,9 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
 
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setIsSending(true);
 
-    startTransition(async () => {
+    try {
       const history = messages
         .filter((m) => m.id !== "welcome")
         .map((m) => ({ role: m.role, content: m.content }));
@@ -145,7 +147,16 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
         };
         setMessages((prev) => [...prev, errorMsg]);
       }
-    });
+    } catch (err: unknown) {
+      const errorMsg: Message = {
+        id: "err_" + Date.now(),
+        role: "model",
+        content: `⚠️ Error: ${(err as Error)?.message || "No se pudo conectar con Gemini."}`,
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleSaveSuggestedError = async (msgId: string, errPayload: SuggestedErrorPayload) => {
@@ -316,7 +327,7 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
             );
           })}
 
-          {isPending && (
+          {(isPending || isSending) && (
             <div className="flex gap-2.5 items-center">
               <span className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#007AFF] to-[#AF52DE] text-white flex items-center justify-center text-xs shrink-0 shadow-2xs animate-pulse">
                 ✨

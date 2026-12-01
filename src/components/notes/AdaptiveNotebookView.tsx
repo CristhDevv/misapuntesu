@@ -596,12 +596,12 @@ export function AdaptiveNotebookView({
     analogySuggestion: string;
   } | null>(null);
 
-  const handleGenerateFlashcards = () => {
+  const handleGenerateFlashcards = async () => {
+    if (isAiLoading !== null) return;
     setIsAiLoading("flashcards");
     setAiBannerMsg(null);
-    startTransition(async () => {
+    try {
       const res = await generateFlashcardsAction(note.id);
-      setIsAiLoading(null);
       if (res.success) {
         setFlashcards(res.data);
         setStudyMethod("ACTIVE_RECALL");
@@ -610,15 +610,21 @@ export function AdaptiveNotebookView({
       } else {
         setAiBannerMsg(`⚠️ ${res.error || "No se pudieron generar las preguntas con Gemini"}`);
       }
-    });
+    } catch (err: unknown) {
+      setAiBannerMsg(
+        `⚠️ ${(err as Error)?.message || "Error de conexión al generar preguntas con Gemini."}`
+      );
+    } finally {
+      setIsAiLoading(null);
+    }
   };
 
-  const handleStructureCornell = () => {
+  const handleStructureCornell = async () => {
+    if (isAiLoading !== null) return;
     setIsAiLoading("cornell");
     setAiBannerMsg(null);
-    startTransition(async () => {
+    try {
       const res = await structureCornellAction(note.id);
-      setIsAiLoading(null);
       if (res.success) {
         setCornellCues(res.data.cornellCues);
         setCornellSummary(res.data.cornellSummary);
@@ -628,22 +634,34 @@ export function AdaptiveNotebookView({
       } else {
         setAiBannerMsg(`⚠️ ${res.error || "No se pudo estructurar el método Cornell"}`);
       }
-    });
+    } catch (err: unknown) {
+      setAiBannerMsg(
+        `⚠️ ${(err as Error)?.message || "Error de conexión al estructurar con Gemini."}`
+      );
+    } finally {
+      setIsAiLoading(null);
+    }
   };
 
-  const handleEvaluateFeynman = () => {
+  const handleEvaluateFeynman = async () => {
+    if (isAiLoading !== null) return;
     setIsAiLoading("feynman");
     setAiBannerMsg(null);
-    startTransition(async () => {
+    try {
       const res = await evaluateFeynmanAction(note.id);
-      setIsAiLoading(null);
       if (res.success) {
         setFeynmanFeedback(res.data);
         setStudyMethod("FEYNMAN");
       } else {
         setAiBannerMsg(`⚠️ ${res.error || "No se pudo evaluar con la técnica Feynman"}`);
       }
-    });
+    } catch (err: unknown) {
+      setAiBannerMsg(
+        `⚠️ ${(err as Error)?.message || "Error de conexión al evaluar con Gemini."}`
+      );
+    } finally {
+      setIsAiLoading(null);
+    }
   };
 
   // Debounced auto-save resiliente con contingencia offline y sincronización
