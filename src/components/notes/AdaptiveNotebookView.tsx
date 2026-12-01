@@ -16,6 +16,9 @@ import {
   Sparkles,
   HelpCircle,
   Lightbulb,
+  Brain,
+  History,
+  Columns2,
 } from "lucide-react";
 import {
   STUDY_METHODS,
@@ -29,6 +32,7 @@ import {
   generateFlashcardsAction,
   structureCornellAction,
   evaluateFeynmanAction,
+  saveRecallAttemptAction,
 } from "@/server/actions";
 import { ShareNoteModal } from "./ShareNoteModal";
 import {
@@ -65,6 +69,12 @@ interface AdaptiveNotebookProps {
     feynmanExample: string;
     flashcardsJson: string;
     attachmentsJson: string;
+    recallAttempts?: Array<{
+      id: string;
+      recalledText: string;
+      outcome: string;
+      createdAt: Date | string;
+    }>;
     subject: {
       id: string;
       name: string;
@@ -117,6 +127,15 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
   // Estado de autoguardado resiliente
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "offline_saved">("saved");
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Estado Modo "Recuerdo Activo" (Probarme)
+  const [recallMode, setRecallMode] = useState<"idle" | "writing" | "comparing">("idle");
+  const [recallText, setRecallText] = useState("");
+  const [isSavingRecall, setIsSavingRecall] = useState(false);
+  const [lastAttempt, setLastAttempt] = useState<{
+    outcome: string;
+    createdAt: Date | string;
+  } | null>(() => note.recallAttempts?.[0] || null);
 
   // Helper para persistencia inmediata en LocalStorage ante apagón o caída de red
   const persistNoteDraft = (updatedFields: Record<string, unknown>, isSynced: boolean) => {
@@ -204,6 +223,103 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
   }, [note.id]);
+
+  // Modo "Recuerdo Activo" (Probarme)
+  const handleOpenRecallTest = () => {
+    try {
+      const savedDraft = localStorage.getItem(`misapuntesu_recall_draft_${note.id}`);
+      setRecallText(savedDraft || "");
+    } catch {
+      setRecallText("");
+    }
+    setRecallMode("writing");
+  };
+
+  const handleRecallTextChange = (val: string) => {
+    setRecallText(val);
+    try {
+      localStorage.setItem(`misapuntesu_recall_draft_${note.id}`, val);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleFinishRecallAttempt = async (outcome: "GOOD" | "REGULAR" | "BAD") => {
+    if (isSavingRecall) return;
+    setIsSavingRecall(true);
+
+    const masteryMap: Record<"GOOD" | "REGULAR" | "BAD", MasteryLevelKey> = {
+      GOOD: "GREEN_READY",
+      REGULAR: "YELLOW_MEDIUM",
+      BAD: "RED_HARD",
+    };
+    const nextMastery = masteryMap[outcome];
+    const nowIso = new Date().toISOString();
+
+    // Respaldo inmediato en localStorage
+    try {
+      const key = `misapuntesu_recall_history_${note.id}`;
+      const prev = JSON.parse(localStorage.getItem(key) || "[]");
+      prev.unshift({ outcome, recalledText: recallText, createdAt: nowIso });
+      localStorage.setItem(key, JSON.stringify(prev.slice(0, 20)));
+      localStorage.removeItem(`misapuntesu_recall_draft_${note.id}`);
+    } catch {
+      // Ignore storage errors
+    }
+
+    setMasteryLevel(nextMastery);
+    setLastAttempt({ outcome, createdAt: nowIso });
+
+    await saveRecallAttemptAction(note.id, recallText, outcome);
+    setIsSavingRecall(false);
+    setRecallMode("idle");
+    setRecallText("");
+    router.refresh();
+  };
+
+  const getOriginalNoteSections = () => {
+    const sections: Array<{ label: string; text: string }> = [];
+    if (freeContent.trim()) {
+      sections.push({ label: "Apuntes", text: freeContent.trim() });
+    }
+    if (cornellCues.trim()) {
+      sections.push({ label: "Ideas clave (Cornell)", text: cornellCues.trim() });
+    }
+    if (cornellSummary.trim()) {
+      sections.push({ label: "Resumen", text: cornellSummary.trim() });
+    }
+    if (feynmanSimple.trim()) {
+      sections.push({ label: "Explicación simple (Feynman)", text: feynmanSimple.trim() });
+    }
+    if (feynmanExample.trim()) {
+      sections.push({ label: "Ejemplo / Analogía", text: feynmanExample.trim() });
+    }
+    if (flashcards.length > 0 && sections.length === 0) {
+      sections.push({
+        label: "Tarjetas Pregunta-Respuesta",
+        text: flashcards.map((c) => `• ${c.question}\n  → ${c.answer}`).join("\n\n"),
+      });
+    }
+    return sections;
+  };
+
+  const outcomeLabel = (outcome: string) => {
+    if (outcome === "GOOD") return "Bien";
+    if (outcome === "REGULAR") return "Regular";
+    return "Mal";
+  };
+
+  const formatAttemptDate = (d: Date | string) => {
+    try {
+      return new Date(d).toLocaleDateString("es-ES", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    } catch {
+      return "";
+    }
+  };
 
   // Estado de Active Recall (revelar respuestas)
   const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({});
@@ -457,6 +573,21 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             })}
           </div>
 
+          {/* Botón Modo Recuerdo Activo (Probarme) */}
+          <button
+            type="button"
+            onClick={() => (recallMode === "idle" ? handleOpenRecallTest() : setRecallMode("idle"))}
+            className={`min-h-[36px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all shadow-2xs active:scale-95 ${
+              recallMode !== "idle"
+                ? "bg-[#1C1C1E] text-white"
+                : "bg-[#007AFF] hover:bg-[#0066D6] text-white"
+            }`}
+            title="Ocultar el apunte y probar cuánto recuerdas"
+          >
+            <Brain className="w-3.5 h-3.5" />
+            <span>{recallMode !== "idle" ? "Salir de prueba" : "Probarme"}</span>
+          </button>
+
           {/* Botón Pasar el Apunte (Compartir) */}
           <button
             onClick={() => setShareModalOpen(true)}
@@ -470,7 +601,7 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
       </div>
 
       {/* 2. Título Editable estilo Apple Notes */}
-      <div>
+      <div className="space-y-1.5">
         <input
           type="text"
           value={title}
@@ -481,7 +612,130 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
           placeholder="Título del apunte de clase..."
           className="w-full text-2xl sm:text-3xl font-bold text-[#1C1C1E] tracking-tight bg-transparent border-none p-0 focus:outline-hidden placeholder:text-[#8E8E93]/60"
         />
+
+        {lastAttempt && (
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#636366] bg-[#F2F2F7] px-2.5 py-1 rounded-full">
+            <History className="w-3.5 h-3.5 text-[#007AFF]" />
+            <span suppressHydrationWarning>
+              Último intento: {formatAttemptDate(lastAttempt.createdAt)} ·{" "}
+              <strong className="text-[#1C1C1E]">{outcomeLabel(lastAttempt.outcome)}</strong>
+            </span>
+          </div>
+        )}
       </div>
+
+      {/* MODO "RECUERDO ACTIVO" (PROBARME) */}
+      {recallMode !== "idle" ? (
+        <div className="space-y-5 animate-in fade-in duration-200">
+          {recallMode === "writing" ? (
+            <div className="bg-white rounded-3xl border border-black/10 shadow-xs p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#007AFF]">
+                    Modo Recuerdo Activo
+                  </p>
+                  <p className="text-xs text-[#636366] mt-0.5">
+                    El contenido del apunte está oculto. Escribe todo lo que recuerdas sobre este tema.
+                  </p>
+                </div>
+              </div>
+
+              <textarea
+                rows={9}
+                autoFocus
+                value={recallText}
+                onChange={(e) => handleRecallTextChange(e.target.value)}
+                placeholder="Escribe aquí lo que recuerdas con tus propias palabras..."
+                className="w-full p-4 rounded-2xl bg-[#F2F2F7] focus:bg-white border border-transparent focus:border-[#007AFF] outline-none text-sm leading-relaxed resize-y transition-all"
+              />
+
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRecallMode("idle")}
+                  className="min-h-[44px] px-4 rounded-2xl bg-[#F2F2F7] text-xs font-semibold text-[#1C1C1E]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecallMode("comparing")}
+                  className="min-h-[44px] px-5 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-all active:scale-95"
+                >
+                  <Columns2 className="w-4 h-4" />
+                  <span>Comparar</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-3xl border border-black/10 p-5 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF]">
+                    Tu respuesta
+                  </p>
+                  <div className="text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                    {recallText.trim() || "No escribiste respuesta en este intento."}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-black/10 p-5 space-y-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#34C759]">
+                    Apunte original
+                  </p>
+                  {getOriginalNoteSections().length === 0 ? (
+                    <p className="text-xs text-[#8E8E93] italic">
+                      Este apunte aún no tiene contenido escrito.
+                    </p>
+                  ) : (
+                    getOriginalNoteSections().map((sec, idx) => (
+                      <div key={idx} className="space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">
+                          {sec.label}
+                        </p>
+                        <p className="text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                          {sec.text}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl border border-black/10 p-5 space-y-3 text-center">
+                <p className="text-sm font-bold text-[#1C1C1E]">¿Cómo te fue?</p>
+                <div className="grid grid-cols-3 gap-2.5 max-w-md mx-auto">
+                  <button
+                    type="button"
+                    disabled={isSavingRecall}
+                    onClick={() => handleFinishRecallAttempt("GOOD")}
+                    className="min-h-[44px] px-3 rounded-2xl bg-[#34C759]/12 hover:bg-[#34C759]/20 text-[#1E7E34] text-xs font-bold transition-all active:scale-95"
+                  >
+                    Bien
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingRecall}
+                    onClick={() => handleFinishRecallAttempt("REGULAR")}
+                    className="min-h-[44px] px-3 rounded-2xl bg-[#FF9500]/12 hover:bg-[#FF9500]/20 text-[#B25E00] text-xs font-bold transition-all active:scale-95"
+                  >
+                    Regular
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingRecall}
+                    onClick={() => handleFinishRecallAttempt("BAD")}
+                    className="min-h-[44px] px-3 rounded-2xl bg-[#FF3B30]/10 hover:bg-[#FF3B30]/15 text-[#D70015] text-xs font-bold transition-all active:scale-95"
+                  >
+                    Mal
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* 3. Selector de Método de Estudio (Apple Segmented Control Fijo) */}
       <div className="space-y-2">
@@ -1138,6 +1392,8 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

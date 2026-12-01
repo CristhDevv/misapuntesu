@@ -303,6 +303,12 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
     include: {
       notes: {
         orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
+        include: {
+          recallAttempts: {
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          },
+        },
       },
       tasks: {
         orderBy: { dueDate: "asc" },
@@ -346,6 +352,10 @@ export async function getNoteById(id: string, explicitUserId?: string) {
           emoji: true,
           color: true,
         },
+      },
+      recallAttempts: {
+        orderBy: { createdAt: "desc" },
+        take: 5,
       },
     },
   });

@@ -1315,3 +1315,69 @@ export async function organizeLiveClassAction(
     return { success: false, error: (err as Error).message };
   }
 }
+
+// ============================================================================
+// 9. MODO RECUERDO ACTIVO ("PROBARME")
+// ============================================================================
+
+export async function saveRecallAttemptAction(
+  noteId: string,
+  recalledText: string,
+  outcome: "GOOD" | "REGULAR" | "BAD"
+): Promise<
+  ActionResponse<{
+    id: string;
+    outcome: "GOOD" | "REGULAR" | "BAD";
+    masteryLevel: "GREEN_READY" | "YELLOW_MEDIUM" | "RED_HARD";
+    createdAt: Date;
+  }>
+> {
+  try {
+    const user = await getCurrentUser();
+    const note = await prisma.notePage.findUnique({
+      where: { id: noteId },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!note || (user && note.subject.userId && note.subject.userId !== user.id)) {
+      return { success: false, error: "Apunte no encontrado." };
+    }
+
+    const masteryMap: Record<"GOOD" | "REGULAR" | "BAD", "GREEN_READY" | "YELLOW_MEDIUM" | "RED_HARD"> = {
+      GOOD: "GREEN_READY",
+      REGULAR: "YELLOW_MEDIUM",
+      BAD: "RED_HARD",
+    };
+    const nextMastery = masteryMap[outcome];
+
+    const [attempt] = await prisma.$transaction([
+      prisma.recallAttempt.create({
+        data: {
+          noteId: note.id,
+          recalledText: recalledText.trim(),
+          outcome,
+        },
+      }),
+      prisma.notePage.update({
+        where: { id: note.id },
+        data: { masteryLevel: nextMastery },
+      }),
+    ]);
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${note.subjectId}`);
+    safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
+
+    return {
+      success: true,
+      data: {
+        id: attempt.id,
+        outcome,
+        masteryLevel: nextMastery,
+        createdAt: attempt.createdAt,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}

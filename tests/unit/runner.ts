@@ -7,4 +7,5 @@ import "./auth.test";
 import "./pwa.test";
 import "./live.test";
 import "./spaced-repetition.test";
+import "./recall.test";
 import "./qa_full_suite.test";

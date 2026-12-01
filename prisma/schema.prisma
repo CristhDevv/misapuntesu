@@ -136,12 +136,27 @@ model NotePage {
   flashcardsJson  String   @default("[]") // JSON string de [{ id, question, answer, learned }]
   attachmentsJson String   @default("[]") // JSON string de [{ id, title, url, type }]
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  recallAttempts  RecallAttempt[]
 
   @@index([subjectId])
   @@index([masteryLevel])
   @@map("note_pages")
+}
+
+// 4.1 Intentos del Modo "Recuerdo Activo" (Probarme)
+model RecallAttempt {
+  id           String   @id @default(cuid())
+  noteId       String
+  note         NotePage @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  recalledText String   @default("")
+  outcome      String   // "GOOD" (Bien -> Verde), "REGULAR" (Regular -> Amarillo), "BAD" (Mal -> Rojo)
+  createdAt    DateTime @default(now())
+
+  @@index([noteId, createdAt])
+  @@map("recall_attempts")
 }
 
 // 5. Entregas, Trabajos y Parciales

@@ -85,6 +85,12 @@ interface SubjectDetailProps {
       flashcardsJson: string;
       attachmentsJson: string;
       updatedAt: Date;
+      recallAttempts?: Array<{
+        id: string;
+        recalledText: string;
+        outcome: string;
+        createdAt: Date | string;
+      }>;
     }>;
   };
   initialNoteId?: string;
