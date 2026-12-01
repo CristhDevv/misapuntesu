@@ -51,6 +51,7 @@ export function AISettingsModal({
   const [newMcpScopes, setNewMcpScopes] = useState("read,write");
   const [createdMcpToken, setCreatedMcpToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedConfig, setCopiedConfig] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -378,7 +379,42 @@ export function AISettingsModal({
                     className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
                   >
                     {copiedToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedToken ? "Copiada" : "Copiar"}</span>
+                    <span>{copiedToken ? "Copiada" : "Copiar clave"}</span>
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[10px] text-emerald-800">
+                    Para Cursor, Claude o cualquier cliente MCP remoto:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const origin =
+                        typeof window !== "undefined"
+                          ? window.location.origin
+                          : "https://misapuntesu.vercel.app";
+                      const configJson = JSON.stringify(
+                        {
+                          mcpServers: {
+                            misapuntesu: {
+                              url: `${origin}/api/mcp`,
+                              headers: {
+                                Authorization: `Bearer ${createdMcpToken}`,
+                              },
+                            },
+                          },
+                        },
+                        null,
+                        2
+                      );
+                      navigator.clipboard?.writeText(configJson);
+                      setCopiedConfig(true);
+                      setTimeout(() => setCopiedConfig(false), 2500);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[11px] font-semibold flex items-center gap-1 shrink-0 hover:bg-emerald-100"
+                  >
+                    {copiedConfig ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedConfig ? "Config copiada" : "Copiar config MCP"}</span>
                   </button>
                 </div>
               </div>
