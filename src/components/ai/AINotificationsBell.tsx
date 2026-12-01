@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
-import Link from "next/link";
+import { useState, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Sparkles, Bell, Check, Trash2, ArrowRight, ExternalLink, X } from "lucide-react";
 import {
   checkSmartAlertsAction,
@@ -25,10 +25,11 @@ interface AINotificationsBellProps {
 }
 
 export function AINotificationsBell({ initialCount = 0 }: AINotificationsBellProps) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(initialCount);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [isPending, startTransition] = useTransition();
 
   // Floating iOS toast alert
   const [floatingToast, setFloatingToast] = useState<NotificationItem | null>(null);
@@ -67,22 +68,42 @@ export function AINotificationsBell({ initialCount = 0 }: AINotificationsBellPro
     return () => clearInterval(interval);
   }, []);
 
-  const handleMarkRead = (id: string) => {
-    startTransition(async () => {
-      await markNotificationReadAction(id);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-    });
+  const handleMarkRead = async (id: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+    await markNotificationReadAction(id).catch(() => {});
   };
 
-  const handleClearAll = () => {
-    startTransition(async () => {
-      await clearAllNotificationsAction();
-      setNotifications([]);
-      setUnreadCount(0);
-    });
+  const handleClearAll = async () => {
+    setNotifications([]);
+    setUnreadCount(0);
+    await clearAllNotificationsAction().catch(() => {});
+  };
+
+  const handleNotificationAction = (notif: NotificationItem) => {
+    if (!notif.isRead) {
+      handleMarkRead(notif.id);
+    }
+    setIsOpen(false);
+    setFloatingToast(null);
+
+    const url = notif.actionUrl || "/";
+    const isCardReviewAlert =
+      url === "/?review=due" ||
+      (url === "/" && notif.title.toLowerCase().includes("tarjeta"));
+
+    if (isCardReviewAlert) {
+      if (pathname === "/") {
+        window.dispatchEvent(new CustomEvent("misapuntesu:open-spaced-review"));
+      } else {
+        router.push("/?review=due");
+      }
+      return;
+    }
+
+    router.push(url);
   };
 
   return (
@@ -174,17 +195,14 @@ export function AINotificationsBell({ initialCount = 0 }: AINotificationsBellPro
                     </p>
 
                     {notif.actionUrl && (
-                      <Link
-                        href={notif.actionUrl}
-                        onClick={() => {
-                          handleMarkRead(notif.id);
-                          setIsOpen(false);
-                        }}
+                      <button
+                        type="button"
+                        onClick={() => handleNotificationAction(notif)}
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#007AFF] hover:underline pt-0.5"
                       >
                         <span>Abrir en la app</span>
                         <ArrowRight className="w-3 h-3" />
-                      </Link>
+                      </button>
                     )}
                   </div>
                 ))
@@ -210,13 +228,13 @@ export function AINotificationsBell({ initialCount = 0 }: AINotificationsBellPro
                   {floatingToast.message}
                 </p>
                 {floatingToast.actionUrl && (
-                  <Link
-                    href={floatingToast.actionUrl}
-                    onClick={() => setFloatingToast(null)}
+                  <button
+                    type="button"
+                    onClick={() => handleNotificationAction(floatingToast)}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5AC8FA] hover:underline mt-1"
                   >
                     <span>Ver ahora →</span>
-                  </Link>
+                  </button>
                 )}
               </div>
             </div>

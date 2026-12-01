@@ -177,6 +177,22 @@ export function TodayView({ data }: TodayViewProps) {
     setDueCards(data.dueFlashcards || []);
   }, [data.dueFlashcards]);
 
+  useEffect(() => {
+    const openReview = () => {
+      if ((data.dueFlashcards || []).length > 0) {
+        setIsReviewModalOpen(true);
+      }
+    };
+    window.addEventListener("misapuntesu:open-spaced-review", openReview);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("review") === "due" && (data.dueFlashcards || []).length > 0) {
+        setIsReviewModalOpen(true);
+      }
+    }
+    return () => window.removeEventListener("misapuntesu:open-spaced-review", openReview);
+  }, [data.dueFlashcards]);
+
   // Modal para agregar tarea rápida
   const [isAddingTask, setIsAddingTask] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");

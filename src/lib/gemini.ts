@@ -702,7 +702,7 @@ export async function checkAndGenerateSmartAlerts(): Promise<
           message: "Abre 'Tarjetas para repasar hoy' en tu pantalla Hoy y consolida tu memoria antes del parcial.",
           type: "STUDY_TIP",
           priority: "HIGH",
-          actionUrl: "/",
+          actionUrl: "/?review=due",
         },
       });
     }
