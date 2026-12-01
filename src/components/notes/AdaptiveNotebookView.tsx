@@ -31,13 +31,16 @@ import {
   evaluateFeynmanAction,
 } from "@/server/actions";
 import { ShareNoteModal } from "./ShareNoteModal";
+import {
+  SpacedFlashcard,
+  SpacedOutcome,
+  normalizeFlashcard,
+  applySpacedRepetitionResult,
+  getTodayIsoDate,
+  isFlashcardDueToday,
+} from "@/lib/spaced-repetition";
 
-interface Flashcard {
-  id: string;
-  question: string;
-  answer: string;
-  learned: boolean;
-}
+type Flashcard = SpacedFlashcard;
 
 interface Attachment {
   id: string;
@@ -96,7 +99,8 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
   // Flashcards y Enlaces
   const [flashcards, setFlashcards] = useState<Flashcard[]>(() => {
     try {
-      return JSON.parse(note.flashcardsJson || "[]");
+      const parsed = JSON.parse(note.flashcardsJson || "[]");
+      return Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
     } catch {
       return [];
     }
@@ -335,6 +339,8 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
       question: newQuestion.trim(),
       answer: newAnswer.trim(),
       learned: false,
+      proxima_fecha_repaso: getTodayIsoDate(),
+      intervalo_en_dias: 1,
     };
 
     const updated = [...flashcards, newCard];
@@ -344,9 +350,10 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
     setIsAddingCard(false);
   };
 
-  const handleToggleCardLearned = (cardId: string, currentLearned: boolean) => {
+  const handleReviewCard = (cardId: string, outcome: SpacedOutcome) => {
+    const today = getTodayIsoDate();
     const updated = flashcards.map((c) =>
-      c.id === cardId ? { ...c, learned: !currentLearned } : c
+      c.id === cardId ? applySpacedRepetitionResult(c, outcome, today) : c
     );
     updateAndSaveFlashcards(updated);
   };
@@ -916,10 +923,28 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
                   >
                     <div className="space-y-3">
                       {/* Cabecera Tarjeta */}
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#8E8E93] uppercase tracking-wider text-[10px]">
-                          Pregunta {idx + 1}
-                        </span>
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-[#8E8E93] uppercase tracking-wider text-[10px]">
+                            Pregunta {idx + 1}
+                          </span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#636366]">
+                            {card.intervalo_en_dias === 1
+                              ? "Cada 1 día"
+                              : `Cada ${card.intervalo_en_dias} días`}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              isFlashcardDueToday(card)
+                                ? "bg-[#007AFF]/10 text-[#007AFF]"
+                                : "bg-[#34C759]/10 text-[#1E7E34]"
+                            }`}
+                          >
+                            {isFlashcardDueToday(card)
+                              ? "Repasar hoy"
+                              : `Próximo: ${card.proxima_fecha_repaso}`}
+                          </span>
+                        </div>
 
                         <div className="flex items-center gap-2">
                           <button
@@ -979,30 +1004,30 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
                         )}
                       </div>
 
-                      {/* Botones de Autoevaluación */}
-                      <div className="flex items-center justify-between pt-1 text-xs">
+                      {/* Botones de Repaso Espaciado */}
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                         <button
                           type="button"
-                          onClick={() => handleToggleCardLearned(card.id, false)}
-                          className={`px-3 py-1.5 rounded-xl font-medium transition-all ${
-                            !card.learned
-                              ? "bg-amber-100 text-amber-800 font-bold"
-                              : "text-[#8E8E93] hover:bg-black/5"
-                          }`}
+                          onClick={() => handleReviewCard(card.id, "forgot")}
+                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#FF3B30]/10 hover:bg-[#FF3B30]/15 text-[#D70015] transition-all active:scale-95"
                         >
-                          😅 Repasar otra vez
+                          No me acordé
                         </button>
 
                         <button
                           type="button"
-                          onClick={() => handleToggleCardLearned(card.id, true)}
-                          className={`px-3 py-1.5 rounded-xl font-medium transition-all ${
-                            card.learned
-                              ? "bg-[#34C759] text-white font-bold shadow-2xs"
-                              : "text-[#8E8E93] hover:bg-emerald-50 hover:text-emerald-700"
-                          }`}
+                          onClick={() => handleReviewCard(card.id, "hesitated")}
+                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#FF9500]/12 hover:bg-[#FF9500]/20 text-[#B25E00] transition-all active:scale-95"
                         >
-                          ✅ ¡Me la sabía!
+                          Dudé
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleReviewCard(card.id, "knew")}
+                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#34C759]/12 hover:bg-[#34C759]/20 text-[#1E7E34] transition-all active:scale-95"
+                        >
+                          Lo sabía
                         </button>
                       </div>
                     </div>

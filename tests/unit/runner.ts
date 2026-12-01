@@ -6,4 +6,5 @@ import "./books.test";
 import "./auth.test";
 import "./pwa.test";
 import "./live.test";
+import "./spaced-repetition.test";
 import "./qa_full_suite.test";

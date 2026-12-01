@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { formatDateFull } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
+import { getTodayIsoDate, isFlashcardDueToday, normalizeFlashcard } from "@/lib/spaced-repetition";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -27,7 +28,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount] = await Promise.all([
+  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, notesWithFlashcards] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -90,7 +91,67 @@ export async function getTodayOverview(explicitUserId?: string) {
     prisma.aINotification.count({
       where: { isRead: false, ...userScope },
     }),
+
+    // Apuntes con tarjetas para repaso espaciado
+    prisma.notePage.findMany({
+      where: {
+        ...subjectRelationScope,
+        flashcardsJson: { not: "[]" },
+      },
+      select: {
+        id: true,
+        title: true,
+        subjectId: true,
+        flashcardsJson: true,
+        subject: {
+          select: { id: true, name: true, emoji: true, color: true },
+        },
+      },
+    }),
   ]);
+
+  const todayIso = getTodayIsoDate(now);
+  const dueFlashcards: Array<{
+    id: string;
+    noteId: string;
+    noteTitle: string;
+    subjectId: string;
+    subjectName: string;
+    subjectEmoji: string;
+    subjectColor: string;
+    question: string;
+    answer: string;
+    proxima_fecha_repaso: string;
+    intervalo_en_dias: number;
+  }> = [];
+
+  for (const noteItem of notesWithFlashcards) {
+    try {
+      const parsed = JSON.parse(noteItem.flashcardsJson || "[]");
+      if (Array.isArray(parsed)) {
+        for (const rawCard of parsed) {
+          const card = normalizeFlashcard(rawCard, todayIso);
+          if (isFlashcardDueToday(card, todayIso)) {
+            dueFlashcards.push({
+              id: card.id,
+              noteId: noteItem.id,
+              noteTitle: noteItem.title,
+              subjectId: noteItem.subject.id,
+              subjectName: noteItem.subject.name,
+              subjectEmoji: noteItem.subject.emoji,
+              subjectColor: noteItem.subject.color,
+              question: card.question,
+              answer: card.answer,
+              proxima_fecha_repaso: card.proxima_fecha_repaso,
+              intervalo_en_dias: card.intervalo_en_dias,
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
 
   // Formatear bloques de hoy calculando si están completados hoy
   const formattedTodayBlocks = todaySchedules.map((block) => {
@@ -131,6 +192,8 @@ export async function getTodayOverview(explicitUserId?: string) {
     subjectsCount: allSubjects.length,
     allSubjects,
     unreadNotificationsCount,
+    dueFlashcards,
+    dueFlashcardsCount: dueFlashcards.length,
   };
 }
 

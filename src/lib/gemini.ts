@@ -1,5 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "./prisma";
+import { getCurrentUser } from "./auth";
+import { getTodayIsoDate, isFlashcardDueToday } from "./spaced-repetition";
 
 // ============================================================================
 // 1. CONFIGURACIÓN Y CLIENTE GEMINI
@@ -463,19 +465,19 @@ Si no hay acción que ejecutar, solo responde con tu mensaje.
 export async function checkAndGenerateSmartAlerts(): Promise<
   Array<{ id: string; title: string; message: string; type: string; actionUrl?: string | null }>
 > {
+  const user = await getCurrentUser();
+  const userScope = user ? { userId: user.id } : {};
+
   const now = new Date();
   let dayOfWeek = now.getDay();
   if (dayOfWeek === 0) dayOfWeek = 7;
-  const todayStr = now.toISOString().slice(0, 10);
-  const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}`;
+  const todayStr = getTodayIsoDate(now);
 
   // Verificar bloques próximos en los siguientes 25 minutos
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
   const todayBlocks = await prisma.scheduleBlock.findMany({
-    where: { dayOfWeek },
+    where: { dayOfWeek, ...userScope },
     include: { subject: { select: { name: true, emoji: true } } },
   });
 
@@ -494,6 +496,7 @@ export async function checkAndGenerateSmartAlerts(): Promise<
       // Verificar que no hayamos creado ya esta alerta hoy
       const existing = await prisma.aINotification.findFirst({
         where: {
+          ...userScope,
           title: { contains: blockTitle || "" },
           createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
         },
@@ -502,6 +505,7 @@ export async function checkAndGenerateSmartAlerts(): Promise<
       if (!existing) {
         const notif = await prisma.aINotification.create({
           data: {
+            userId: user?.id ?? null,
             title: `${emoji} En ${diff} min: ${blockTitle}`,
             message:
               block.blockType === "HABIT"
@@ -519,8 +523,57 @@ export async function checkAndGenerateSmartAlerts(): Promise<
     }
   }
 
-  // Devolver las 5 alertas más recientes
+  // Verificar tarjetas de repaso espaciado vencidas hoy
+  const notesWithCards = await prisma.notePage.findMany({
+    where: {
+      ...(user ? { subject: { userId: user.id } } : {}),
+      flashcardsJson: { not: "[]" },
+    },
+    select: { flashcardsJson: true },
+  });
+
+  let dueCount = 0;
+  for (const note of notesWithCards) {
+    try {
+      const parsed = JSON.parse(note.flashcardsJson || "[]");
+      if (Array.isArray(parsed)) {
+        for (const card of parsed) {
+          if (isFlashcardDueToday(card, todayStr)) {
+            dueCount++;
+          }
+        }
+      }
+    } catch {
+      // ignore invalid json
+    }
+  }
+
+  if (dueCount > 0) {
+    const existingDueAlert = await prisma.aINotification.findFirst({
+      where: {
+        ...userScope,
+        title: { contains: "para repasar hoy" },
+        createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
+      },
+    });
+
+    if (!existingDueAlert) {
+      await prisma.aINotification.create({
+        data: {
+          userId: user?.id ?? null,
+          title: `⚡ Tienes ${dueCount} ${dueCount === 1 ? "tarjeta" : "tarjetas"} para repasar hoy`,
+          message: "Abre 'Tarjetas para repasar hoy' en tu pantalla Hoy y consolida tu memoria antes del parcial.",
+          type: "STUDY_TIP",
+          priority: "HIGH",
+          actionUrl: "/",
+        },
+      });
+    }
+  }
+
+  // Devolver las alertas más recientes del estudiante
   const allRecent = await prisma.aINotification.findMany({
+    where: userScope,
     orderBy: { createdAt: "desc" },
     take: 8,
   });

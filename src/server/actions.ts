@@ -28,6 +28,12 @@ import {
   claimOrphanAcademicDataForFirstUser,
   AuthenticatedUser,
 } from "@/lib/auth";
+import {
+  SpacedFlashcard,
+  SpacedOutcome,
+  applySpacedRepetitionResult,
+  normalizeFlashcard,
+} from "@/lib/spaced-repetition";
 import { searchSpotlight } from "./queries";
 import {
   generateDailyBriefingAI,
@@ -620,7 +626,7 @@ export async function generateDailyBriefingAction(): Promise<ActionResponse<stri
 }
 
 export async function generateFlashcardsAction(noteId: string): Promise<
-  ActionResponse<Array<{ id: string; question: string; answer: string; learned: boolean }>>
+  ActionResponse<SpacedFlashcard[]>
 > {
   try {
     const note = await prisma.notePage.findUnique({ where: { id: noteId } });
@@ -631,12 +637,14 @@ export async function generateFlashcardsAction(noteId: string): Promise<
       throw new Error("El apunte debe tener algún contenido escrito para que Gemini pueda generar preguntas.");
     }
 
-    const newCards = await generateFlashcardsAI(note.title, rawContent);
+    const rawNewCards = await generateFlashcardsAI(note.title, rawContent);
+    const newCards = rawNewCards.map((c) => normalizeFlashcard(c));
 
     // Guardar en la base de datos
-    let existingCards: Array<{ id: string; question: string; answer: string; learned: boolean }> = [];
+    let existingCards: SpacedFlashcard[] = [];
     try {
-      existingCards = JSON.parse(note.flashcardsJson || "[]");
+      const parsed = JSON.parse(note.flashcardsJson || "[]");
+      existingCards = Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
     } catch {}
 
     const updated = [...existingCards, ...newCards];
@@ -648,8 +656,58 @@ export async function generateFlashcardsAction(noteId: string): Promise<
       },
     });
 
+    safeRevalidate("/");
     safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
     return { success: true, data: newCards };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function reviewFlashcardAction(
+  noteId: string,
+  cardId: string,
+  outcome: SpacedOutcome
+): Promise<ActionResponse<SpacedFlashcard>> {
+  try {
+    const user = await getCurrentUser();
+    const note = await prisma.notePage.findUnique({
+      where: { id: noteId },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!note || (user && note.subject.userId && note.subject.userId !== user.id)) {
+      return { success: false, error: "Apunte no encontrado." };
+    }
+
+    let cards: SpacedFlashcard[] = [];
+    try {
+      const parsed = JSON.parse(note.flashcardsJson || "[]");
+      cards = Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
+    } catch {
+      cards = [];
+    }
+
+    let updatedCard: SpacedFlashcard | null = null;
+    const nextCards = cards.map((card) => {
+      if (card.id !== cardId) return card;
+      updatedCard = applySpacedRepetitionResult(card, outcome);
+      return updatedCard;
+    });
+
+    if (!updatedCard) {
+      return { success: false, error: "Tarjeta no encontrada." };
+    }
+
+    await prisma.notePage.update({
+      where: { id: note.id },
+      data: { flashcardsJson: JSON.stringify(nextCards) },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${note.subjectId}`);
+    safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
+    return { success: true, data: updatedCard };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }
@@ -1179,7 +1237,10 @@ export async function organizeLiveClassAction(
       // ignore
     }
 
-    const combinedFlashcards = [...existingFlashcards, ...organized.flashcards];
+    const combinedFlashcards = [
+      ...existingFlashcards.map((c) => normalizeFlashcard(c)),
+      ...organized.flashcards.map((c) => normalizeFlashcard(c)),
+    ];
 
     await prisma.notePage.update({
       where: { id: note.id },
