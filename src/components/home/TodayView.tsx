@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import { SpacedReviewModal, DueFlashcardItem } from "./SpacedReviewModal";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
-import { formatDateFull, getCountdownBadge } from "@/lib/utils";
+import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
+import { formatDateFull, formatDueTime, getCountdownBadge } from "@/lib/utils";
 import { MASTERY_LEVELS, TASK_TYPES, TaskTypeKey, MasteryLevelKey } from "@/lib/validations";
 import {
   toggleTaskAction,
@@ -92,9 +93,14 @@ interface TodayViewProps {
     }>;
     upcomingTasks: Array<{
       id: string;
+      subjectId: string;
       title: string;
       type: string;
       dueDate: Date;
+      dueTime?: string | null;
+      description?: string | null;
+      resourcesJson?: string | null;
+      guideNoteId?: string | null;
       isCompleted: boolean;
       subject: {
         id: string;
@@ -102,6 +108,12 @@ interface TodayViewProps {
         emoji: string;
         color: string;
       };
+      guideNote?: {
+        id: string;
+        title: string;
+        attachmentsJson?: string | null;
+        studyMethod?: string;
+      } | null;
     }>;
     reviewNotes: Array<{
       id: string;
@@ -157,8 +169,9 @@ export function TodayView({ data }: TodayViewProps) {
   const [dueCards, setDueCards] = useState<DueFlashcardItem[]>(data.dueFlashcards || []);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
 
-  // Bitácora rápida de errores
+  // Bitácora rápida de errores y detalle de tarea
   const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
 
   useEffect(() => {
     setDueCards(data.dueFlashcards || []);
@@ -169,7 +182,10 @@ export function TodayView({ data }: TodayViewProps) {
   const [taskTitle, setTaskTitle] = useState("");
   const [taskSubjectId, setTaskSubjectId] = useState(data.allSubjects[0]?.id || "");
   const [taskType, setTaskType] = useState<TaskTypeKey>("HOMEWORK");
-  const [taskDueDate, setTaskDueDate] = useState("2026-11-13");
+  const [taskDueDate, setTaskDueDate] = useState("2026-12-05");
+  const [taskDueTime, setTaskDueTime] = useState("23:59");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
 
   const handleGenerateBriefing = () => {
     setIsBriefingLoading(true);
@@ -208,9 +224,15 @@ export function TodayView({ data }: TodayViewProps) {
         subjectId: taskSubjectId,
         title: taskTitle.trim(),
         type: taskType,
-        dueDate: new Date(taskDueDate),
+        dueDate: new Date(`${taskDueDate}T12:00:00`),
+        dueTime: taskDueTime || "23:59",
+        description: taskDescription.trim(),
+        guideNoteId: taskGuideNoteId || null,
       });
       setTaskTitle("");
+      setTaskDescription("");
+      setTaskGuideNoteId("");
+      setTaskDueTime("23:59");
       setIsAddingTask(false);
       router.refresh();
     });
@@ -602,10 +624,14 @@ export function TodayView({ data }: TodayViewProps) {
               return (
                 <div
                   key={task.id}
-                  className="apple-card p-3.5 rounded-2xl border border-black/5 flex items-start gap-3 transition-all hover:shadow-xs group"
+                  onClick={() => setSelectedTask(task)}
+                  className="apple-card p-3.5 rounded-2xl border border-black/5 flex items-start gap-3 transition-all hover:shadow-xs group cursor-pointer"
                 >
                   <button
-                    onClick={() => handleToggleTask(task.id, task.isCompleted)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleTask(task.id, task.isCompleted);
+                    }}
                     disabled={isPending}
                     className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90"
                   >
@@ -630,7 +656,7 @@ export function TodayView({ data }: TodayViewProps) {
                             : "bg-[#F2F2F7] text-[#8E8E93]"
                         }`}
                       >
-                        {countdown.label}
+                        {countdown.label} · {formatDueTime(task.dueTime)}
                       </span>
                     </div>
 
@@ -641,6 +667,12 @@ export function TodayView({ data }: TodayViewProps) {
                     >
                       {typeConfig.emoji} {task.title}
                     </h4>
+
+                    {(task.description || task.guideNote || (task.resourcesJson && task.resourcesJson !== "[]")) && (
+                      <p className="text-[11px] text-[#007AFF] font-medium truncate">
+                        {task.guideNote ? `📝 Guía: ${task.guideNote.title}` : "📎 Ver guía y recursos"}
+                      </p>
+                    )}
                   </div>
                 </div>
               );
@@ -857,6 +889,63 @@ export function TodayView({ data }: TodayViewProps) {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#8E8E93]">Hora límite</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={taskDueTime}
+                      onChange={(e) => setTaskDueTime(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTaskDueTime("23:59")}
+                      className="px-2 py-2 rounded-xl text-[11px] font-semibold bg-[#F2F2F7] text-[#1C1C1E]"
+                    >
+                      11:59p
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTaskDueTime("12:00")}
+                      className="px-2 py-2 rounded-xl text-[11px] font-semibold bg-[#F2F2F7] text-[#1C1C1E]"
+                    >
+                      12:00m
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[#8E8E93]">Apunte guía (opcional)</label>
+                  <select
+                    value={taskGuideNoteId}
+                    onChange={(e) => setTaskGuideNoteId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E]"
+                  >
+                    <option value="">Ninguno</option>
+                    {(data.subjectNotesOptions || [])
+                      .filter((n) => n.subjectId === taskSubjectId)
+                      .map((n) => (
+                        <option key={n.id} value={n.id}>
+                          📝 {n.title}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#8E8E93]">Descripción o guía (opcional)</label>
+                <textarea
+                  rows={2}
+                  placeholder="Instrucciones, temas o enlaces clave..."
+                  value={taskDescription}
+                  onChange={(e) => setTaskDescription(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] resize-none"
+                />
+              </div>
+
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -899,6 +988,13 @@ export function TodayView({ data }: TodayViewProps) {
           color: s.color,
         }))}
         notes={data.subjectNotesOptions || []}
+      />
+
+      <TaskDetailModal
+        task={selectedTask}
+        isOpen={Boolean(selectedTask)}
+        onClose={() => setSelectedTask(null)}
+        subjectNotes={data.subjectNotesOptions || []}
       />
     </div>
   );

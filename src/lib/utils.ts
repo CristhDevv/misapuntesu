@@ -61,3 +61,17 @@ export function formatGrade(grade: number | null | undefined): string {
   if (grade === null || grade === undefined || isNaN(grade)) return "-";
   return grade % 1 === 0 ? `${grade}.0` : grade.toFixed(1);
 }
+
+export function formatDueTime(dueTime?: string | null): string {
+  if (!dueTime) return "11:59 p. m.";
+  const [hStr, mStr] = dueTime.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (isNaN(h) || isNaN(m)) return dueTime;
+  const padM = String(m).padStart(2, "0");
+  if (h === 12 && m === 0) return "12:00 m.";
+  if (h === 0) return `12:${padM} a. m.`;
+  if (h < 12) return `${h}:${padM} a. m.`;
+  if (h === 12) return `12:${padM} p. m.`;
+  return `${h - 12}:${padM} p. m.`;
+}

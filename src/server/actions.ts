@@ -15,6 +15,7 @@ import {
   notePageSchema,
   updateNotePageSchema,
   taskAssignmentSchema,
+  updateTaskAssignmentSchema,
   gradeItemSchema,
   updateGradeItemSchema,
   aiSettingsSchema,
@@ -499,13 +500,68 @@ export async function createTaskAction(
 ): Promise<ActionResponse<{ id: string }>> {
   try {
     const validated = taskAssignmentSchema.parse(rawData);
+    let validGuideNoteId: string | null = null;
+    if (validated.guideNoteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: validated.guideNoteId },
+        select: { id: true, subjectId: true },
+      });
+      if (note && note.subjectId === validated.subjectId) {
+        validGuideNoteId = note.id;
+      }
+    }
+
     const task = await prisma.taskAssignment.create({
-      data: validated,
+      data: {
+        ...validated,
+        guideNoteId: validGuideNoteId,
+      },
     });
 
     safeRevalidate("/");
     safeRevalidate(`/subjects/${validated.subjectId}`);
     return { success: true, data: { id: task.id } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function updateTaskAction(
+  id: string,
+  rawData: unknown
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.taskAssignment.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Entrega no encontrada." };
+    }
+
+    const validated = updateTaskAssignmentSchema.parse(rawData);
+    let validGuideNoteId: string | null | undefined = validated.guideNoteId;
+    if (validated.guideNoteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: validated.guideNoteId },
+        select: { id: true, subjectId: true },
+      });
+      validGuideNoteId = note && note.subjectId === existing.subjectId ? note.id : null;
+    }
+
+    const updated = await prisma.taskAssignment.update({
+      where: { id },
+      data: {
+        ...validated,
+        ...(validated.guideNoteId !== undefined ? { guideNoteId: validGuideNoteId ?? null } : {}),
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+    return { success: true, data: { id: updated.id } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }

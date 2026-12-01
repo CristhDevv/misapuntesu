@@ -145,6 +145,7 @@ model NotePage {
 
   recallAttempts  RecallAttempt[]
   errorLogs       ErrorLog[]
+  guideForTasks   TaskAssignment[]
 
   @@index([subjectId])
   @@index([masteryLevel])
@@ -166,18 +167,24 @@ model RecallAttempt {
 
 // 5. Entregas, Trabajos y Parciales
 model TaskAssignment {
-  id          String   @id @default(cuid())
-  subjectId   String
-  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  title       String   // ej. "Parcial 1", "Taller en grupo", "Quiz de lectura"
-  type        String   @default("HOMEWORK") // EXAM, HOMEWORK, QUIZ, READING
-  dueDate     DateTime // Fecha y hora límite
-  isCompleted Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String    @id @default(cuid())
+  subjectId     String
+  subject       Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title         String    // ej. "Parcial 1", "Taller en grupo", "Quiz de lectura"
+  type          String    @default("HOMEWORK") // EXAM, HOMEWORK, QUIZ, READING
+  dueDate       DateTime  // Fecha límite
+  dueTime       String    @default("23:59") // Hora límite explícita HH:mm (ej. "23:59", "12:00")
+  description   String    @default("") // Guía, instrucciones o temas a estudiar
+  resourcesJson String    @default("[]") // JSON string de [{ id, title, url }]
+  guideNoteId   String?   // Vínculo opcional con un apunte guía de la materia
+  guideNote     NotePage? @relation(fields: [guideNoteId], references: [id], onDelete: SetNull)
+  isCompleted   Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([subjectId])
   @@index([dueDate])
+  @@index([guideNoteId])
   @@map("task_assignments")
 }
 

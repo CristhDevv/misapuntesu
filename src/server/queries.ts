@@ -61,6 +61,9 @@ export async function getTodayOverview(explicitUserId?: string) {
         subject: {
           select: { id: true, name: true, emoji: true, color: true },
         },
+        guideNote: {
+          select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
+        },
       },
     }),
 
@@ -347,6 +350,11 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
       },
       tasks: {
         orderBy: { dueDate: "asc" },
+        include: {
+          guideNote: {
+            select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
+          },
+        },
       },
       schedules: {
         orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],

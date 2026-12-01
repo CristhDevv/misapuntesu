@@ -38,9 +38,10 @@ import {
   deleteErrorLogAction,
 } from "@/server/actions";
 import { AdaptiveNotebookView } from "../notes/AdaptiveNotebookView";
-import { formatGrade, getCountdownBadge } from "@/lib/utils";
+import { formatDueTime, formatGrade, getCountdownBadge } from "@/lib/utils";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { QuickErrorModal } from "../errors/QuickErrorModal";
+import { TaskDetailModal, TaskDetailItem } from "../tasks/TaskDetailModal";
 
 interface SubjectDetailProps {
   subject: {
@@ -60,10 +61,21 @@ interface SubjectDetailProps {
     }>;
     tasks: Array<{
       id: string;
+      subjectId: string;
       title: string;
       type: string;
       dueDate: Date;
+      dueTime?: string | null;
+      description?: string | null;
+      resourcesJson?: string | null;
+      guideNoteId?: string | null;
       isCompleted: boolean;
+      guideNote?: {
+        id: string;
+        title: string;
+        attachmentsJson?: string | null;
+        studyMethod?: string;
+      } | null;
     }>;
     grades: Array<{
       id: string;
@@ -141,6 +153,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
   }, [tabParam]);
 
   const [isAddingError, setIsAddingError] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
 
   // Filtro de semáforo de dominio para apuntes
   const [masteryFilter, setMasteryFilter] = useState<"ALL" | MasteryLevelKey>("ALL");
@@ -168,6 +181,9 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
   const [isAddingTask, setIsAddingTask] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskType, setTaskType] = useState<TaskTypeKey>("EXAM");
+  const [taskDueTime, setTaskDueTime] = useState("23:59");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
   const [taskDueDate, setTaskDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
@@ -239,9 +255,15 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
         subjectId: subject.id,
         title: taskTitle.trim(),
         type: taskType,
-        dueDate: new Date(taskDueDate),
+        dueDate: new Date(`${taskDueDate}T12:00:00`),
+        dueTime: taskDueTime || "23:59",
+        description: taskDescription.trim(),
+        guideNoteId: taskGuideNoteId || null,
       });
       setTaskTitle("");
+      setTaskDescription("");
+      setTaskGuideNoteId("");
+      setTaskDueTime("23:59");
       setIsAddingTask(false);
       router.refresh();
     });
@@ -563,15 +585,17 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                 return (
                   <div
                     key={task.id}
-                    className="apple-card p-4 rounded-2xl border border-black/5 flex items-center justify-between gap-3"
+                    onClick={() => setSelectedTask({ ...task, subject })}
+                    className="apple-card p-4 rounded-2xl border border-black/5 flex items-center justify-between gap-3 cursor-pointer hover:shadow-xs transition-all"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <button
-                        onClick={async () => {
+                        onClick={async (e) => {
+                          e.stopPropagation();
                           await toggleTaskAction(task.id, !task.isCompleted);
                           router.refresh();
                         }}
-                        className="text-[#8E8E93] hover:text-[#007AFF]"
+                        className="text-[#8E8E93] hover:text-[#007AFF] shrink-0"
                       >
                         {task.isCompleted ? (
                           <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
@@ -580,26 +604,36 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                         )}
                       </button>
 
-                      <div>
+                      <div className="min-w-0">
                         <h4
-                          className={`text-sm font-bold text-[#1C1C1E] ${
+                          className={`text-sm font-bold text-[#1C1C1E] truncate ${
                             task.isCompleted ? "line-through text-[#8E8E93]" : ""
                           }`}
                         >
                           {typeConfig.emoji} {task.title}
                         </h4>
-                        <span className="text-xs text-[#8E8E93]">{typeConfig.label}</span>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E8E93]">
+                          <span>{typeConfig.label}</span>
+                          {task.guideNote && (
+                            <span className="text-[#007AFF] font-medium truncate">
+                              · 📝 {task.guideNote.title}
+                            </span>
+                          )}
+                          {!task.guideNote && (task.description || (task.resourcesJson && task.resourcesJson !== "[]")) && (
+                            <span className="text-[#007AFF] font-medium">· 📎 Guía/Recursos</span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
                     <span
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
                         countdown.isUrgent
                           ? "bg-red-50 text-red-600 border border-red-200"
                           : "bg-[#F2F2F7] text-[#8E8E93]"
                       }`}
                     >
-                      {countdown.label}
+                      {countdown.label} · {formatDueTime(task.dueTime)}
                     </span>
                   </div>
                 );
@@ -1031,6 +1065,67 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-[#8E8E93] block mb-1">
+                    Hora de cierre
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      value={taskDueTime}
+                      onChange={(e) => setTaskDueTime(e.target.value)}
+                      className="flex-1 text-xs sm:text-sm px-3 py-2 rounded-xl border border-black/10 bg-[#F2F2F7]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTaskDueTime("23:59")}
+                      className="px-2 py-2 rounded-xl text-[11px] font-semibold bg-[#F2F2F7] text-[#1C1C1E]"
+                    >
+                      11:59p
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTaskDueTime("12:00")}
+                      className="px-2 py-2 rounded-xl text-[11px] font-semibold bg-[#F2F2F7] text-[#1C1C1E]"
+                    >
+                      12:00m
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-[#8E8E93] block mb-1">
+                    Apunte guía (opcional)
+                  </label>
+                  <select
+                    value={taskGuideNoteId}
+                    onChange={(e) => setTaskGuideNoteId(e.target.value)}
+                    className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-black/10 bg-[#F2F2F7]"
+                  >
+                    <option value="">Ninguno</option>
+                    {subject.notes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        📝 {n.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#8E8E93] block mb-1">
+                  Descripción o guía (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Temas, instrucciones o enlaces clave..."
+                  value={taskDescription}
+                  onChange={(e) => setTaskDescription(e.target.value)}
+                  className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-black/10 bg-[#F2F2F7] resize-none"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1158,6 +1253,18 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
           subjectId: subject.id,
         }))}
         defaultSubjectId={subject.id}
+      />
+
+      {/* Modal de Detalle y Recursos de Tarea */}
+      <TaskDetailModal
+        task={selectedTask}
+        isOpen={Boolean(selectedTask)}
+        onClose={() => setSelectedTask(null)}
+        subjectNotes={subject.notes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          subjectId: subject.id,
+        }))}
       />
 
       {/* Modal de Confirmación Estilizado */}

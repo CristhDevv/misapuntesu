@@ -94,6 +94,28 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
+    name: "list_tasks",
+    description: "Lista las entregas y parciales del estudiante (con hora límite, descripción, recursos y apunte guía).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        includeCompleted: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "get_task",
+    description: "Obtiene el detalle completo de una entrega/parcial por ID, incluyendo recursos y su apunte guía vinculado.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: { taskId: { type: "string" } },
+      required: ["taskId"],
+    },
+  },
+  {
     name: "list_books",
     description: "Lista los libros y cursos propios del estudiante.",
     scope: "read",
@@ -155,7 +177,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "create_task",
-    description: "Crea un parcial, taller, quiz o lectura en una materia.",
+    description: "Crea un parcial, taller, quiz o lectura con fecha, hora límite, descripción, recursos y apunte guía opcional.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -164,8 +186,44 @@ const MCP_TOOLS: McpToolDef[] = [
         title: { type: "string" },
         type: { type: "string", enum: ["EXAM", "HOMEWORK", "QUIZ", "READING"] },
         dueDate: { type: "string", description: "ISO date string (YYYY-MM-DD)" },
+        dueTime: { type: "string", description: "Hora límite HH:mm (ej. 23:59 o 12:00)" },
+        description: { type: "string" },
+        resources: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { title: { type: "string" }, url: { type: "string" } },
+          },
+        },
+        guideNoteId: { type: "string" },
       },
       required: ["subjectId", "title", "dueDate"],
+    },
+  },
+  {
+    name: "update_task",
+    description: "Actualiza título, fecha, hora límite, descripción, recursos, apunte guía o estado de una entrega/parcial.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        title: { type: "string" },
+        type: { type: "string", enum: ["EXAM", "HOMEWORK", "QUIZ", "READING"] },
+        dueDate: { type: "string", description: "ISO date string (YYYY-MM-DD)" },
+        dueTime: { type: "string", description: "Hora límite HH:mm (ej. 23:59 o 12:00)" },
+        description: { type: "string" },
+        resources: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { title: { type: "string" }, url: { type: "string" } },
+          },
+        },
+        guideNoteId: { type: ["string", "null"] },
+        isCompleted: { type: "boolean" },
+      },
+      required: ["taskId"],
     },
   },
   {
@@ -246,6 +304,16 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["errorLogId"],
     },
   },
+  {
+    name: "delete_task",
+    description: "Elimina una entrega o parcial del estudiante.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { taskId: { type: "string" } },
+      required: ["taskId"],
+    },
+  },
 ];
 
 async function executeMcpTool(
@@ -292,6 +360,47 @@ async function executeMcpTool(
           note: { select: { id: true, title: true } },
         },
       });
+    }
+
+    case "list_tasks": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const includeCompleted = args.includeCompleted !== false;
+      return prisma.taskAssignment.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          ...(subjectId ? { subjectId } : {}),
+          ...(!includeCompleted ? { isCompleted: false } : {}),
+        },
+        orderBy: { dueDate: "asc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+          guideNote: {
+            select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
+          },
+        },
+      });
+    }
+
+    case "get_task": {
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: String(args.taskId) },
+        include: {
+          subject: { select: { id: true, userId: true, name: true, emoji: true } },
+          guideNote: {
+            select: {
+              id: true,
+              title: true,
+              studyMethod: true,
+              attachmentsJson: true,
+              freeContent: true,
+            },
+          },
+        },
+      });
+      if (!task || task.subject.userId !== auth.userId) {
+        throw new Error("Entrega no encontrada para este estudiante.");
+      }
+      return task;
     }
 
     case "create_subject":
@@ -375,12 +484,84 @@ async function executeMcpTool(
         where: { id: String(args.subjectId), userId: auth.userId },
       });
       if (!subject) throw new Error("Materia no encontrada para este estudiante.");
+
+      let validGuideNoteId: string | null = null;
+      if (args.guideNoteId) {
+        const note = await prisma.notePage.findUnique({
+          where: { id: String(args.guideNoteId) },
+          select: { id: true, subjectId: true },
+        });
+        if (note && note.subjectId === subject.id) {
+          validGuideNoteId = note.id;
+        }
+      }
+
+      const resourcesArr = Array.isArray(args.resources)
+        ? args.resources.map((r, i) => ({
+            id: `res_${Date.now()}_${i}`,
+            title: String((r as { title?: unknown }).title || "Recurso"),
+            url: String((r as { url?: unknown }).url || ""),
+          }))
+        : [];
+
       return prisma.taskAssignment.create({
         data: {
           subjectId: subject.id,
           title: String(args.title).trim(),
           type: args.type ? String(args.type) : "HOMEWORK",
           dueDate: new Date(String(args.dueDate)),
+          dueTime: args.dueTime ? String(args.dueTime) : "23:59",
+          description: args.description ? String(args.description) : "",
+          resourcesJson: JSON.stringify(resourcesArr),
+          guideNoteId: validGuideNoteId,
+        },
+      });
+    }
+
+    case "update_task": {
+      const existing = await prisma.taskAssignment.findUnique({
+        where: { id: String(args.taskId) },
+        include: { subject: { select: { id: true, userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Entrega no encontrada para este estudiante.");
+      }
+
+      let nextGuideNoteId: string | null | undefined = undefined;
+      if (args.guideNoteId !== undefined) {
+        if (args.guideNoteId === null || args.guideNoteId === "") {
+          nextGuideNoteId = null;
+        } else {
+          const note = await prisma.notePage.findUnique({
+            where: { id: String(args.guideNoteId) },
+            select: { id: true, subjectId: true },
+          });
+          nextGuideNoteId = note && note.subjectId === existing.subjectId ? note.id : null;
+        }
+      }
+
+      let nextResourcesJson: string | undefined = undefined;
+      if (Array.isArray(args.resources)) {
+        nextResourcesJson = JSON.stringify(
+          args.resources.map((r, i) => ({
+            id: `res_${Date.now()}_${i}`,
+            title: String((r as { title?: unknown }).title || "Recurso"),
+            url: String((r as { url?: unknown }).url || ""),
+          }))
+        );
+      }
+
+      return prisma.taskAssignment.update({
+        where: { id: existing.id },
+        data: {
+          ...(args.title !== undefined ? { title: String(args.title).trim() } : {}),
+          ...(args.type !== undefined ? { type: String(args.type) } : {}),
+          ...(args.dueDate !== undefined ? { dueDate: new Date(String(args.dueDate)) } : {}),
+          ...(args.dueTime !== undefined ? { dueTime: String(args.dueTime) } : {}),
+          ...(args.description !== undefined ? { description: String(args.description) } : {}),
+          ...(nextResourcesJson !== undefined ? { resourcesJson: nextResourcesJson } : {}),
+          ...(nextGuideNoteId !== undefined ? { guideNoteId: nextGuideNoteId } : {}),
+          ...(args.isCompleted !== undefined ? { isCompleted: Boolean(args.isCompleted) } : {}),
         },
       });
     }
@@ -494,6 +675,18 @@ async function executeMcpTool(
         throw new Error("Error no encontrado para este estudiante.");
       }
       await prisma.errorLog.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "delete_task": {
+      const existing = await prisma.taskAssignment.findUnique({
+        where: { id: String(args.taskId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Entrega no encontrada para este estudiante.");
+      }
+      await prisma.taskAssignment.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

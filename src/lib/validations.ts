@@ -186,6 +186,13 @@ export const taskAssignmentSchema = z.object({
   title: z.string().trim().min(1, "El título de la entrega es obligatorio"),
   type: z.enum(["EXAM", "HOMEWORK", "QUIZ", "READING"]).default("HOMEWORK"),
   dueDate: z.coerce.date(),
+  dueTime: z
+    .string()
+    .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Formato HH:MM inválido")
+    .default("23:59"),
+  description: z.string().default(""),
+  resourcesJson: z.string().default("[]"),
+  guideNoteId: z.string().optional().nullable(),
   isCompleted: z.boolean().default(false),
 });
 
