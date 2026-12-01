@@ -22,6 +22,7 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
       title: string;
       studyMethod: string;
       masteryLevel: string;
+      tagsJson?: string;
       subject: { id: string; name: string; emoji: string; color: string };
     }>;
     tasks: Array<{
@@ -119,7 +120,7 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
           <input
             type="text"
             autoFocus
-            placeholder="Buscar materias, apuntes, temas o parciales..."
+            placeholder="Buscar materias, apuntes, #etiquetas o errores..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="flex-1 bg-transparent text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden"
@@ -202,6 +203,21 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
                       <p className="text-xs text-[#8E8E93] flex items-center gap-1.5 truncate">
                         <span>{note.subject.emoji}</span>
                         <span>{note.subject.name}</span>
+                        {(() => {
+                          try {
+                            const tags = JSON.parse(note.tagsJson || "[]");
+                            if (Array.isArray(tags) && tags.length > 0) {
+                              return (
+                                <span className="text-[#007AFF] font-medium truncate">
+                                  · {tags.slice(0, 3).map((t: string) => `#${t}`).join(" ")}
+                                </span>
+                              );
+                            }
+                          } catch {
+                            // ignore
+                          }
+                          return null;
+                        })()}
                       </p>
                     </div>
                   </div>

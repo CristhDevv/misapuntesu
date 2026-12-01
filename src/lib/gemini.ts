@@ -342,20 +342,73 @@ Responde ÚNICAMENTE con JSON plano:
 // 7. CO-PILOT CON EJECUCIÓN DE ACCIONES (FUNCTION CALLING / CHAT INTELIGENTE)
 // ============================================================================
 
-export async function chatWithCopilotAI(
-  userMessage: string,
-  history: Array<{ role: "user" | "model"; content: string }> = []
-): Promise<{ reply: string; actionExecuted?: string }> {
-  const context = await buildStudentContext();
+export interface CopilotSuggestedError {
+  subjectId: string;
+  noteId?: string | null;
+  conceptLabel?: string;
+  whatIAnswered: string;
+  correctAnswer: string;
+  whyWrong: string;
+}
 
-  const systemInstructions = `
+export interface CopilotOptions {
+  mode?: "default" | "exercise";
+  activeNoteId?: string;
+}
+
+export function buildCopilotSystemPrompt(
+  context: unknown,
+  options?: {
+    mode?: "default" | "exercise";
+    activeNote?: {
+      id: string;
+      subjectId: string;
+      title: string;
+      subjectName: string;
+      contentPreview: string;
+    } | null;
+  }
+): string {
+  const isExercise = options?.mode === "exercise";
+  const activeNoteBlock = options?.activeNote
+    ? `\nApunte abierto actualmente:\n- id: ${options.activeNote.id}\n- subjectId: ${options.activeNote.subjectId}\n- Materia: ${options.activeNote.subjectName}\n- Título: ${options.activeNote.title}\n- Contenido:\n"""\n${options.activeNote.contentPreview}\n"""\n`
+    : "";
+
+  const exerciseInstructions = isExercise
+    ? `
+MODO ACTIVO: "PONME UN EJERCICIO"
+- Genera UN ejercicio corto, concreto y práctico sobre el apunte abierto (o sobre el tema que indique el estudiante) y ESPERA su respuesta antes de revelar la solución.
+- Cuando el estudiante envíe su respuesta, revísala paso a paso señalando explícitamente:
+  1) Qué estuvo bien.
+  2) Qué ajustar o corregir.
+- Si el estudiante cometió un error (total o parcial), al final ofrécele guardar el fallo en "Mis errores" e incluye al final de tu respuesta el siguiente bloque JSON exacto:
+<<<SUGGEST_ERROR>>>
+{
+  "subjectId": "${options?.activeNote?.subjectId || ""}",
+  "noteId": "${options?.activeNote?.id || ""}",
+  "conceptLabel": "${options?.activeNote?.title || "Concepto de práctica"}",
+  "whatIAnswered": "Resumen breve de lo que respondió el estudiante",
+  "correctAnswer": "Resumen breve de la respuesta correcta",
+  "whyWrong": "Motivo concreto del error"
+}
+<<</SUGGEST_ERROR>>>
+`
+    : "";
+
+  return `
 Eres el Copiloto Inteligente de "El Cuaderno Adaptativo", un asistente universitario y de vida proactivo, inteligente y empático.
 Tienes acceso al estado completo del estudiante:
 ${JSON.stringify(context, null, 2)}
-
-Instrucciones:
-1. Responde de forma concisa, elegante y útil.
-2. Si el usuario te pide una acción concreta en la base de datos (por ejemplo: agregar un hábito, crear una clase, agregar una entrega/parcial, o crear un apunte), incluye al FINAL de tu respuesta un bloque especial en JSON delimitado por <<<ACTION>>> y <<</ACTION>>>.
+${activeNoteBlock}
+REGLAS PEDAGÓGICAS OBLIGATORIAS:
+1. Cuando el estudiante esté estudiando o preguntando por un concepto, NO entregues la respuesta de inmediato. Primero pídele que lo intente explicar con sus propias palabras y luego corrige sobre su intento.
+2. Explica siempre el razonamiento paso a paso para que él pueda juzgarlo.
+3. Si no estás seguro de algo o la pregunta es ambigua, dilo claramente y pide aclaración en lugar de adivinar.
+4. Usa ejemplos de la vida cotidiana y, cuando sea posible, conecta con apuntes que el estudiante ya tiene en su contexto.
+5. NUNCA escribas el apunte completo por él; puedes sugerir ideas o generar tarjetas de estudio a partir de un apunte que él ya escribió.
+6. Responde de forma concisa, elegante y útil.
+${exerciseInstructions}
+Si el usuario te pide una acción concreta en la base de datos (por ejemplo: agregar un hábito, crear una clase, agregar una entrega/parcial), incluye al FINAL de tu respuesta un bloque especial en JSON delimitado por <<<ACTION>>> y <<</ACTION>>>.
 
 Formatos de acciones admitidas:
 - Crear Hábito / Clase / Bloque de Horario:
@@ -370,7 +423,7 @@ Formatos de acciones admitidas:
     "daysOfWeek": [1, 2, 3, 4, 5],
     "startTime": "19:00",
     "endTime": "20:00",
-    "externalUrl": "https://..." (opcional)
+    "externalUrl": "https://..."
   }
 }
 <<</ACTION>>>
@@ -390,6 +443,55 @@ Formatos de acciones admitidas:
 
 Si no hay acción que ejecutar, solo responde con tu mensaje.
 `;
+}
+
+export async function chatWithCopilotAI(
+  userMessage: string,
+  history: Array<{ role: "user" | "model"; content: string }> = [],
+  options?: CopilotOptions
+): Promise<{
+  reply: string;
+  actionExecuted?: string;
+  suggestedError?: CopilotSuggestedError;
+}> {
+  const context = await buildStudentContext();
+
+  let activeNote: {
+    id: string;
+    subjectId: string;
+    title: string;
+    subjectName: string;
+    contentPreview: string;
+  } | null = null;
+
+  if (options?.activeNoteId) {
+    const found = await prisma.notePage.findUnique({
+      where: { id: options.activeNoteId },
+      include: { subject: { select: { id: true, name: true } } },
+    });
+    if (found) {
+      activeNote = {
+        id: found.id,
+        subjectId: found.subjectId,
+        title: found.title,
+        subjectName: found.subject.name,
+        contentPreview: [
+          found.freeContent,
+          found.cornellCues,
+          found.cornellSummary,
+          found.feynmanSimple,
+        ]
+          .filter(Boolean)
+          .join("\n")
+          .slice(0, 2500),
+      };
+    }
+  }
+
+  const systemInstructions = buildCopilotSystemPrompt(context, {
+    mode: options?.mode,
+    activeNote,
+  });
 
   const prompt = `${systemInstructions}\n\nHistorial reciente:\n${history
     .map((h) => `${h.role === "user" ? "Estudiante" : "Copiloto"}: ${h.content}`)
@@ -455,7 +557,23 @@ Si no hay acción que ejecutar, solo responde con tu mensaje.
     replyText = replyText.replace(actionRegex, "").trim();
   }
 
-  return { reply: replyText, actionExecuted: actionExecutedDescription };
+  // Detectar oferta de guardar error en "Mis errores"
+  let suggestedError: CopilotSuggestedError | undefined = undefined;
+  const suggestErrorRegex = /<<<SUGGEST_ERROR>>>([\s\S]*?)<<<\/SUGGEST_ERROR>>>/;
+  const errMatch = replyText.match(suggestErrorRegex);
+  if (errMatch && errMatch[1]) {
+    try {
+      const parsed = JSON.parse(errMatch[1].trim());
+      if (parsed && parsed.subjectId && parsed.whatIAnswered && parsed.correctAnswer && parsed.whyWrong) {
+        suggestedError = parsed;
+      }
+    } catch {
+      // ignore invalid suggested error payload
+    }
+    replyText = replyText.replace(suggestErrorRegex, "").trim();
+  }
+
+  return { reply: replyText, actionExecuted: actionExecutedDescription, suggestedError };
 }
 
 // ============================================================================

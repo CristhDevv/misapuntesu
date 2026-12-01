@@ -3,6 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import {
+  buildMergedTagsJson,
+  combineNoteFieldsForLinks,
+  parseTagsJson,
+} from "@/lib/note-links";
+import { generateMcpApiKey } from "@/lib/mcp-auth";
+import {
   subjectSchema,
   updateSubjectSchema,
   scheduleBlockSchema,
@@ -407,9 +413,40 @@ export async function updateNotePageAction(
 ): Promise<ActionResponse<{ id: string }>> {
   try {
     const validated = updateNotePageSchema.parse(rawData);
+    const existing = await prisma.notePage.findUnique({
+      where: { id },
+      select: {
+        freeContent: true,
+        cornellCues: true,
+        cornellSummary: true,
+        feynmanSimple: true,
+        feynmanGaps: true,
+        feynmanExample: true,
+        tagsJson: true,
+      },
+    });
+
+    const combinedText = combineNoteFieldsForLinks({
+      freeContent: validated.freeContent ?? existing?.freeContent,
+      cornellCues: validated.cornellCues ?? existing?.cornellCues,
+      cornellSummary: validated.cornellSummary ?? existing?.cornellSummary,
+      feynmanSimple: validated.feynmanSimple ?? existing?.feynmanSimple,
+      feynmanGaps: validated.feynmanGaps ?? existing?.feynmanGaps,
+      feynmanExample: validated.feynmanExample ?? existing?.feynmanExample,
+    });
+
+    const baseTags =
+      validated.tagsJson !== undefined
+        ? parseTagsJson(validated.tagsJson)
+        : parseTagsJson(existing?.tagsJson);
+    const mergedTagsJson = buildMergedTagsJson(baseTags, combinedText);
+
     const note = await prisma.notePage.update({
       where: { id },
-      data: validated,
+      data: {
+        ...validated,
+        tagsJson: mergedTagsJson,
+      },
     });
 
     // safeRevalidate para listas pero no para la vista activa del apunte para evitar recrear el árbol de React durante la escritura
@@ -769,10 +806,24 @@ export async function evaluateFeynmanAction(noteId: string): Promise<
 
 export async function chatCopilotAction(
   message: string,
-  history: Array<{ role: "user" | "model"; content: string }> = []
-): Promise<ActionResponse<{ reply: string; actionExecuted?: string }>> {
+  history: Array<{ role: "user" | "model"; content: string }> = [],
+  options?: { mode?: "default" | "exercise"; activeNoteId?: string }
+): Promise<
+  ActionResponse<{
+    reply: string;
+    actionExecuted?: string;
+    suggestedError?: {
+      subjectId: string;
+      noteId?: string | null;
+      conceptLabel?: string;
+      whatIAnswered: string;
+      correctAnswer: string;
+      whyWrong: string;
+    };
+  }>
+> {
   try {
-    const res = await chatWithCopilotAI(message, history);
+    const res = await chatWithCopilotAI(message, history, options);
     safeRevalidate("/");
     safeRevalidate("/schedule");
     safeRevalidate("/subjects");
@@ -1486,6 +1537,110 @@ export async function deleteErrorLogAction(errorLogId: string): Promise<ActionRe
     safeRevalidate("/");
     safeRevalidate(`/subjects/${existing.subjectId}`);
 
+    return { success: true, data: null };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+// ============================================================================
+// 11. CLAVES API PARA SERVIDOR MCP REMOTO (/api/mcp)
+// ============================================================================
+
+export async function listMcpKeysAction(): Promise<
+  ActionResponse<
+    Array<{
+      id: string;
+      name: string;
+      keyPrefix: string;
+      scopes: string;
+      lastUsedAt: Date | null;
+      createdAt: Date;
+    }>
+  >
+> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Debes iniciar sesión para ver tus claves MCP." };
+    }
+    const keys = await prisma.mcpApiKey.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        keyPrefix: true,
+        scopes: true,
+        lastUsedAt: true,
+        createdAt: true,
+      },
+    });
+    return { success: true, data: keys };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function createMcpKeyAction(
+  name: string,
+  scopes = "read,write"
+): Promise<
+  ActionResponse<{
+    id: string;
+    name: string;
+    keyPrefix: string;
+    scopes: string;
+    rawToken: string;
+  }>
+> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Debes iniciar sesión para crear claves MCP." };
+    }
+    const cleanName = name.trim() || "Agente IA";
+    const { rawToken, keyPrefix, keyHash } = generateMcpApiKey();
+
+    const created = await prisma.mcpApiKey.create({
+      data: {
+        userId: user.id,
+        name: cleanName,
+        keyPrefix,
+        keyHash,
+        scopes,
+      },
+    });
+
+    return {
+      success: true,
+      data: {
+        id: created.id,
+        name: created.name,
+        keyPrefix: created.keyPrefix,
+        scopes: created.scopes,
+        rawToken,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function revokeMcpKeyAction(keyId: string): Promise<ActionResponse<null>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Debes iniciar sesión." };
+    }
+    const existing = await prisma.mcpApiKey.findUnique({
+      where: { id: keyId },
+      select: { id: true, userId: true },
+    });
+    if (!existing || existing.userId !== user.id) {
+      return { success: false, error: "Clave MCP no encontrada." };
+    }
+    await prisma.mcpApiKey.delete({ where: { id: existing.id } });
     return { success: true, data: null };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDateFull } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
 import { getTodayIsoDate, isFlashcardDueToday, normalizeFlashcard } from "@/lib/spaced-repetition";
+import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -367,6 +368,57 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
   if (!subject) return null;
   if (userId && subject.userId !== userId) return null;
 
+  const effectiveUserId = userId ?? subject.userId;
+  const allUserNotesRaw = await prisma.notePage.findMany({
+    where: effectiveUserId ? { subject: { userId: effectiveUserId } } : {},
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      title: true,
+      subjectId: true,
+      freeContent: true,
+      cornellCues: true,
+      cornellSummary: true,
+      feynmanSimple: true,
+      feynmanGaps: true,
+      feynmanExample: true,
+      subject: {
+        select: { id: true, name: true, emoji: true, color: true },
+      },
+    },
+  });
+
+  const noteLinksMap = allUserNotesRaw.map((n) => ({
+    id: n.id,
+    title: n.title,
+    subjectId: n.subjectId,
+    subject: n.subject,
+    links: extractWikiLinks(combineNoteFieldsForLinks(n)).map((l) => l.toLowerCase()),
+  }));
+
+  const notesWithBacklinks = subject.notes.map((n) => {
+    const targetTitle = n.title.trim().toLowerCase();
+    const backlinks = noteLinksMap
+      .filter((other) => other.id !== n.id && other.links.includes(targetTitle))
+      .map((other) => ({
+        id: other.id,
+        title: other.title,
+        subjectId: other.subjectId,
+        subject: other.subject,
+      }));
+    return {
+      ...n,
+      backlinks,
+    };
+  });
+
+  const allUserNotes = allUserNotesRaw.map((n) => ({
+    id: n.id,
+    title: n.title,
+    subjectId: n.subjectId,
+    subject: n.subject,
+  }));
+
   const gradedItems = subject.grades.filter((g) => g.score !== null);
   const totalCompletedWeight = gradedItems.reduce((acc, g) => acc + g.weightPercent, 0);
   const accumulatedScore = gradedItems.reduce(
@@ -376,6 +428,8 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
 
   return {
     ...subject,
+    notes: notesWithBacklinks,
+    allUserNotes,
     accumulatedScore: Number(accumulatedScore.toFixed(2)),
     completedWeight: totalCompletedWeight,
   };
@@ -403,7 +457,55 @@ export async function getNoteById(id: string, explicitUserId?: string) {
   });
   if (!note) return null;
   if (userId && note.subject.userId !== userId) return null;
-  return note;
+
+  const effectiveNoteUserId = userId ?? note.subject.userId;
+  const allUserNotesRaw = await prisma.notePage.findMany({
+    where: effectiveNoteUserId ? { subject: { userId: effectiveNoteUserId } } : {},
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      title: true,
+      subjectId: true,
+      freeContent: true,
+      cornellCues: true,
+      cornellSummary: true,
+      feynmanSimple: true,
+      feynmanGaps: true,
+      feynmanExample: true,
+      subject: {
+        select: { id: true, name: true, emoji: true, color: true },
+      },
+    },
+  });
+
+  const targetTitle = note.title.trim().toLowerCase();
+  const backlinks = allUserNotesRaw
+    .filter(
+      (other) =>
+        other.id !== note.id &&
+        extractWikiLinks(combineNoteFieldsForLinks(other))
+          .map((l) => l.toLowerCase())
+          .includes(targetTitle)
+    )
+    .map((other) => ({
+      id: other.id,
+      title: other.title,
+      subjectId: other.subjectId,
+      subject: other.subject,
+    }));
+
+  const allUserNotes = allUserNotesRaw.map((n) => ({
+    id: n.id,
+    title: n.title,
+    subjectId: n.subjectId,
+    subject: n.subject,
+  }));
+
+  return {
+    ...note,
+    backlinks,
+    allUserNotes,
+  };
 }
 
 // ============================================================================
@@ -539,6 +641,8 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
   const subjectRelationScope = userId ? { subject: { userId } } : {};
   const bookRelationScope = userId ? { book: { userId } } : {};
 
+  const tagClean = clean.replace(/^#+/, "");
+
   const [subjects, notes, tasks, books, bookPages, errorLogs] = await Promise.all([
     prisma.subject.findMany({
       where: {
@@ -556,11 +660,14 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
       where: {
         ...subjectRelationScope,
         OR: [
-          { title: { contains: clean } },
-          { freeContent: { contains: clean } },
-          { cornellCues: { contains: clean } },
-          { cornellSummary: { contains: clean } },
-          { feynmanSimple: { contains: clean } },
+          { title: { contains: clean, mode: "insensitive" } },
+          { freeContent: { contains: clean, mode: "insensitive" } },
+          { cornellCues: { contains: clean, mode: "insensitive" } },
+          { cornellSummary: { contains: clean, mode: "insensitive" } },
+          { feynmanSimple: { contains: clean, mode: "insensitive" } },
+          ...(tagClean
+            ? [{ tagsJson: { contains: tagClean, mode: "insensitive" as const } }]
+            : []),
         ],
       },
       take: 8,

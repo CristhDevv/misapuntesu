@@ -9,4 +9,6 @@ import "./live.test";
 import "./spaced-repetition.test";
 import "./recall.test";
 import "./error_logs.test";
+import "./note_links.test";
+import "./phases_5_6_7.test";
 import "./qa_full_suite.test";

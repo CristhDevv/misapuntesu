@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import {
   Sparkles,
   Send,
@@ -14,16 +14,29 @@ import {
   Flame,
   HelpCircle,
   Loader2,
+  Target,
+  AlertTriangle,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { chatCopilotAction } from "@/server/actions";
+import { chatCopilotAction, createErrorLogAction } from "@/server/actions";
+
+interface SuggestedErrorPayload {
+  subjectId: string;
+  noteId?: string | null;
+  conceptLabel?: string;
+  whatIAnswered: string;
+  correctAnswer: string;
+  whyWrong: string;
+}
 
 interface Message {
   id: string;
   role: "user" | "model";
   content: string;
   actionExecuted?: string;
+  suggestedError?: SuggestedErrorPayload;
+  errorSaved?: boolean;
 }
 
 interface CopilotDrawerProps {
@@ -34,6 +47,22 @@ interface CopilotDrawerProps {
 
 export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawerProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const [copilotMode, setCopilotMode] = useState<"default" | "exercise">("default");
+  const [activeNoteId, setActiveNoteId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const match = /\/subjects\/[^/]+\/notes\/([^/]+)/.exec(pathname || "");
+    if (match?.[1]) {
+      setActiveNoteId(match[1]);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      setActiveNoteId(params.get("noteId") || undefined);
+    }
+  }, [pathname, isOpen]);
+
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",
@@ -67,9 +96,13 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleSend = async (textToSend?: string) => {
+  const handleSend = async (
+    textToSend?: string,
+    overrideMode?: "default" | "exercise"
+  ) => {
     const promptText = (textToSend || input).trim();
     if (!promptText || isPending) return;
+    const modeToUse = overrideMode || copilotMode;
 
     const userMsg: Message = {
       id: "u_" + Date.now(),
@@ -85,7 +118,10 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
         .filter((m) => m.id !== "welcome")
         .map((m) => ({ role: m.role, content: m.content }));
 
-      const res = await chatCopilotAction(promptText, history);
+      const res = await chatCopilotAction(promptText, history, {
+        mode: modeToUse,
+        activeNoteId,
+      });
 
       if (res.success) {
         const botMsg: Message = {
@@ -93,6 +129,7 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
           role: "model",
           content: res.data.reply,
           actionExecuted: res.data.actionExecuted,
+          suggestedError: res.data.suggestedError,
         };
         setMessages((prev) => [...prev, botMsg]);
 
@@ -107,6 +144,18 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
           content: `⚠️ Error: ${res.error || "No se pudo conectar con Gemini. Verifica tu API Key en configuración."}`,
         };
         setMessages((prev) => [...prev, errorMsg]);
+      }
+    });
+  };
+
+  const handleSaveSuggestedError = async (msgId: string, errPayload: SuggestedErrorPayload) => {
+    startTransition(async () => {
+      const res = await createErrorLogAction(errPayload);
+      if (res.success) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, errorSaved: true } : m))
+        );
+        router.refresh();
       }
     });
   };
@@ -146,6 +195,30 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const next = copilotMode === "exercise" ? "default" : "exercise";
+                setCopilotMode(next);
+                if (next === "exercise") {
+                  handleSend(
+                    activeNoteId
+                      ? "Ponme un ejercicio corto sobre el apunte abierto."
+                      : "Ponme un ejercicio corto de práctica.",
+                    "exercise"
+                  );
+                }
+              }}
+              className={`px-2.5 py-1 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+                copilotMode === "exercise"
+                  ? "bg-amber-500 text-white"
+                  : "bg-[#F2F2F7] text-[#1C1C1E] hover:bg-black/5"
+              }`}
+              title="Generar un ejercicio corto, esperar tu respuesta y revisar"
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Ponme un ejercicio</span>
+            </button>
             <button
               onClick={onOpenSettings}
               className="px-2.5 py-1 rounded-xl text-xs font-semibold text-[#8E8E93] hover:text-[#007AFF] hover:bg-black/5"
@@ -214,6 +287,28 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
                     <div className="mt-2.5 pt-2 border-t border-black/10 flex items-center gap-1.5 text-[11px] font-bold text-[#34C759]">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{m.actionExecuted}</span>
+                    </div>
+                  )}
+
+                  {/* Oferta de guardar error en Mis errores */}
+                  {m.suggestedError && (
+                    <div className="mt-2.5 pt-2 border-t border-black/10">
+                      {m.errorSaved ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#34C759]">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Guardado en Mis errores</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveSuggestedError(m.id, m.suggestedError!)}
+                          disabled={isPending}
+                          className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>Guardar este error en Mis errores</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

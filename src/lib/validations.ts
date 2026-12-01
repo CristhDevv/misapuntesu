@@ -176,6 +176,7 @@ export const notePageSchema = z.object({
   feynmanExample: z.string().default(""),
   flashcardsJson: z.string().default("[]"),
   attachmentsJson: z.string().default("[]"),
+  tagsJson: z.string().default("[]"),
 });
 
 export const updateNotePageSchema = notePageSchema.partial();

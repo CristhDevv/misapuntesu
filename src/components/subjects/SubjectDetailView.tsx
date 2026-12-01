@@ -87,6 +87,7 @@ interface SubjectDetailProps {
       feynmanExample: string;
       flashcardsJson: string;
       attachmentsJson: string;
+      tagsJson?: string;
       updatedAt: Date;
       recallAttempts?: Array<{
         id: string;
@@ -94,6 +95,18 @@ interface SubjectDetailProps {
         outcome: string;
         createdAt: Date | string;
       }>;
+      backlinks?: Array<{
+        id: string;
+        title: string;
+        subjectId: string;
+        subject: { id: string; name: string; emoji: string; color: string };
+      }>;
+    }>;
+    allUserNotes?: Array<{
+      id: string;
+      title: string;
+      subjectId: string;
+      subject: { id: string; name: string; emoji: string; color: string };
     }>;
     errorLogs?: Array<{
       id: string;
@@ -502,6 +515,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                     key={activeNote.id}
                     note={{ ...activeNote, subject }}
                     isSplitView={true}
+                    allUserNotes={subject.allUserNotes}
                   />
                 </div>
               ) : (

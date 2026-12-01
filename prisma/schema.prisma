@@ -29,6 +29,7 @@ model User {
   aiNotifications AINotification[]
   aiSettings      AISettings?
   errorLogs       ErrorLog[]
+  mcpApiKeys      McpApiKey[]
 
   @@map("users")
 }
@@ -137,6 +138,7 @@ model NotePage {
   feynmanExample  String   @default("") // "Ejemplo de la vida real o analogía"
   flashcardsJson  String   @default("[]") // JSON string de [{ id, question, answer, learned }]
   attachmentsJson String   @default("[]") // JSON string de [{ id, title, url, type }]
+  tagsJson        String   @default("[]") // JSON string de etiquetas libres ["lectura-crítica"]
 
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -301,4 +303,20 @@ model ErrorLog {
   @@index([subjectId, createdAt])
   @@index([noteId])
   @@map("error_logs")
+}
+
+// 12. Claves API para Servidor MCP Remoto (aislamiento por estudiante)
+model McpApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyPrefix  String
+  keyHash    String    @unique
+  scopes     String    @default("read,write")
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@map("mcp_api_keys")
 }

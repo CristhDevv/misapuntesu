@@ -19,7 +19,21 @@ import {
   Brain,
   History,
   Columns2,
+  Link2,
+  Hash,
+  X,
 } from "lucide-react";
+import {
+  extractHashtags,
+  extractWikiLinks,
+  parseTagsJson,
+} from "@/lib/note-links";
+import {
+  ConceptTemplateFields,
+  hasConceptTemplate,
+  parseConceptTemplate,
+  serializeConceptTemplate,
+} from "@/lib/concept-template";
 import {
   STUDY_METHODS,
   MASTERY_LEVELS,
@@ -69,11 +83,24 @@ interface AdaptiveNotebookProps {
     feynmanExample: string;
     flashcardsJson: string;
     attachmentsJson: string;
+    tagsJson?: string;
     recallAttempts?: Array<{
       id: string;
       recalledText: string;
       outcome: string;
       createdAt: Date | string;
+    }>;
+    backlinks?: Array<{
+      id: string;
+      title: string;
+      subjectId: string;
+      subject: { id: string; name: string; emoji: string; color: string };
+    }>;
+    allUserNotes?: Array<{
+      id: string;
+      title: string;
+      subjectId: string;
+      subject: { id: string; name: string; emoji: string; color: string };
     }>;
     subject: {
       id: string;
@@ -83,9 +110,19 @@ interface AdaptiveNotebookProps {
     };
   };
   isSplitView?: boolean;
+  allUserNotes?: Array<{
+    id: string;
+    title: string;
+    subjectId: string;
+    subject: { id: string; name: string; emoji: string; color: string };
+  }>;
 }
 
-export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNotebookProps) {
+export function AdaptiveNotebookView({
+  note,
+  isSplitView = false,
+  allUserNotes: allUserNotesProp,
+}: AdaptiveNotebookProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -123,6 +160,34 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
       return [];
     }
   });
+
+  // Etiquetas libres (#etiqueta) y autocompletado [[apunte]]
+  const [tags, setTags] = useState<string[]>(() => parseTagsJson(note.tagsJson));
+  const [isAddingTag, setIsAddingTag] = useState(false);
+  const [newTagInput, setNewTagInput] = useState("");
+  const [isConceptTemplate, setIsConceptTemplate] = useState<boolean>(() =>
+    hasConceptTemplate(note.freeContent || "")
+  );
+  const [conceptFields, setConceptFields] = useState<ConceptTemplateFields>(() =>
+    parseConceptTemplate(note.freeContent || "")
+  );
+  const [conceptCardCreated, setConceptCardCreated] = useState(false);
+  const [wikiMenu, setWikiMenu] = useState<{
+    field:
+      | "freeContent"
+      | "cornellCues"
+      | "cornellSummary"
+      | "feynmanSimple"
+      | "feynmanGaps"
+      | "feynmanExample";
+    query: string;
+    startIndex: number;
+    endIndex: number;
+  } | null>(null);
+
+  const linkableNotes = (allUserNotesProp || note.allUserNotes || []).filter(
+    (n) => n.id !== note.id
+  );
 
   // Estado de autoguardado resiliente
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "offline_saved">("saved");
@@ -243,6 +308,191 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
       // Ignore storage errors
     }
   };
+
+  // Enlaces [[apunte]] y etiquetas #tag
+  type NoteTextField =
+    | "freeContent"
+    | "cornellCues"
+    | "cornellSummary"
+    | "feynmanSimple"
+    | "feynmanGaps"
+    | "feynmanExample";
+
+  const fieldValueMap: Record<NoteTextField, { value: string; setter: (v: string) => void }> = {
+    freeContent: { value: freeContent, setter: setFreeContent },
+    cornellCues: { value: cornellCues, setter: setCornellCues },
+    cornellSummary: { value: cornellSummary, setter: setCornellSummary },
+    feynmanSimple: { value: feynmanSimple, setter: setFeynmanSimple },
+    feynmanGaps: { value: feynmanGaps, setter: setFeynmanGaps },
+    feynmanExample: { value: feynmanExample, setter: setFeynmanExample },
+  };
+
+  const syncInlineTags = (updatedFieldValue: string, fieldName: NoteTextField) => {
+    const mergedText = [
+      fieldName === "freeContent" ? updatedFieldValue : freeContent,
+      fieldName === "cornellCues" ? updatedFieldValue : cornellCues,
+      fieldName === "cornellSummary" ? updatedFieldValue : cornellSummary,
+      fieldName === "feynmanSimple" ? updatedFieldValue : feynmanSimple,
+      fieldName === "feynmanGaps" ? updatedFieldValue : feynmanGaps,
+      fieldName === "feynmanExample" ? updatedFieldValue : feynmanExample,
+    ].join("\n");
+    const inlineTags = extractHashtags(mergedText);
+    if (inlineTags.length > 0) {
+      setTags((prev) => Array.from(new Set([...prev, ...inlineTags])));
+    }
+  };
+
+  const handleNoteTextChange = (
+    field: NoteTextField,
+    e: React.ChangeEvent<HTMLTextAreaElement>
+  ) => {
+    const val = e.target.value;
+    const cursorPos = e.target.selectionStart ?? val.length;
+    fieldValueMap[field].setter(val);
+    syncInlineTags(val, field);
+    triggerAutoSave({ [field]: val });
+
+    const beforeCursor = val.slice(0, cursorPos);
+    const match = /\[\[([^[\]\n]*)$/.exec(beforeCursor);
+    if (match) {
+      setWikiMenu({
+        field,
+        query: match[1],
+        startIndex: match.index,
+        endIndex: cursorPos,
+      });
+    } else if (wikiMenu?.field === field) {
+      setWikiMenu(null);
+    }
+  };
+
+  const handleSelectWikiNote = (targetTitle: string) => {
+    if (!wikiMenu) return;
+    const { field, startIndex, endIndex } = wikiMenu;
+    const { value, setter } = fieldValueMap[field];
+    const nextVal = `${value.slice(0, startIndex)}[[${targetTitle}]]${value.slice(endIndex)}`;
+    setter(nextVal);
+    triggerAutoSave({ [field]: nextVal });
+    setWikiMenu(null);
+  };
+
+  const renderWikiAutocomplete = (field: NoteTextField) => {
+    if (!wikiMenu || wikiMenu.field !== field) return null;
+    const q = wikiMenu.query.trim().toLowerCase();
+    const matches = linkableNotes
+      .filter((n) => !q || n.title.toLowerCase().includes(q))
+      .slice(0, 6);
+
+    return (
+      <div className="mt-2 p-2 rounded-2xl bg-white border border-black/10 shadow-lg space-y-1 z-20 animate-in fade-in duration-100">
+        <div className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-[#8E8E93]">
+          <span>Vincular apunte ({matches.length})</span>
+          <button
+            type="button"
+            onClick={() => setWikiMenu(null)}
+            className="hover:text-[#1C1C1E]"
+          >
+            Cerrar
+          </button>
+        </div>
+        {matches.length === 0 ? (
+          <p className="px-2 py-1.5 text-xs text-[#8E8E93]">
+            No hay apuntes que coincidan con &quot;{wikiMenu.query}&quot;.
+          </p>
+        ) : (
+          matches.map((target) => (
+            <button
+              key={target.id}
+              type="button"
+              onClick={() => handleSelectWikiNote(target.title)}
+              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#F2F2F7] flex items-center justify-between gap-2 text-xs transition-colors"
+            >
+              <span className="font-semibold text-[#1C1C1E] truncate">[[{target.title}]]</span>
+              <span className="text-[11px] text-[#8E8E93] shrink-0">
+                {target.subject.emoji} {target.subject.name}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    );
+  };
+
+  const handleAddTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newTagInput.replace(/^#+/, "").trim().toLowerCase();
+    if (!clean) return;
+    const nextTags = Array.from(new Set([...tags, clean]));
+    setTags(nextTags);
+    setNewTagInput("");
+    setIsAddingTag(false);
+    triggerAutoSave({ tagsJson: JSON.stringify(nextTags) });
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    const nextTags = tags.filter((t) => t !== tagToRemove);
+    setTags(nextTags);
+    triggerAutoSave({ tagsJson: JSON.stringify(nextTags) });
+  };
+
+  const handleToggleConceptTemplate = (useTemplate: boolean) => {
+    setIsConceptTemplate(useTemplate);
+    if (useTemplate) {
+      const parsed = hasConceptTemplate(freeContent)
+        ? parseConceptTemplate(freeContent)
+        : {
+            ...conceptFields,
+            whatIs: conceptFields.whatIs || freeContent.trim(),
+          };
+      setConceptFields(parsed);
+      const serialized = serializeConceptTemplate(parsed);
+      setFreeContent(serialized);
+      triggerAutoSave({ freeContent: serialized });
+    }
+  };
+
+  const handleConceptFieldChange = (
+    field: keyof ConceptTemplateFields,
+    value: string
+  ) => {
+    const next = { ...conceptFields, [field]: value };
+    setConceptFields(next);
+    const serialized = serializeConceptTemplate(next);
+    setFreeContent(serialized);
+    syncInlineTags(serialized, "freeContent");
+    triggerAutoSave({ freeContent: serialized });
+  };
+
+  const handleConvertQuestionToCard = () => {
+    const q = conceptFields.reviewQuestion.trim();
+    if (!q) return;
+    const answerParts = [
+      conceptFields.whatIs.trim(),
+      conceptFields.ownExample.trim() ? `Ejemplo: ${conceptFields.ownExample.trim()}` : "",
+    ].filter(Boolean);
+    const newCard: Flashcard = {
+      id: "fc_" + Date.now(),
+      question: q,
+      answer: answerParts.join("\n") || "Revisa la definición en tu apunte.",
+      learned: false,
+      proxima_fecha_repaso: getTodayIsoDate(),
+      intervalo_en_dias: 1,
+    };
+    const nextCards = [newCard, ...flashcards];
+    setFlashcards(nextCards);
+    triggerAutoSave({ flashcardsJson: JSON.stringify(nextCards) });
+    setConceptCardCreated(true);
+    setTimeout(() => setConceptCardCreated(false), 3000);
+  };
+
+  const outgoingWikiTitles = extractWikiLinks(
+    [freeContent, cornellCues, cornellSummary, feynmanSimple, feynmanGaps, feynmanExample].join("\n")
+  );
+  const outgoingLinkedNotes = outgoingWikiTitles
+    .map((wt) =>
+      linkableNotes.find((n) => n.title.trim().toLowerCase() === wt.toLowerCase())
+    )
+    .filter((n): n is NonNullable<typeof n> => Boolean(n));
 
   const handleFinishRecallAttempt = async (outcome: "GOOD" | "REGULAR" | "BAD") => {
     if (isSavingRecall) return;
@@ -622,6 +872,57 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             </span>
           </div>
         )}
+
+        {/* Barra de etiquetas libres (#etiqueta) */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 text-[#007AFF] border border-[#007AFF]/20"
+            >
+              <span>#{tag}</span>
+              <button
+                type="button"
+                onClick={() => handleRemoveTag(tag)}
+                className="hover:text-[#1C1C1E]"
+                title="Quitar etiqueta"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+
+          {isAddingTag ? (
+            <form onSubmit={handleAddTag} className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                autoFocus
+                placeholder="lectura-crítica"
+                value={newTagInput}
+                onChange={(e) => setNewTagInput(e.target.value)}
+                onBlur={() => {
+                  if (!newTagInput.trim()) setIsAddingTag(false);
+                }}
+                className="w-32 px-2.5 py-0.5 rounded-full text-[11px] bg-[#F2F2F7] text-[#1C1C1E] border border-black/10 focus:outline-hidden"
+              />
+              <button
+                type="submit"
+                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF] text-white"
+              >
+                +
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsAddingTag(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-[#8E8E93] bg-[#F2F2F7] hover:text-[#1C1C1E] hover:bg-black/5 transition-colors"
+            >
+              <Hash className="w-3 h-3" />
+              <span>Agregar etiqueta</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* MODO "RECUERDO ACTIVO" (PROBARME) */}
@@ -836,17 +1137,147 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
          ===================================================================== */}
       {studyMethod === "FREE" && (
         <div className="space-y-5 animate-in fade-in duration-150">
-          <div className="apple-card p-5 sm:p-7 rounded-3xl border border-black/5 space-y-3">
-            <textarea
-              rows={14}
-              value={freeContent}
-              onChange={(e) => {
-                setFreeContent(e.target.value);
-                triggerAutoSave({ freeContent: e.target.value });
-              }}
-              placeholder={`Escribe tus apuntes libres de la clase aquí...\n\nSoporta Markdown, fórmulas y listas:\n- Concepto importante\n- Fórmula o definición\n- Lo que dijo el profe que entra fijo en el examen`}
-              className="w-full text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 font-sans"
-            />
+          <div className="apple-card p-5 sm:p-7 rounded-3xl border border-black/5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-black/5">
+              <span className="text-xs font-semibold text-[#8E8E93]">
+                Formato de Modo Libre
+              </span>
+              <div className="inline-flex items-center bg-[#F2F2F7] p-0.5 rounded-xl text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => handleToggleConceptTemplate(false)}
+                  className={`px-3 py-1 rounded-lg transition-all ${
+                    !isConceptTemplate ? "bg-white text-[#1C1C1E] shadow-2xs" : "text-[#8E8E93]"
+                  }`}
+                >
+                  Texto libre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleConceptTemplate(true)}
+                  className={`px-3 py-1 rounded-lg transition-all ${
+                    isConceptTemplate ? "bg-white text-[#1C1C1E] shadow-2xs" : "text-[#8E8E93]"
+                  }`}
+                >
+                  Plantilla Concepto
+                </button>
+              </div>
+            </div>
+
+            {!isConceptTemplate ? (
+              <>
+                <textarea
+                  rows={14}
+                  value={freeContent}
+                  onChange={(e) => handleNoteTextChange("freeContent", e)}
+                  placeholder={`Escribe tus apuntes libres de la clase aquí...\n\nUsa [[ para enlazar otro apunte y #etiqueta para clasificar:\n- Concepto importante\n- Fórmula o definición`}
+                  className="w-full text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 font-sans"
+                />
+                {renderWikiAutocomplete("freeContent")}
+              </>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#1C1C1E]">
+                    Qué es (una frase)
+                  </label>
+                  <input
+                    type="text"
+                    value={conceptFields.whatIs}
+                    onChange={(e) => handleConceptFieldChange("whatIs", e.target.value)}
+                    placeholder="Define el concepto en una sola frase clara..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#1C1C1E]">
+                    Ejemplo propio
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={conceptFields.ownExample}
+                    onChange={(e) => handleConceptFieldChange("ownExample", e.target.value)}
+                    placeholder="Un ejemplo inventado por ti o de la vida real..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20 resize-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#1C1C1E]">
+                      Truco para recordarlo
+                    </label>
+                    <input
+                      type="text"
+                      value={conceptFields.memoryTrick}
+                      onChange={(e) => handleConceptFieldChange("memoryTrick", e.target.value)}
+                      placeholder="Mnemotecnia, acrónimo o pista visual..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-rose-700">
+                      Error común
+                    </label>
+                    <input
+                      type="text"
+                      value={conceptFields.commonError}
+                      onChange={(e) => handleConceptFieldChange("commonError", e.target.value)}
+                      placeholder="En qué suele equivocarse la gente..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-rose-50/70 border border-rose-200/70 text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-rose-500/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#1C1C1E]">
+                    Conexiones (puedes usar [[apuntes]] o #etiquetas)
+                  </label>
+                  <input
+                    type="text"
+                    value={conceptFields.connections}
+                    onChange={(e) => handleConceptFieldChange("connections", e.target.value)}
+                    placeholder="Se relaciona con [[Otro apunte]]..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[#007AFF]/5 border border-[#007AFF]/20 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#007AFF]">
+                      Pregunta de repaso
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleConvertQuestionToCard}
+                      disabled={!conceptFields.reviewQuestion.trim()}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      {conceptCardCreated ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Tarjeta creada</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Convertir en tarjeta</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={conceptFields.reviewQuestion}
+                    onChange={(e) => handleConceptFieldChange("reviewQuestion", e.target.value)}
+                    placeholder="¿Qué pregunta te harías en el parcial sobre este concepto?"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-black/10 text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Adjuntos y Enlaces de la clase */}
@@ -945,13 +1376,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
               <textarea
                 rows={12}
                 value={cornellCues}
-                onChange={(e) => {
-                  setCornellCues(e.target.value);
-                  triggerAutoSave({ cornellCues: e.target.value });
-                }}
+                onChange={(e) => handleNoteTextChange("cornellCues", e)}
                 placeholder={`¿Qué es...?\n¿Cuál es la fórmula de...?\nDefinición principal:\nCasos especiales:`}
                 className="w-full text-xs leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-2 font-mono"
               />
+              {renderWikiAutocomplete("cornellCues")}
             </div>
 
             {/* Columna Derecha: Apuntes de la Clase (70%) */}
@@ -966,13 +1395,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
               <textarea
                 rows={12}
                 value={freeContent}
-                onChange={(e) => {
-                  setFreeContent(e.target.value);
-                  triggerAutoSave({ freeContent: e.target.value });
-                }}
+                onChange={(e) => handleNoteTextChange("freeContent", e)}
                 placeholder={`Desarrollo completo del tema...\nExplicaciones del profesor, demostraciones y teoremas.`}
                 className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-2 font-sans"
               />
+              {renderWikiAutocomplete("freeContent")}
             </div>
           </div>
 
@@ -988,13 +1415,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             <textarea
               rows={3}
               value={cornellSummary}
-              onChange={(e) => {
-                setCornellSummary(e.target.value);
-                triggerAutoSave({ cornellSummary: e.target.value });
-              }}
+              onChange={(e) => handleNoteTextChange("cornellSummary", e)}
               placeholder="En conclusión: esta regla sirve para... y lo más importante a recordar es..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-none border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1 font-medium"
             />
+            {renderWikiAutocomplete("cornellSummary")}
           </div>
         </div>
       )}
@@ -1016,13 +1441,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             <textarea
               rows={5}
               value={feynmanSimple}
-              onChange={(e) => {
-                setFeynmanSimple(e.target.value);
-                triggerAutoSave({ feynmanSimple: e.target.value });
-              }}
+              onChange={(e) => handleNoteTextChange("feynmanSimple", e)}
               placeholder="Imagínate que esto es como cuando vas al supermercado y..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
+            {renderWikiAutocomplete("feynmanSimple")}
           </div>
 
           {/* Tarjeta 2: ¿Dónde me trabé o qué debo repasar? */}
@@ -1037,13 +1460,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             <textarea
               rows={4}
               value={feynmanGaps}
-              onChange={(e) => {
-                setFeynmanGaps(e.target.value);
-                triggerAutoSave({ feynmanGaps: e.target.value });
-              }}
+              onChange={(e) => handleNoteTextChange("feynmanGaps", e)}
               placeholder="Entiendo la idea general, pero todavía me confundo cuando la función tiene una raíz cuadrada..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
+            {renderWikiAutocomplete("feynmanGaps")}
           </div>
 
           {/* Tarjeta 3: Ejemplo de la vida real o analogía */}
@@ -1058,13 +1479,11 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
             <textarea
               rows={4}
               value={feynmanExample}
-              onChange={(e) => {
-                setFeynmanExample(e.target.value);
-                triggerAutoSave({ feynmanExample: e.target.value });
-              }}
+              onChange={(e) => handleNoteTextChange("feynmanExample", e)}
               placeholder="Es como una cadena de bicicletas: cada eslabón jala al siguiente con la misma fuerza..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
+            {renderWikiAutocomplete("feynmanExample")}
           </div>
         </div>
       )}
@@ -1394,6 +1813,64 @@ export function AdaptiveNotebookView({ note, isSplitView = false }: AdaptiveNote
         </div>
       )}
         </>
+      )}
+
+      {/* 5. Enlaces entre apuntes y Sección "Mencionado en" (Backlinks) */}
+      {recallMode === "idle" && (
+        <div className="space-y-3 pt-2">
+          {outgoingLinkedNotes.length > 0 && (
+            <div className="apple-card p-4 sm:p-5 rounded-3xl border border-black/5 space-y-2.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5 text-[#007AFF]" />
+                <span>Apuntes enlazados desde aquí</span>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {outgoingLinkedNotes.map((target) => (
+                  <Link
+                    key={target.id}
+                    href={`/subjects/${target.subjectId}/notes/${target.id}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-[#1C1C1E] transition-colors"
+                  >
+                    <span>{target.subject.emoji}</span>
+                    <span>{target.title}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="apple-card p-4 sm:p-5 rounded-3xl border border-black/5 space-y-2.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5 text-[#5856D6]" />
+              <span>Mencionado en ({note.backlinks?.length || 0})</span>
+            </span>
+
+            {!note.backlinks || note.backlinks.length === 0 ? (
+              <p className="text-xs text-[#8E8E93]">
+                Ningún apunte enlaza a este todavía. Escribe [[{title || note.title}]] en otro apunte para conectarlo.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {note.backlinks.map((bl) => (
+                  <Link
+                    key={bl.id}
+                    href={`/subjects/${bl.subjectId}/notes/${bl.id}`}
+                    className="flex items-center justify-between p-3 rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] transition-colors group"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#1C1C1E] truncate group-hover:text-[#007AFF]">
+                        {bl.title}
+                      </p>
+                      <p className="text-[11px] text-[#8E8E93] truncate">
+                        {bl.subject.emoji} {bl.subject.name}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,8 +1,13 @@
 "use client";
 
 import { useState, useTransition, useEffect } from "react";
-import { Sparkles, Key, Bell, Target, ExternalLink, Check, AlertCircle, X, Cpu } from "lucide-react";
-import { updateAISettingsAction } from "@/server/actions";
+import { Sparkles, Key, Bell, Target, ExternalLink, Check, AlertCircle, X, Cpu, Copy, Trash2, Plus } from "lucide-react";
+import {
+  updateAISettingsAction,
+  listMcpKeysAction,
+  createMcpKeyAction,
+  revokeMcpKeyAction,
+} from "@/server/actions";
 
 interface AISettingsModalProps {
   isOpen: boolean;
@@ -38,11 +43,57 @@ export function AISettingsModal({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>("default");
 
+  // Claves MCP
+  const [mcpKeys, setMcpKeys] = useState<
+    Array<{ id: string; name: string; keyPrefix: string; scopes: string }>
+  >([]);
+  const [newMcpName, setNewMcpName] = useState("");
+  const [newMcpScopes, setNewMcpScopes] = useState("read,write");
+  const [createdMcpToken, setCreatedMcpToken] = useState<string | null>(null);
+  const [copiedToken, setCopiedToken] = useState(false);
+
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotificationPermission(Notification.permission);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    listMcpKeysAction().then((res) => {
+      if (res.success) {
+        setMcpKeys(res.data);
+      }
+    });
+  }, [isOpen]);
+
+  const handleCreateMcpKey = () => {
+    startTransition(async () => {
+      const res = await createMcpKeyAction(newMcpName || "Agente IA", newMcpScopes);
+      if (res.success) {
+        setCreatedMcpToken(res.data.rawToken);
+        setNewMcpName("");
+        setMcpKeys((prev) => [
+          {
+            id: res.data.id,
+            name: res.data.name,
+            keyPrefix: res.data.keyPrefix,
+            scopes: res.data.scopes,
+          },
+          ...prev,
+        ]);
+      }
+    });
+  };
+
+  const handleRevokeMcpKey = (keyId: string) => {
+    startTransition(async () => {
+      const res = await revokeMcpKeyAction(keyId);
+      if (res.success) {
+        setMcpKeys((prev) => prev.filter((k) => k.id !== keyId));
+      }
+    });
+  };
 
   const handleRequestNotificationPermission = async () => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -86,7 +137,7 @@ export function AISettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
+        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
       >
         {/* Cabecera estilo Apple Intelligence */}
         <div className="flex items-center justify-between border-b border-black/5 pb-3">
@@ -264,6 +315,99 @@ export function AISettingsModal({
                 <Check className="w-3.5 h-3.5" />
                 <span>Activo</span>
               </span>
+            )}
+          </div>
+
+          {/* Acceso MCP para Agentes IA */}
+          <div className="p-4 rounded-2xl bg-[#F2F2F7] border border-black/5 space-y-3">
+            <div className="space-y-0.5">
+              <span className="text-xs font-bold text-[#1C1C1E] flex items-center gap-1.5">
+                <Key className="w-3.5 h-3.5 text-[#007AFF]" />
+                <span>Acceso MCP para Agentes IA</span>
+              </span>
+              <p className="text-[11px] text-[#8E8E93]">
+                Conecta cualquier IA externa al endpoint{" "}
+                <code className="px-1 py-0.5 rounded bg-black/5 text-[#1C1C1E]">/api/mcp</code>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                placeholder="Ej. Claude Desktop"
+                value={newMcpName}
+                onChange={(e) => setNewMcpName(e.target.value)}
+                className="flex-1 min-w-[130px] px-3 py-2 rounded-xl bg-white border border-black/10 text-xs text-[#1C1C1E]"
+              />
+              <select
+                value={newMcpScopes}
+                onChange={(e) => setNewMcpScopes(e.target.value)}
+                className="px-2.5 py-2 rounded-xl bg-white border border-black/10 text-xs text-[#1C1C1E]"
+              >
+                <option value="read">Solo lectura</option>
+                <option value="read,write">Lectura y escritura</option>
+                <option value="read,write,delete">Control total</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleCreateMcpKey}
+                disabled={isPending}
+                className="px-3 py-2 rounded-xl bg-[#007AFF] text-white text-xs font-semibold flex items-center gap-1 hover:bg-[#0062CC]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Crear clave</span>
+              </button>
+            </div>
+
+            {createdMcpToken && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                <p className="text-[11px] font-bold text-emerald-900">
+                  Copia tu clave ahora (no volverá a mostrarse):
+                </p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-[11px] bg-white px-2 py-1.5 rounded-lg border border-emerald-200 truncate text-[#1C1C1E]">
+                    {createdMcpToken}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(createdMcpToken);
+                      setCopiedToken(true);
+                      setTimeout(() => setCopiedToken(false), 2000);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                  >
+                    {copiedToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedToken ? "Copiada" : "Copiar"}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mcpKeys.length > 0 && (
+              <div className="space-y-1.5">
+                {mcpKeys.map((k) => (
+                  <div
+                    key={k.id}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-black/5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#1C1C1E]">{k.name}</span>
+                      <span className="text-[11px] text-[#8E8E93] ml-2">
+                        {k.keyPrefix}… · {k.scopes}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRevokeMcpKey(k.id)}
+                      className="p-1 text-[#8E8E93] hover:text-red-500"
+                      title="Revocar clave"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
