@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -19,6 +19,7 @@ import {
   MapPin,
   User,
   Radio,
+  AlertTriangle,
 } from "lucide-react";
 import {
   MASTERY_LEVELS,
@@ -34,10 +35,12 @@ import {
   createTaskAction,
   toggleTaskAction,
   createGradeItemAction,
+  deleteErrorLogAction,
 } from "@/server/actions";
 import { AdaptiveNotebookView } from "../notes/AdaptiveNotebookView";
 import { formatGrade, getCountdownBadge } from "@/lib/utils";
 import { ConfirmModal } from "../ui/ConfirmModal";
+import { QuickErrorModal } from "../errors/QuickErrorModal";
 
 interface SubjectDetailProps {
   subject: {
@@ -92,6 +95,17 @@ interface SubjectDetailProps {
         createdAt: Date | string;
       }>;
     }>;
+    errorLogs?: Array<{
+      id: string;
+      subjectId: string;
+      noteId: string | null;
+      conceptLabel: string | null;
+      whatIAnswered: string;
+      correctAnswer: string;
+      whyWrong: string;
+      createdAt: Date | string;
+      note?: { id: string; title: string } | null;
+    }>;
   };
   initialNoteId?: string;
 }
@@ -101,8 +115,19 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  // Tab interna: "notes" | "tasks" | "grades"
-  const [activeTab, setActiveTab] = useState<"notes" | "tasks" | "grades">("notes");
+  // Tab interna: "notes" | "tasks" | "grades" | "errors"
+  const tabParam = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState<"notes" | "tasks" | "grades" | "errors">(
+    tabParam === "errors" ? "errors" : tabParam === "tasks" ? "tasks" : tabParam === "grades" ? "grades" : "notes"
+  );
+
+  useEffect(() => {
+    if (tabParam === "errors" || tabParam === "tasks" || tabParam === "grades" || tabParam === "notes") {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const [isAddingError, setIsAddingError] = useState(false);
 
   // Filtro de semáforo de dominio para apuntes
   const [masteryFilter, setMasteryFilter] = useState<"ALL" | MasteryLevelKey>("ALL");
@@ -323,10 +348,10 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
         </div>
 
         {/* Apple Segmented Control para Sub-pestañas */}
-        <div className="segmented-control flex items-center bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold max-w-sm">
+        <div className="segmented-control flex items-center bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold max-w-lg overflow-x-auto">
           <button
             onClick={() => setActiveTab("notes")}
-            className={`flex-1 py-1.5 rounded-lg transition-all ${
+            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "notes" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -334,7 +359,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
           </button>
           <button
             onClick={() => setActiveTab("tasks")}
-            className={`flex-1 py-1.5 rounded-lg transition-all ${
+            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "tasks" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -342,11 +367,19 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
           </button>
           <button
             onClick={() => setActiveTab("grades")}
-            className={`flex-1 py-1.5 rounded-lg transition-all ${
+            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "grades" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
             🧮 Notas ({subject.grades.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("errors")}
+            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
+              activeTab === "errors" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            }`}
+          >
+            ⚠️ Mis errores ({subject.errorLogs?.length || 0})
           </button>
         </div>
       </div>
@@ -559,6 +592,55 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
               })}
             </div>
           )}
+
+          {/* Repaso de errores antes de un parcial */}
+          {subject.tasks.some((t) => t.type === "EXAM" && !t.isCompleted) &&
+            (subject.errorLogs?.length || 0) > 0 && (
+              <div className="apple-card p-4 sm:p-5 rounded-3xl border border-amber-200 bg-amber-50/40 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <h4 className="text-xs sm:text-sm font-bold text-[#1C1C1E]">
+                      Lista de repaso antes del parcial ({subject.errorLogs?.length})
+                    </h4>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab("errors")}
+                    className="text-xs font-semibold text-[#007AFF] hover:underline"
+                  >
+                    Ver todos
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {subject.errorLogs!.slice(0, 5).map((err) => (
+                    <div
+                      key={err.id}
+                      className="p-3 rounded-2xl bg-white border border-black/5 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#1C1C1E]">
+                          {err.note?.title || err.conceptLabel || "Concepto general"}
+                        </span>
+                        {err.note && (
+                          <Link
+                            href={`/subjects/${subject.id}/notes/${err.note.id}`}
+                            className="text-[11px] font-semibold text-[#007AFF] hover:underline"
+                          >
+                            Abrir apunte
+                          </Link>
+                        )}
+                      </div>
+                      <p className="text-emerald-700">
+                        <span className="font-semibold">Lo correcto:</span> {err.correctAnswer}
+                      </p>
+                      <p className="text-[#8E8E93]">
+                        <span className="font-semibold">Por qué fallé:</span> {err.whyWrong}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
         </div>
       )}
 
@@ -601,6 +683,111 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                       {grade.score !== null ? formatGrade(grade.score) : "Pendiente"}
                     </span>
                     <span className="text-xs text-[#8E8E93] block">/ {grade.maxScore}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          PESTAÑA 4: BITÁCORA "MIS ERRORES"
+         ===================================================================== */}
+      {activeTab === "errors" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
+                Bitácora de errores de {subject.name}
+              </span>
+            </div>
+            <button
+              onClick={() => setIsAddingError(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#007AFF] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0062CC] transition-colors shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Registrar error</span>
+            </button>
+          </div>
+
+          {subject.tasks.some((t) => t.type === "EXAM" && !t.isCompleted) &&
+            (subject.errorLogs?.length || 0) > 0 && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Tienes un <strong>parcial pendiente</strong> en esta materia. Usa esta lista como repaso rápido para no repetir estos fallos.
+                </span>
+              </div>
+            )}
+
+          {!subject.errorLogs || subject.errorLogs.length === 0 ? (
+            <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 space-y-2">
+              <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto opacity-50" />
+              <p className="font-semibold text-[#1C1C1E]">Sin errores registrados en esta materia</p>
+              <p>Cuando falles en un ejercicio o parcial, anótalo aquí en 10 segundos para repasarlo antes del examen.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {subject.errorLogs.map((err) => (
+                <div
+                  key={err.id}
+                  className="apple-card p-4 sm:p-5 rounded-3xl border border-black/5 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {err.note ? (
+                          <Link
+                            href={`/subjects/${subject.id}/notes/${err.note.id}`}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#007AFF] bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-full hover:bg-blue-100 transition-colors"
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>{err.note.title}</span>
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#1C1C1E] bg-[#F2F2F7] px-2.5 py-1 rounded-full">
+                            {err.conceptLabel || "Concepto general"}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-[#8E8E93]">
+                          {new Date(err.createdAt).toLocaleDateString("es-CO", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        startTransition(async () => {
+                          await deleteErrorLogAction(err.id);
+                          router.refresh();
+                        });
+                      }}
+                      className="p-1.5 rounded-xl text-[#8E8E93] hover:text-red-500 hover:bg-red-50 transition-colors"
+                      title="Eliminar registro"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200/70 space-y-1">
+                      <span className="font-bold text-rose-700 block">Qué respondí</span>
+                      <p className="text-[#1C1C1E] whitespace-pre-wrap">{err.whatIAnswered}</p>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 space-y-1">
+                      <span className="font-bold text-emerald-700 block">Cuál era lo correcto</span>
+                      <p className="text-[#1C1C1E] whitespace-pre-wrap">{err.correctAnswer}</p>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-[#F2F2F7] text-xs space-y-0.5">
+                    <span className="font-bold text-[#1C1C1E]">Por qué me equivoqué: </span>
+                    <span className="text-[#3A3A3C]">{err.whyWrong}</span>
                   </div>
                 </div>
               ))}
@@ -938,6 +1125,26 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
           </div>
         </div>
       )}
+
+      {/* Modal de Registro Rápido de Error */}
+      <QuickErrorModal
+        isOpen={isAddingError}
+        onClose={() => setIsAddingError(false)}
+        subjects={[
+          {
+            id: subject.id,
+            name: subject.name,
+            emoji: subject.emoji,
+            color: subject.color,
+          },
+        ]}
+        notes={subject.notes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          subjectId: subject.id,
+        }))}
+        defaultSubjectId={subject.id}
+      />
 
       {/* Modal de Confirmación Estilizado */}
       <ConfirmModal

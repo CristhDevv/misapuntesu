@@ -28,7 +28,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, notesWithFlashcards] = await Promise.all([
+  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, notesWithFlashcards, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -106,6 +106,38 @@ export async function getTodayOverview(explicitUserId?: string) {
         subject: {
           select: { id: true, name: true, emoji: true, color: true },
         },
+      },
+    }),
+
+    // Lista ligera de apuntes para vincular rápido en Bitácora "Mis errores"
+    prisma.notePage.findMany({
+      where: subjectRelationScope,
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        subjectId: true,
+      },
+    }),
+
+    // Errores recientes de materias con parciales pendientes
+    prisma.errorLog.findMany({
+      where: {
+        ...(userId ? { userId } : {}),
+        subject: {
+          tasks: {
+            some: {
+              type: "EXAM",
+              isCompleted: false,
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        note: { select: { id: true, title: true } },
       },
     }),
   ]);
@@ -194,6 +226,8 @@ export async function getTodayOverview(explicitUserId?: string) {
     unreadNotificationsCount,
     dueFlashcards,
     dueFlashcardsCount: dueFlashcards.length,
+    subjectNotesOptions,
+    upcomingExamErrorLogs,
   };
 }
 
@@ -319,6 +353,14 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
       grades: {
         orderBy: { createdAt: "asc" },
       },
+      errorLogs: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          note: {
+            select: { id: true, title: true },
+          },
+        },
+      },
     },
   });
 
@@ -399,6 +441,14 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
     include: {
       grades: {
         orderBy: { createdAt: "asc" },
+      },
+      errorLogs: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          note: {
+            select: { id: true, title: true },
+          },
+        },
       },
     },
   });
@@ -481,7 +531,7 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
 export async function searchSpotlight(query: string, explicitUserId?: string) {
   const clean = query.trim().toLowerCase();
   if (!clean) {
-    return { subjects: [], notes: [], tasks: [], books: [], bookPages: [] };
+    return { subjects: [], notes: [], tasks: [], books: [], bookPages: [], errorLogs: [] };
   }
 
   const userId = await resolveScopeUserId(explicitUserId);
@@ -489,7 +539,7 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
   const subjectRelationScope = userId ? { subject: { userId } } : {};
   const bookRelationScope = userId ? { book: { userId } } : {};
 
-  const [subjects, notes, tasks, books, bookPages] = await Promise.all([
+  const [subjects, notes, tasks, books, bookPages, errorLogs] = await Promise.all([
     prisma.subject.findMany({
       where: {
         ...userScope,
@@ -562,9 +612,32 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
         },
       },
     }),
+
+    prisma.errorLog.findMany({
+      where: {
+        ...subjectRelationScope,
+        OR: [
+          { conceptLabel: { contains: clean, mode: "insensitive" } },
+          { whatIAnswered: { contains: clean, mode: "insensitive" } },
+          { correctAnswer: { contains: clean, mode: "insensitive" } },
+          { whyWrong: { contains: clean, mode: "insensitive" } },
+          { note: { title: { contains: clean, mode: "insensitive" } } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      include: {
+        subject: {
+          select: { id: true, name: true, emoji: true, color: true },
+        },
+        note: {
+          select: { id: true, title: true },
+        },
+      },
+    }),
   ]);
 
-  return { subjects, notes, tasks, books, bookPages };
+  return { subjects, notes, tasks, books, bookPages, errorLogs };
 }
 
 // ============================================================================

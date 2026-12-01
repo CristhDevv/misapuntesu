@@ -28,6 +28,7 @@ model User {
   courseBooks     CourseBook[]
   aiNotifications AINotification[]
   aiSettings      AISettings?
+  errorLogs       ErrorLog[]
 
   @@map("users")
 }
@@ -65,6 +66,7 @@ model Subject {
   tasks        TaskAssignment[]
   grades       GradeItem[]
   courseBooks  CourseBook[]
+  errorLogs    ErrorLog[]
 
   @@index([userId])
   @@map("subjects")
@@ -140,6 +142,7 @@ model NotePage {
   updatedAt       DateTime        @updatedAt
 
   recallAttempts  RecallAttempt[]
+  errorLogs       ErrorLog[]
 
   @@index([subjectId])
   @@index([masteryLevel])
@@ -276,4 +279,26 @@ model CourseBookPage {
   @@index([bookId, pageNumber])
   @@index([bookId])
   @@map("course_book_pages")
+}
+
+// 11. Bitácora "Mis Errores" por Materia y Apunte
+model ErrorLog {
+  id            String    @id @default(cuid())
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId     String
+  subject       Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  noteId        String?
+  note          NotePage? @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  conceptLabel  String?
+  whatIAnswered String
+  correctAnswer String
+  whyWrong      String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([subjectId, createdAt])
+  @@index([noteId])
+  @@map("error_logs")
 }

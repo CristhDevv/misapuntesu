@@ -22,8 +22,10 @@ import {
   Loader2,
   Radio,
   Zap,
+  AlertTriangle,
 } from "lucide-react";
 import { SpacedReviewModal, DueFlashcardItem } from "./SpacedReviewModal";
+import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { formatDateFull, getCountdownBadge } from "@/lib/utils";
 import { MASTERY_LEVELS, TASK_TYPES, TaskTypeKey, MasteryLevelKey } from "@/lib/validations";
 import {
@@ -123,6 +125,22 @@ interface TodayViewProps {
     unreadNotificationsCount?: number;
     dueFlashcards?: DueFlashcardItem[];
     dueFlashcardsCount?: number;
+    subjectNotesOptions?: Array<{
+      id: string;
+      title: string;
+      subjectId: string;
+    }>;
+    upcomingExamErrorLogs?: Array<{
+      id: string;
+      subjectId: string;
+      noteId: string | null;
+      conceptLabel: string | null;
+      whatIAnswered: string;
+      correctAnswer: string;
+      whyWrong: string;
+      subject: { id: string; name: string; emoji: string; color: string };
+      note: { id: string; title: string } | null;
+    }>;
   };
 }
 
@@ -138,6 +156,9 @@ export function TodayView({ data }: TodayViewProps) {
   // Repaso espaciado
   const [dueCards, setDueCards] = useState<DueFlashcardItem[]>(data.dueFlashcards || []);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
+
+  // Bitácora rápida de errores
+  const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
 
   useEffect(() => {
     setDueCards(data.dueFlashcards || []);
@@ -234,8 +255,18 @@ export function TodayView({ data }: TodayViewProps) {
           </h1>
         </div>
 
-        {/* Botones de Cabecera: Clase en Vivo + Briefing Gemini + Campana de Alertas */}
-        <div className="flex items-center gap-2.5">
+        {/* Botones de Cabecera: Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsQuickErrorOpen(true)}
+            className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
+            title="Registrar un error rápido en menos de 10 segundos"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+            <span>Registrar error</span>
+          </button>
+
           <Link
             href="/live"
             className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
@@ -505,6 +536,42 @@ export function TodayView({ data }: TodayViewProps) {
           )}
         </div>
       </section>
+
+      {/* 3.6 Repaso de errores antes del parcial */}
+      {data.upcomingExamErrorLogs && data.upcomingExamErrorLogs.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+              <span>Repaso de errores antes del parcial</span>
+            </span>
+          </div>
+
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-amber-200/80 shadow-2xs space-y-2.5">
+            {data.upcomingExamErrorLogs.slice(0, 4).map((err) => (
+              <Link
+                key={err.id}
+                href={`/subjects/${err.subject.id}?tab=errors`}
+                className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-amber-50/50 hover:bg-amber-50 border border-amber-200/60 transition-colors group"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8E8E93]">
+                    <span>{err.subject.emoji}</span>
+                    <span>{err.subject.name}</span>
+                  </div>
+                  <p className="text-xs font-bold text-[#1C1C1E] truncate group-hover:text-[#007AFF]">
+                    {err.note?.title || err.conceptLabel || "Concepto general"}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 truncate">
+                    Correcto: {err.correctAnswer}
+                  </p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-[#8E8E93] group-hover:text-[#007AFF] shrink-0 mt-1" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 4. Próximos Parciales y Entregas */}
       <section className="space-y-3">
@@ -820,6 +887,18 @@ export function TodayView({ data }: TodayViewProps) {
         onCardReviewed={(cardId) => {
           setDueCards((prev) => prev.filter((c) => c.id !== cardId));
         }}
+      />
+
+      <QuickErrorModal
+        isOpen={isQuickErrorOpen}
+        onClose={() => setIsQuickErrorOpen(false)}
+        subjects={data.allSubjects.map((s) => ({
+          id: s.id,
+          name: s.name,
+          emoji: s.emoji,
+          color: s.color,
+        }))}
+        notes={data.subjectNotesOptions || []}
       />
     </div>
   );

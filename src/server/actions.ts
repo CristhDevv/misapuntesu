@@ -1381,3 +1381,113 @@ export async function saveRecallAttemptAction(
     return { success: false, error: (err as Error).message };
   }
 }
+
+// ============================================================================
+// 10. BITÁCORA "MIS ERRORES"
+// ============================================================================
+
+export async function createErrorLogAction(input: {
+  subjectId: string;
+  noteId?: string | null;
+  conceptLabel?: string;
+  whatIAnswered: string;
+  correctAnswer: string;
+  whyWrong: string;
+}): Promise<
+  ActionResponse<{
+    id: string;
+    subjectId: string;
+    noteId: string | null;
+    conceptLabel: string | null;
+    whatIAnswered: string;
+    correctAnswer: string;
+    whyWrong: string;
+    createdAt: Date;
+  }>
+> {
+  try {
+    const user = await getCurrentUser();
+    const subject = await prisma.subject.findUnique({
+      where: { id: input.subjectId },
+      select: { id: true, userId: true },
+    });
+
+    if (!subject || (user && subject.userId && subject.userId !== user.id)) {
+      return { success: false, error: "Materia no encontrada." };
+    }
+
+    const whatIAnswered = input.whatIAnswered.trim();
+    const correctAnswer = input.correctAnswer.trim();
+    const whyWrong = input.whyWrong.trim();
+    const conceptLabel = input.conceptLabel?.trim() || null;
+
+    if (!whatIAnswered || !correctAnswer || !whyWrong) {
+      return { success: false, error: "Completa qué respondiste, lo correcto y por qué te equivocaste." };
+    }
+
+    let validNoteId: string | null = null;
+    if (input.noteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: input.noteId },
+        select: { id: true, subjectId: true },
+      });
+      if (note && note.subjectId === subject.id) {
+        validNoteId = note.id;
+      }
+    }
+
+    const created = await prisma.errorLog.create({
+      data: {
+        userId: user?.id ?? subject.userId ?? null,
+        subjectId: subject.id,
+        noteId: validNoteId,
+        conceptLabel,
+        whatIAnswered,
+        correctAnswer,
+        whyWrong,
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${subject.id}`);
+
+    return {
+      success: true,
+      data: {
+        id: created.id,
+        subjectId: created.subjectId,
+        noteId: created.noteId,
+        conceptLabel: created.conceptLabel,
+        whatIAnswered: created.whatIAnswered,
+        correctAnswer: created.correctAnswer,
+        whyWrong: created.whyWrong,
+        createdAt: created.createdAt,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteErrorLogAction(errorLogId: string): Promise<ActionResponse<null>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.errorLog.findUnique({
+      where: { id: errorLogId },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Registro de error no encontrado." };
+    }
+
+    await prisma.errorLog.delete({ where: { id: errorLogId } });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+
+    return { success: true, data: null };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}

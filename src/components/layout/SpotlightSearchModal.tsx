@@ -3,7 +3,7 @@
 import { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, X, BookOpen, FileText, Calendar, ArrowRight, Loader2, Book } from "lucide-react";
+import { Search, X, BookOpen, FileText, Calendar, ArrowRight, Loader2, Book, AlertTriangle } from "lucide-react";
 import { searchSpotlightAction } from "@/server/actions";
 
 interface SpotlightSearchModalProps {
@@ -45,12 +45,23 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
       title?: string | null;
       book: { id: string; title: string; coverIcon: string; coverColor: string };
     }>;
+    errorLogs?: Array<{
+      id: string;
+      subjectId: string;
+      conceptLabel?: string | null;
+      whatIAnswered: string;
+      correctAnswer: string;
+      whyWrong: string;
+      subject: { id: string; name: string; emoji: string; color: string };
+      note?: { id: string; title: string } | null;
+    }>;
   }>({
     subjects: [],
     notes: [],
     tasks: [],
     books: [],
     bookPages: [],
+    errorLogs: [],
   });
 
   // ESC to close
@@ -90,7 +101,8 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
     results.notes.length +
     results.tasks.length +
     (results.books?.length || 0) +
-    (results.bookPages?.length || 0);
+    (results.bookPages?.length || 0) +
+    (results.errorLogs?.length || 0);
 
   return (
     <div
@@ -290,6 +302,38 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
                       </h4>
                       <p className="text-xs text-[#8E8E93] truncate">
                         {p.book.coverIcon} {p.book.title}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#8E8E93] group-hover:text-[#007AFF] transition-colors shrink-0" />
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {/* 6. Bitácora Mis Errores */}
+          {results.errorLogs && results.errorLogs.length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-[#8E8E93] uppercase tracking-wider px-2">
+                Mis errores
+              </span>
+              {results.errorLogs.map((err) => (
+                <Link
+                  key={err.id}
+                  href={`/subjects/${err.subject.id}?tab=errors`}
+                  onClick={onClose}
+                  className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-black/5 transition-colors group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-amber-50 flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-semibold text-[#1C1C1E] truncate group-hover:text-[#007AFF] transition-colors">
+                        {err.note?.title || err.conceptLabel || err.whyWrong}
+                      </h4>
+                      <p className="text-xs text-[#8E8E93] truncate">
+                        {err.subject.emoji} {err.subject.name} · {err.correctAnswer}
                       </p>
                     </div>
                   </div>
