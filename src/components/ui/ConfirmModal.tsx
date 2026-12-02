@@ -52,6 +52,7 @@ export function ConfirmModal({
       <div className="relative w-full max-w-sm bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-black/5 z-10 animate-in zoom-in-95 duration-200 text-center">
         {/* Botón de cierre en esquina superior */}
         <button
+          type="button"
           onClick={onClose}
           disabled={isLoading}
           className="absolute top-4 right-4 p-1.5 rounded-full text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-black/5 transition-colors disabled:opacity-50"

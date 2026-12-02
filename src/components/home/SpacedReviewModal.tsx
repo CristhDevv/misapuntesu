@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Eye, Loader2, X } from "lucide-react";
 import { reviewStandaloneFlashcardAction } from "@/server/actions";
 import { SpacedOutcome } from "@/lib/spaced-repetition";
@@ -35,6 +35,15 @@ export function SpacedReviewModal({
   const [revealed, setRevealed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const currentCard = cards[0];
@@ -65,8 +74,14 @@ export function SpacedReviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/35 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150"
+      >
         {/* Cabecera */}
         <div className="flex items-center justify-between gap-3 border-b border-black/5 pb-3">
           <div>

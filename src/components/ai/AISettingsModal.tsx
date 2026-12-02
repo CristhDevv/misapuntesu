@@ -138,7 +138,7 @@ export function AISettingsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
+        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-5 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200 max-h-[90dvh] overflow-y-auto"
       >
         {/* Cabecera estilo Apple Intelligence */}
         <div className="flex items-center justify-between border-b border-black/5 pb-3">
@@ -157,6 +157,7 @@ export function AISettingsModal({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-full text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-black/5"
           >

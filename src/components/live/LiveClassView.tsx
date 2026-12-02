@@ -893,8 +893,16 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
 
       {/* Modal Finalizar y Organizar Clase */}
       {showFinishModal && (
-        <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4">
+        <div
+          onClick={() => {
+            if (!isOrganizing) setShowFinishModal(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-[#1C1C1E]">
@@ -978,7 +986,10 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
           onClick={() => setPreviewSlide(null)}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="max-w-3xl w-full bg-white rounded-3xl p-3 space-y-2">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-3xl w-full max-h-[90dvh] overflow-y-auto bg-white rounded-3xl p-3 space-y-2"
+          >
             <div className="flex items-center justify-between px-2">
               <span className="text-xs font-bold">{previewSlide.title}</span>
               <button

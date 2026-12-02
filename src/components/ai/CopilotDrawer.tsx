@@ -181,10 +181,13 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md h-full bg-white/95 backdrop-blur-2xl border-l border-black/10 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-200"
+        className="w-full max-w-md h-[100dvh] bg-white/95 backdrop-blur-2xl border-l border-black/10 shadow-2xl flex flex-col justify-between animate-in slide-in-from-right duration-200"
       >
         {/* Cabecera estilo Apple Intelligence */}
         <div className="p-4 border-b border-black/5 flex items-center justify-between bg-white/80 backdrop-blur-md">

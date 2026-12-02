@@ -91,7 +91,7 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
+        className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
       >
         <div className="flex items-center justify-between border-b border-black/5 pb-3">
           <div className="flex items-center gap-2">
@@ -101,6 +101,7 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="text-xs font-semibold text-[#8E8E93] hover:text-[#1C1C1E]"
           >
@@ -111,6 +112,7 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
         {/* Selector de Modo */}
         <div className="flex bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold">
           <button
+            type="button"
             onClick={() => setActiveTab("whatsapp")}
             className={`flex-1 py-1.5 rounded-lg transition-all ${
               activeTab === "whatsapp" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
@@ -119,6 +121,7 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
             💬 Copiar para WhatsApp
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("story")}
             className={`flex-1 py-1.5 rounded-lg transition-all ${
               activeTab === "story" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"

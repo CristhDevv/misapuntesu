@@ -1756,7 +1756,7 @@ export function AdaptiveNotebookView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in zoom-in-95"
+            className="w-full max-w-lg max-h-[90dvh] flex flex-col bg-white rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between border-b border-black/5 pb-3">
               <div className="flex items-center gap-2">

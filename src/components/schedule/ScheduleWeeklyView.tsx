@@ -520,13 +520,14 @@ export function ScheduleWeeklyView({ data }: ScheduleWeeklyProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
+            className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
           >
             <div className="flex items-center justify-between border-b border-black/5 pb-3">
               <h3 className="text-base font-bold text-[#1C1C1E]">
                 Nueva Actividad en el Horario
               </h3>
               <button
+                type="button"
                 onClick={() => setIsAddingBlock(false)}
                 className="text-xs font-semibold text-[#8E8E93] hover:text-[#1C1C1E]"
               >

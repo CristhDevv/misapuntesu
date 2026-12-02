@@ -333,6 +333,7 @@ export function BookshelfView({ books, subjects = [] }: BookshelfViewProps) {
                     <h2 className="text-base font-bold text-[#1C1C1E]">Nuevo Libro / Curso</h2>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setIsCreateModalOpen(false)}
                     className="p-1 rounded-full hover:bg-black/5 text-stone-400 hover:text-stone-700"
                   >

@@ -129,7 +129,7 @@ export function AINotificationsBell({ initialCount = 0 }: AINotificationsBellPro
             onClick={() => setIsOpen(false)}
             className="fixed inset-0 z-40"
           />
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white/95 backdrop-blur-2xl rounded-3xl border border-black/10 shadow-2xl p-4 z-50 space-y-3 animate-in zoom-in-95 duration-150">
+          <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm bg-white/95 backdrop-blur-2xl rounded-3xl border border-black/10 shadow-2xl p-4 z-50 space-y-3 animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-black/5 pb-2.5 px-1">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-[#AF52DE]" />

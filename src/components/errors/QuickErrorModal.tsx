@@ -60,6 +60,15 @@ export function QuickErrorModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     setErrorMsg(null);
     if (defaultSubjectId) setSubjectId(defaultSubjectId);
     if (defaultNoteId) setNoteId(defaultNoteId);
@@ -159,7 +168,7 @@ export function QuickErrorModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-black/10 space-y-4 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-black/10 space-y-4 animate-in zoom-in-95 duration-150 max-h-[90dvh] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
