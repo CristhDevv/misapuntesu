@@ -483,8 +483,19 @@ export async function deleteNotePageAction(
   id: string
 ): Promise<ActionResponse<boolean>> {
   try {
-    const note = await prisma.notePage.delete({ where: { id } });
-    safeRevalidate(`/subjects/${note.subjectId}`);
+    const user = await getCurrentUser();
+    const existing = await prisma.notePage.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Apunte no encontrado." };
+    }
+
+    await prisma.notePage.delete({ where: { id } });
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+    safeRevalidate("/sessions");
     safeRevalidate("/");
     return { success: true, data: true };
   } catch (err: unknown) {

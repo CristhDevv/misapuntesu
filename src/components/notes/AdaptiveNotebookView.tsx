@@ -47,8 +47,10 @@ import {
   evaluateFeynmanAction,
   saveRecallAttemptAction,
   createFlashcardAction,
+  deleteNotePageAction,
 } from "@/server/actions";
 import { ShareNoteModal } from "./ShareNoteModal";
+import { ConfirmModal } from "../ui/ConfirmModal";
 import {
   SpacedFlashcard,
   SpacedOutcome,
@@ -587,8 +589,27 @@ export function AdaptiveNotebookView({
   const [newAttachUrl, setNewAttachUrl] = useState("");
   const [isAddingAttach, setIsAddingAttach] = useState(false);
 
-  // Modal Compartir
+  // Modal Compartir y Eliminar
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [isConfirmDeleteNoteOpen, setIsConfirmDeleteNoteOpen] = useState(false);
+  const [isDeletingNote, setIsDeletingNote] = useState(false);
+
+  const handleConfirmDeleteNote = async () => {
+    if (isDeletingNote) return;
+    setIsDeletingNote(true);
+    const res = await deleteNotePageAction(note.id);
+    setIsDeletingNote(false);
+    if (res.success) {
+      try {
+        localStorage.removeItem(`note_draft_${note.id}`);
+      } catch {}
+      setIsConfirmDeleteNoteOpen(false);
+      if (!isSplitView) {
+        router.push(`/subjects/${note.subject.id}`);
+      }
+      router.refresh();
+    }
+  };
 
   // Gemini AI States
   const [isAiLoading, setIsAiLoading] = useState<string | null>(null);
@@ -844,6 +865,17 @@ export function AdaptiveNotebookView({
           >
             <Share2 className="w-3.5 h-3.5 text-[#007AFF]" />
             <span className="hidden sm:inline">Compartir</span>
+          </button>
+
+          {/* Botón Eliminar Apunte */}
+          <button
+            type="button"
+            onClick={() => setIsConfirmDeleteNoteOpen(true)}
+            className="p-2 rounded-full text-[#8E8E93] hover:text-red-500 hover:bg-red-50 transition-colors"
+            title="Eliminar apunte"
+            aria-label="Eliminar apunte"
+          >
+            <Trash2 className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -1859,6 +1891,17 @@ export function AdaptiveNotebookView({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={isConfirmDeleteNoteOpen}
+        onClose={() => setIsConfirmDeleteNoteOpen(false)}
+        onConfirm={handleConfirmDeleteNote}
+        title={`¿Eliminar "${title || note.title}"?`}
+        message="Se eliminará este apunte de forma irreversible."
+        confirmText="Eliminar Apunte"
+        isDestructive={true}
+        isLoading={isDeletingNote}
+      />
     </div>
   );
 }

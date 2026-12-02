@@ -50,6 +50,7 @@ import {
   toggleTaskAction,
   createGradeItemAction,
   deleteErrorLogAction,
+  deleteNotePageAction,
 } from "@/server/actions";
 import { AdaptiveNotebookView } from "../notes/AdaptiveNotebookView";
 import { ConfirmModal } from "../ui/ConfirmModal";
@@ -214,6 +215,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
 
   // Modal Crear Apunte Rápido
   const [isCreatingNote, setIsCreatingNote] = useState(false);
+  const [noteToDelete, setNoteToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isConfirmDeleteSubjectOpen, setIsConfirmDeleteSubjectOpen] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState("");
   const [newNoteMethod, setNewNoteMethod] = useState<"FREE" | "CORNELL" | "FEYNMAN" | "ACTIVE_RECALL">("CORNELL");
@@ -659,10 +661,24 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                           {note.title}
                         </h4>
 
-                        {/* Botón: Abrir a página completa */}
-                        <div className="pt-2 border-t border-black/5 flex items-center justify-end">
+                        {/* Botón: Abrir a página completa y Eliminar */}
+                        <div className="pt-2 border-t border-black/5 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setNoteToDelete({ id: note.id, title: note.title });
+                            }}
+                            className="p-1.5 rounded-xl text-[#8E8E93] hover:text-red-500 hover:bg-red-50 transition-colors"
+                            title="Eliminar apunte"
+                            aria-label={`Eliminar ${note.title}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+
                           <Link
                             href={`/subjects/${subject.id}/notes/${note.id}`}
+                            onClick={(e) => e.stopPropagation()}
                             className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
                           >
                             <span>Abrir apunte</span>
@@ -1471,6 +1487,34 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
         title={`¿Eliminar ${subject.name}?`}
         message="Se eliminará la materia junto con todos sus apuntes, tareas y cortes de notas de forma irreversible."
         confirmText="Eliminar Materia"
+        isDestructive={true}
+        isLoading={isPending}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(noteToDelete)}
+        onClose={() => setNoteToDelete(null)}
+        onConfirm={() => {
+          if (!noteToDelete) return;
+          const targetId = noteToDelete.id;
+          startTransition(async () => {
+            const res = await deleteNotePageAction(targetId);
+            if (res.success) {
+              try {
+                localStorage.removeItem(`note_draft_${targetId}`);
+              } catch {}
+              if (selectedNoteId === targetId) {
+                const nextNote = subject.notes.find((n) => n.id !== targetId);
+                setSelectedNoteId(nextNote?.id || null);
+              }
+              setNoteToDelete(null);
+              router.refresh();
+            }
+          });
+        }}
+        title={`¿Eliminar "${noteToDelete?.title || "apunte"}"?`}
+        message="Se eliminará el apunte y su historial de intentos de forma irreversible."
+        confirmText="Eliminar Apunte"
         isDestructive={true}
         isLoading={isPending}
       />
