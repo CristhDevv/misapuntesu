@@ -39,6 +39,7 @@ import {
   SpacedFlashcard,
   SpacedOutcome,
   applySpacedRepetitionResult,
+  getTodayIsoDate,
   normalizeFlashcard,
 } from "@/lib/spaced-repetition";
 import { searchSpotlight } from "./queries";
@@ -1336,19 +1337,6 @@ export async function organizeLiveClassAction(
       rawNotes,
     });
 
-    let existingFlashcards: Array<{ id: string; question: string; answer: string; learned: boolean }> = [];
-    try {
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      if (Array.isArray(parsed)) existingFlashcards = parsed;
-    } catch {
-      // ignore
-    }
-
-    const combinedFlashcards = [
-      ...existingFlashcards.map((c) => normalizeFlashcard(c)),
-      ...organized.flashcards.map((c) => normalizeFlashcard(c)),
-    ];
-
     await prisma.notePage.update({
       where: { id: note.id },
       data: {
@@ -1356,7 +1344,6 @@ export async function organizeLiveClassAction(
         freeContent: organized.cleanNotes,
         cornellCues: organized.cornellCues,
         cornellSummary: organized.cornellSummary,
-        flashcardsJson: JSON.stringify(combinedFlashcards),
       },
     });
 
@@ -1697,6 +1684,301 @@ export async function revokeMcpKeyAction(keyId: string): Promise<ActionResponse<
       return { success: false, error: "Clave MCP no encontrada." };
     }
     await prisma.mcpApiKey.delete({ where: { id: existing.id } });
+    return { success: true, data: null };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+// ============================================================================
+// 12. TARJETAS DE ESTUDIO INDEPENDIENTES POR MATERIA (100% MANUALES)
+// ============================================================================
+
+export async function createFlashcardAction(input: {
+  subjectId: string;
+  noteId?: string | null;
+  topic?: string;
+  question: string;
+  answer: string;
+}): Promise<
+  ActionResponse<{
+    id: string;
+    subjectId: string;
+    noteId: string | null;
+    topic: string | null;
+    question: string;
+    answer: string;
+    proximaFechaRepaso: string;
+    intervaloEnDias: number;
+  }>
+> {
+  try {
+    const user = await getCurrentUser();
+    const subject = await prisma.subject.findUnique({
+      where: { id: input.subjectId },
+      select: { id: true, userId: true },
+    });
+
+    if (!subject || (user && subject.userId && subject.userId !== user.id)) {
+      return { success: false, error: "Materia no encontrada." };
+    }
+
+    const question = input.question.trim();
+    const answer = input.answer.trim();
+    if (!question || !answer) {
+      return { success: false, error: "La pregunta y la respuesta son obligatorias." };
+    }
+
+    let validNoteId: string | null = null;
+    if (input.noteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: input.noteId },
+        select: { id: true, subjectId: true },
+      });
+      if (note && note.subjectId === subject.id) {
+        validNoteId = note.id;
+      }
+    }
+
+    const todayIso = getTodayIsoDate();
+    const created = await prisma.flashcard.create({
+      data: {
+        userId: user?.id ?? subject.userId ?? null,
+        subjectId: subject.id,
+        noteId: validNoteId,
+        topic: input.topic?.trim() || null,
+        question,
+        answer,
+        proximaFechaRepaso: todayIso,
+        intervaloEnDias: 1,
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${subject.id}`);
+
+    return {
+      success: true,
+      data: {
+        id: created.id,
+        subjectId: created.subjectId,
+        noteId: created.noteId,
+        topic: created.topic,
+        question: created.question,
+        answer: created.answer,
+        proximaFechaRepaso: created.proximaFechaRepaso,
+        intervaloEnDias: created.intervaloEnDias,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function updateFlashcardAction(
+  id: string,
+  input: {
+    topic?: string | null;
+    noteId?: string | null;
+    question?: string;
+    answer?: string;
+  }
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.flashcard.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Tarjeta no encontrada." };
+    }
+
+    let nextNoteId: string | null | undefined = undefined;
+    if (input.noteId !== undefined) {
+      if (!input.noteId) {
+        nextNoteId = null;
+      } else {
+        const note = await prisma.notePage.findUnique({
+          where: { id: input.noteId },
+          select: { id: true, subjectId: true },
+        });
+        nextNoteId = note && note.subjectId === existing.subjectId ? note.id : null;
+      }
+    }
+
+    await prisma.flashcard.update({
+      where: { id },
+      data: {
+        ...(input.topic !== undefined ? { topic: input.topic?.trim() || null } : {}),
+        ...(nextNoteId !== undefined ? { noteId: nextNoteId } : {}),
+        ...(input.question !== undefined ? { question: input.question.trim() } : {}),
+        ...(input.answer !== undefined ? { answer: input.answer.trim() } : {}),
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+
+    return { success: true, data: { id } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteFlashcardAction(id: string): Promise<ActionResponse<null>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.flashcard.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Tarjeta no encontrada." };
+    }
+
+    await prisma.flashcard.delete({ where: { id } });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+
+    return { success: true, data: null };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function reviewStandaloneFlashcardAction(
+  id: string,
+  outcome: SpacedOutcome
+): Promise<ActionResponse<{ proximaFechaRepaso: string; intervaloEnDias: number }>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.flashcard.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Tarjeta no encontrada." };
+    }
+
+    const updated = applySpacedRepetitionResult(
+      {
+        id: existing.id,
+        question: existing.question,
+        answer: existing.answer,
+        learned: existing.intervaloEnDias >= 30,
+        proxima_fecha_repaso: existing.proximaFechaRepaso,
+        intervalo_en_dias: existing.intervaloEnDias,
+      },
+      outcome
+    );
+
+    await prisma.flashcard.update({
+      where: { id },
+      data: {
+        proximaFechaRepaso: updated.proxima_fecha_repaso,
+        intervaloEnDias: updated.intervalo_en_dias,
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+
+    return {
+      success: true,
+      data: {
+        proximaFechaRepaso: updated.proxima_fecha_repaso,
+        intervaloEnDias: updated.intervalo_en_dias,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+// ============================================================================
+// 13. SESIONES DE CLASE GRABADAS Y TRANSCRITAS (SOLO TEXTO)
+// ============================================================================
+
+export async function createClassSessionAction(input: {
+  subjectId: string;
+  title: string;
+  date?: string | Date;
+  durationSeconds?: number;
+  transcript?: string;
+  topics?: Array<{
+    title: string;
+    easyExplanation: string;
+    teacherExamples: string;
+    startMinute: number;
+  }>;
+  status?: "TRANSCRIBING" | "READY";
+  sourceNoteId?: string | null;
+}): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const user = await getCurrentUser();
+    const subject = await prisma.subject.findUnique({
+      where: { id: input.subjectId },
+      select: { id: true, userId: true },
+    });
+
+    if (!subject || (user && subject.userId && subject.userId !== user.id)) {
+      return { success: false, error: "Materia no encontrada." };
+    }
+
+    let validSourceNoteId: string | null = null;
+    if (input.sourceNoteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: input.sourceNoteId },
+        select: { id: true, subjectId: true },
+      });
+      if (note && note.subjectId === subject.id) {
+        validSourceNoteId = note.id;
+      }
+    }
+
+    const created = await prisma.classSession.create({
+      data: {
+        userId: user?.id ?? subject.userId ?? null,
+        subjectId: subject.id,
+        title: input.title.trim(),
+        date: input.date ? new Date(input.date) : new Date(),
+        durationSeconds: Math.max(0, Number(input.durationSeconds) || 0),
+        transcript: input.transcript || "",
+        topicsJson: JSON.stringify(Array.isArray(input.topics) ? input.topics : []),
+        status: input.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY",
+        sourceNoteId: validSourceNoteId,
+      },
+    });
+
+    safeRevalidate("/sessions");
+    safeRevalidate(`/subjects/${subject.id}`);
+    return { success: true, data: { id: created.id } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteClassSessionAction(id: string): Promise<ActionResponse<null>> {
+  try {
+    const user = await getCurrentUser();
+    const existing = await prisma.classSession.findUnique({
+      where: { id },
+      include: { subject: { select: { id: true, userId: true } } },
+    });
+
+    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
+      return { success: false, error: "Sesión no encontrada." };
+    }
+
+    await prisma.classSession.delete({ where: { id } });
+
+    safeRevalidate("/sessions");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
     return { success: true, data: null };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };

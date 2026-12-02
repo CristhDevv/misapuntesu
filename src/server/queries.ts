@@ -3,6 +3,7 @@ import { formatDateFull } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
 import { getTodayIsoDate, isFlashcardDueToday, normalizeFlashcard } from "@/lib/spaced-repetition";
 import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
+import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -29,7 +30,9 @@ export async function getTodayOverview(explicitUserId?: string) {
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, notesWithFlashcards, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
+  const todayIso = getTodayIsoDate(now);
+
+  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, standaloneDueCards, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -56,7 +59,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     prisma.taskAssignment.findMany({
       where: { isCompleted: false, ...subjectRelationScope },
       orderBy: { dueDate: "asc" },
-      take: 6,
+      take: 24,
       include: {
         subject: {
           select: { id: true, name: true, emoji: true, color: true },
@@ -96,19 +99,19 @@ export async function getTodayOverview(explicitUserId?: string) {
       where: { isRead: false, ...userScope },
     }),
 
-    // Apuntes con tarjetas para repaso espaciado
-    prisma.notePage.findMany({
+    // Tarjetas independientes vencidas hoy para repaso espaciado
+    prisma.flashcard.findMany({
       where: {
         ...subjectRelationScope,
-        flashcardsJson: { not: "[]" },
+        proximaFechaRepaso: { lte: todayIso },
       },
-      select: {
-        id: true,
-        title: true,
-        subjectId: true,
-        flashcardsJson: true,
+      orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
+      include: {
         subject: {
           select: { id: true, name: true, emoji: true, color: true },
+        },
+        note: {
+          select: { id: true, title: true },
         },
       },
     }),
@@ -146,48 +149,20 @@ export async function getTodayOverview(explicitUserId?: string) {
     }),
   ]);
 
-  const todayIso = getTodayIsoDate(now);
-  const dueFlashcards: Array<{
-    id: string;
-    noteId: string;
-    noteTitle: string;
-    subjectId: string;
-    subjectName: string;
-    subjectEmoji: string;
-    subjectColor: string;
-    question: string;
-    answer: string;
-    proxima_fecha_repaso: string;
-    intervalo_en_dias: number;
-  }> = [];
-
-  for (const noteItem of notesWithFlashcards) {
-    try {
-      const parsed = JSON.parse(noteItem.flashcardsJson || "[]");
-      if (Array.isArray(parsed)) {
-        for (const rawCard of parsed) {
-          const card = normalizeFlashcard(rawCard, todayIso);
-          if (isFlashcardDueToday(card, todayIso)) {
-            dueFlashcards.push({
-              id: card.id,
-              noteId: noteItem.id,
-              noteTitle: noteItem.title,
-              subjectId: noteItem.subject.id,
-              subjectName: noteItem.subject.name,
-              subjectEmoji: noteItem.subject.emoji,
-              subjectColor: noteItem.subject.color,
-              question: card.question,
-              answer: card.answer,
-              proxima_fecha_repaso: card.proxima_fecha_repaso,
-              intervalo_en_dias: card.intervalo_en_dias,
-            });
-          }
-        }
-      }
-    } catch {
-      // ignore invalid json
-    }
-  }
+  const dueFlashcards = standaloneDueCards.map((card) => ({
+    id: card.id,
+    noteId: card.noteId || "",
+    noteTitle: card.note?.title || card.topic || "Tarjeta de materia",
+    topic: card.topic || null,
+    subjectId: card.subject.id,
+    subjectName: card.subject.name,
+    subjectEmoji: card.subject.emoji,
+    subjectColor: card.subject.color,
+    question: card.question,
+    answer: card.answer,
+    proxima_fecha_repaso: card.proximaFechaRepaso,
+    intervalo_en_dias: card.intervaloEnDias,
+  }));
 
   // Formatear bloques de hoy calculando si están completados hoy
   const formattedTodayBlocks = todaySchedules.map((block) => {
@@ -216,6 +191,13 @@ export async function getTodayOverview(explicitUserId?: string) {
     isHappeningNow = false;
   }
 
+  const upcomingDeliverables = upcomingTasks
+    .filter((t) => isDeliverableTaskType(t.type))
+    .slice(0, 8);
+  const upcomingExams = upcomingTasks
+    .filter((t) => isExamTaskType(t.type))
+    .slice(0, 8);
+
   return {
     dayOfWeek,
     todayDateLabel: formatDateFull(now),
@@ -224,6 +206,8 @@ export async function getTodayOverview(explicitUserId?: string) {
     isHappeningNow,
     todaySchedules: formattedTodayBlocks,
     upcomingTasks,
+    upcomingDeliverables,
+    upcomingExams,
     reviewNotes,
     subjectsCount: allSubjects.length,
     allSubjects,
@@ -366,6 +350,22 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
         orderBy: { createdAt: "desc" },
         include: {
           note: {
+            select: { id: true, title: true },
+          },
+        },
+      },
+      flashcards: {
+        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
+        include: {
+          note: {
+            select: { id: true, title: true },
+          },
+        },
+      },
+      sessions: {
+        orderBy: { date: "desc" },
+        include: {
+          sourceNote: {
             select: { id: true, title: true },
           },
         },
@@ -560,6 +560,22 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
           },
         },
       },
+      flashcards: {
+        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
+        include: {
+          note: {
+            select: { id: true, title: true },
+          },
+        },
+      },
+      sessions: {
+        orderBy: { date: "desc" },
+        include: {
+          sourceNote: {
+            select: { id: true, title: true },
+          },
+        },
+      },
     },
   });
 
@@ -641,7 +657,15 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
 export async function searchSpotlight(query: string, explicitUserId?: string) {
   const clean = query.trim().toLowerCase();
   if (!clean) {
-    return { subjects: [], notes: [], tasks: [], books: [], bookPages: [], errorLogs: [] };
+    return {
+      subjects: [],
+      notes: [],
+      tasks: [],
+      books: [],
+      bookPages: [],
+      errorLogs: [],
+      sessions: [],
+    };
   }
 
   const userId = await resolveScopeUserId(explicitUserId);
@@ -651,7 +675,7 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
 
   const tagClean = clean.replace(/^#+/, "");
 
-  const [subjects, notes, tasks, books, bookPages, errorLogs] = await Promise.all([
+  const [subjects, notes, tasks, books, bookPages, errorLogs, sessions] = await Promise.all([
     prisma.subject.findMany({
       where: {
         ...userScope,
@@ -750,9 +774,27 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
         },
       },
     }),
+
+    prisma.classSession.findMany({
+      where: {
+        ...subjectRelationScope,
+        OR: [
+          { title: { contains: clean, mode: "insensitive" } },
+          { transcript: { contains: clean, mode: "insensitive" } },
+          { topicsJson: { contains: clean, mode: "insensitive" } },
+        ],
+      },
+      orderBy: { date: "desc" },
+      take: 5,
+      include: {
+        subject: {
+          select: { id: true, name: true, emoji: true, color: true },
+        },
+      },
+    }),
   ]);
 
-  return { subjects, notes, tasks, books, bookPages, errorLogs };
+  return { subjects, notes, tasks, books, bookPages, errorLogs, sessions };
 }
 
 // ============================================================================
@@ -829,4 +871,47 @@ export async function getCourseBookById(bookId: string, explicitUserId?: string)
   if (userId && book.userId !== userId) return null;
 
   return book;
+}
+
+// ============================================================================
+// 8. SESIONES DE CLASE GRABADAS Y TRANSCRITAS
+// ============================================================================
+
+export async function getClassSessionsList(subjectId?: string, explicitUserId?: string) {
+  const userId = await resolveScopeUserId(explicitUserId);
+  return prisma.classSession.findMany({
+    where: {
+      ...(userId ? { subject: { userId } } : {}),
+      ...(subjectId ? { subjectId } : {}),
+    },
+    orderBy: { date: "desc" },
+    include: {
+      subject: {
+        select: { id: true, name: true, emoji: true, color: true },
+      },
+      sourceNote: {
+        select: { id: true, title: true },
+      },
+    },
+  });
+}
+
+export async function getClassSessionById(id: string, explicitUserId?: string) {
+  const userId = await resolveScopeUserId(explicitUserId);
+  const session = await prisma.classSession.findUnique({
+    where: { id },
+    include: {
+      subject: {
+        select: { id: true, userId: true, name: true, emoji: true, color: true },
+      },
+      sourceNote: {
+        select: { id: true, title: true },
+      },
+    },
+  });
+
+  if (!session) return null;
+  if (userId && session.subject.userId !== userId) return null;
+
+  return session;
 }

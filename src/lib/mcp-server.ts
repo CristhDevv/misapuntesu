@@ -95,7 +95,20 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "list_tasks",
-    description: "Lista las entregas y parciales del estudiante (con hora límite, descripción, recursos y apunte guía).",
+    description: "Lista las entregas y parciales del estudiante (filtrable por category: ALL, DELIVERABLES o EXAMS).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        includeCompleted: { type: "boolean" },
+        category: { type: "string", enum: ["ALL", "DELIVERABLES", "EXAMS"] },
+      },
+    },
+  },
+  {
+    name: "list_deliverables",
+    description: "Lista únicamente las Entregas (HOMEWORK y READING) del estudiante.",
     scope: "read",
     inputSchema: {
       type: "object",
@@ -103,6 +116,109 @@ const MCP_TOOLS: McpToolDef[] = [
         subjectId: { type: "string" },
         includeCompleted: { type: "boolean" },
       },
+    },
+  },
+  {
+    name: "list_exams",
+    description: "Lista únicamente los Parciales y Quizzes (EXAM y QUIZ) del estudiante.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        includeCompleted: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "list_sessions",
+    description: "Lista las sesiones de clase grabadas/transcritas (con filtro opcional por subjectId).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "get_session",
+    description: "Obtiene una sesión de clase completa por ID (temas desglosados y transcripción íntegra).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: { sessionId: { type: "string" } },
+      required: ["sessionId"],
+    },
+  },
+  {
+    name: "create_session",
+    description: "Crea una sesión de clase con transcripción completa y temas desglosados (solo texto).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        title: { type: "string" },
+        date: { type: "string", description: "Fecha ISO de la clase" },
+        durationSeconds: { type: "number" },
+        transcript: { type: "string" },
+        status: { type: "string", enum: ["TRANSCRIBING", "READY"] },
+        sourceNoteId: { type: "string" },
+        topics: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              easyExplanation: { type: "string" },
+              teacherExamples: { type: "string" },
+              startMinute: { type: "number" },
+            },
+          },
+        },
+      },
+      required: ["subjectId", "title"],
+    },
+  },
+  {
+    name: "update_session",
+    description: "Actualiza título, fecha, duración, transcripción, temas, estado o apunte vinculado de una sesión.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        title: { type: "string" },
+        date: { type: "string" },
+        durationSeconds: { type: "number" },
+        transcript: { type: "string" },
+        status: { type: "string", enum: ["TRANSCRIBING", "READY"] },
+        sourceNoteId: { type: ["string", "null"] },
+        topics: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              easyExplanation: { type: "string" },
+              teacherExamples: { type: "string" },
+              startMinute: { type: "number" },
+            },
+          },
+        },
+      },
+      required: ["sessionId"],
+    },
+  },
+  {
+    name: "delete_session",
+    description: "Elimina una sesión de clase del estudiante.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { sessionId: { type: "string" } },
+      required: ["sessionId"],
     },
   },
   {
@@ -257,17 +373,60 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
-    name: "review_flashcard",
-    description: "Aplica repaso espaciado (forgot, hesitated, knew) a una tarjeta de un apunte.",
+    name: "list_flashcards",
+    description: "Lista las tarjetas independientes de estudio del estudiante (filtrable por materia o solo pendientes hoy).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        dueOnly: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "create_flashcard",
+    description: "Crea manualmente una tarjeta de estudio en una materia (con tema y apunte opcional).",
     scope: "write",
     inputSchema: {
       type: "object",
       properties: {
+        subjectId: { type: "string" },
         noteId: { type: "string" },
+        topic: { type: "string" },
+        question: { type: "string" },
+        answer: { type: "string" },
+      },
+      required: ["subjectId", "question", "answer"],
+    },
+  },
+  {
+    name: "update_flashcard",
+    description: "Actualiza pregunta, respuesta, tema o apunte relacionado de una tarjeta.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cardId: { type: "string" },
+        topic: { type: "string" },
+        noteId: { type: ["string", "null"] },
+        question: { type: "string" },
+        answer: { type: "string" },
+      },
+      required: ["cardId"],
+    },
+  },
+  {
+    name: "review_flashcard",
+    description: "Aplica repaso espaciado (forgot, hesitated, knew) a una tarjeta.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
         cardId: { type: "string" },
         outcome: { type: "string", enum: ["forgot", "hesitated", "knew"] },
       },
-      required: ["noteId", "cardId", "outcome"],
+      required: ["cardId", "outcome"],
     },
   },
   {
@@ -312,6 +471,16 @@ const MCP_TOOLS: McpToolDef[] = [
       type: "object",
       properties: { taskId: { type: "string" } },
       required: ["taskId"],
+    },
+  },
+  {
+    name: "delete_flashcard",
+    description: "Elimina una tarjeta de estudio de una materia.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { cardId: { type: "string" } },
+      required: ["cardId"],
     },
   },
 ];
@@ -365,9 +534,37 @@ async function executeMcpTool(
     case "list_tasks": {
       const subjectId = args.subjectId ? String(args.subjectId) : undefined;
       const includeCompleted = args.includeCompleted !== false;
+      const category = args.category ? String(args.category) : "ALL";
+      const typeFilter =
+        category === "DELIVERABLES"
+          ? { type: { in: ["HOMEWORK", "READING"] } }
+          : category === "EXAMS"
+          ? { type: { in: ["EXAM", "QUIZ"] } }
+          : {};
       return prisma.taskAssignment.findMany({
         where: {
           subject: { userId: auth.userId },
+          ...(subjectId ? { subjectId } : {}),
+          ...(!includeCompleted ? { isCompleted: false } : {}),
+          ...typeFilter,
+        },
+        orderBy: { dueDate: "asc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+          guideNote: {
+            select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
+          },
+        },
+      });
+    }
+
+    case "list_deliverables": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const includeCompleted = args.includeCompleted !== false;
+      return prisma.taskAssignment.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          type: { in: ["HOMEWORK", "READING"] },
           ...(subjectId ? { subjectId } : {}),
           ...(!includeCompleted ? { isCompleted: false } : {}),
         },
@@ -379,6 +576,137 @@ async function executeMcpTool(
           },
         },
       });
+    }
+
+    case "list_exams": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const includeCompleted = args.includeCompleted !== false;
+      return prisma.taskAssignment.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          type: { in: ["EXAM", "QUIZ"] },
+          ...(subjectId ? { subjectId } : {}),
+          ...(!includeCompleted ? { isCompleted: false } : {}),
+        },
+        orderBy: { dueDate: "asc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+          guideNote: {
+            select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
+          },
+        },
+      });
+    }
+
+    case "list_sessions": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      return prisma.classSession.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          ...(subjectId ? { subjectId } : {}),
+        },
+        orderBy: { date: "desc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+          sourceNote: { select: { id: true, title: true } },
+        },
+      });
+    }
+
+    case "get_session": {
+      const session = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        include: {
+          subject: { select: { id: true, userId: true, name: true, emoji: true } },
+          sourceNote: { select: { id: true, title: true } },
+        },
+      });
+      if (!session || session.subject.userId !== auth.userId) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+      return session;
+    }
+
+    case "create_session": {
+      const subject = await prisma.subject.findFirst({
+        where: { id: String(args.subjectId), userId: auth.userId },
+      });
+      if (!subject) throw new Error("Materia no encontrada para este estudiante.");
+
+      let validSourceNoteId: string | null = null;
+      if (args.sourceNoteId) {
+        const note = await prisma.notePage.findUnique({
+          where: { id: String(args.sourceNoteId) },
+          select: { id: true, subjectId: true },
+        });
+        if (note && note.subjectId === subject.id) validSourceNoteId = note.id;
+      }
+
+      return prisma.classSession.create({
+        data: {
+          userId: auth.userId,
+          subjectId: subject.id,
+          title: String(args.title).trim(),
+          date: args.date ? new Date(String(args.date)) : new Date(),
+          durationSeconds: Math.max(0, Number(args.durationSeconds) || 0),
+          transcript: args.transcript ? String(args.transcript) : "",
+          topicsJson: JSON.stringify(Array.isArray(args.topics) ? args.topics : []),
+          status: args.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY",
+          sourceNoteId: validSourceNoteId,
+        },
+      });
+    }
+
+    case "update_session": {
+      const existing = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        include: { subject: { select: { id: true, userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+
+      let nextSourceNoteId: string | null | undefined = undefined;
+      if (args.sourceNoteId !== undefined) {
+        if (args.sourceNoteId === null || args.sourceNoteId === "") {
+          nextSourceNoteId = null;
+        } else {
+          const note = await prisma.notePage.findUnique({
+            where: { id: String(args.sourceNoteId) },
+            select: { id: true, subjectId: true },
+          });
+          nextSourceNoteId = note && note.subjectId === existing.subjectId ? note.id : null;
+        }
+      }
+
+      return prisma.classSession.update({
+        where: { id: existing.id },
+        data: {
+          ...(args.title !== undefined ? { title: String(args.title).trim() } : {}),
+          ...(args.date !== undefined ? { date: new Date(String(args.date)) } : {}),
+          ...(args.durationSeconds !== undefined
+            ? { durationSeconds: Math.max(0, Number(args.durationSeconds) || 0) }
+            : {}),
+          ...(args.transcript !== undefined ? { transcript: String(args.transcript) } : {}),
+          ...(Array.isArray(args.topics) ? { topicsJson: JSON.stringify(args.topics) } : {}),
+          ...(args.status !== undefined
+            ? { status: args.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY" }
+            : {}),
+          ...(nextSourceNoteId !== undefined ? { sourceNoteId: nextSourceNoteId } : {}),
+        },
+      });
+    }
+
+    case "delete_session": {
+      const existing = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+      await prisma.classSession.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
     }
 
     case "get_task": {
@@ -598,30 +926,98 @@ async function executeMcpTool(
       });
     }
 
+    case "list_flashcards": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const dueOnly = Boolean(args.dueOnly);
+      const todayIso = getTodayIsoDate();
+      return prisma.flashcard.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          ...(subjectId ? { subjectId } : {}),
+          ...(dueOnly ? { proximaFechaRepaso: { lte: todayIso } } : {}),
+        },
+        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+          note: { select: { id: true, title: true } },
+        },
+      });
+    }
+
+    case "create_flashcard": {
+      const subject = await prisma.subject.findFirst({
+        where: { id: String(args.subjectId), userId: auth.userId },
+      });
+      if (!subject) throw new Error("Materia no encontrada para este estudiante.");
+      let validNoteId: string | null = null;
+      if (args.noteId) {
+        const note = await prisma.notePage.findUnique({
+          where: { id: String(args.noteId) },
+          select: { id: true, subjectId: true },
+        });
+        if (note && note.subjectId === subject.id) validNoteId = note.id;
+      }
+      return prisma.flashcard.create({
+        data: {
+          userId: auth.userId,
+          subjectId: subject.id,
+          noteId: validNoteId,
+          topic: args.topic ? String(args.topic).trim() : null,
+          question: String(args.question).trim(),
+          answer: String(args.answer).trim(),
+          proximaFechaRepaso: getTodayIsoDate(),
+          intervaloEnDias: 1,
+        },
+      });
+    }
+
+    case "update_flashcard": {
+      const existing = await prisma.flashcard.findUnique({
+        where: { id: String(args.cardId) },
+        include: { subject: { select: { id: true, userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Tarjeta no encontrada para este estudiante.");
+      }
+      return prisma.flashcard.update({
+        where: { id: existing.id },
+        data: {
+          ...(args.topic !== undefined ? { topic: args.topic ? String(args.topic).trim() : null } : {}),
+          ...(args.question !== undefined ? { question: String(args.question).trim() } : {}),
+          ...(args.answer !== undefined ? { answer: String(args.answer).trim() } : {}),
+        },
+      });
+    }
+
     case "review_flashcard": {
-      const note = await prisma.notePage.findUnique({
-        where: { id: String(args.noteId) },
+      const card = await prisma.flashcard.findUnique({
+        where: { id: String(args.cardId) },
         include: { subject: { select: { userId: true } } },
       });
-      if (!note || note.subject.userId !== auth.userId) {
-        throw new Error("Apunte no encontrado para este estudiante.");
+      if (!card || card.subject.userId !== auth.userId) {
+        throw new Error("Tarjeta no encontrada para este estudiante.");
       }
       const todayIso = getTodayIsoDate();
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      const cards = Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c, todayIso)) : [];
       const outcome = String(args.outcome) as SpacedOutcome;
-      let updatedCard: ReturnType<typeof applySpacedRepetitionResult> | null = null;
-      const nextCards = cards.map((c) => {
-        if (c.id !== String(args.cardId)) return c;
-        updatedCard = applySpacedRepetitionResult(c, outcome, todayIso);
-        return updatedCard;
+      const updatedCard = applySpacedRepetitionResult(
+        {
+          id: card.id,
+          question: card.question,
+          answer: card.answer,
+          learned: card.intervaloEnDias >= 30,
+          proxima_fecha_repaso: card.proximaFechaRepaso,
+          intervalo_en_dias: card.intervaloEnDias,
+        },
+        outcome,
+        todayIso
+      );
+      return prisma.flashcard.update({
+        where: { id: card.id },
+        data: {
+          proximaFechaRepaso: updatedCard.proxima_fecha_repaso,
+          intervaloEnDias: updatedCard.intervalo_en_dias,
+        },
       });
-      if (!updatedCard) throw new Error("Tarjeta no encontrada.");
-      await prisma.notePage.update({
-        where: { id: note.id },
-        data: { flashcardsJson: JSON.stringify(nextCards) },
-      });
-      return updatedCard;
     }
 
     case "save_recall_attempt": {
@@ -687,6 +1083,18 @@ async function executeMcpTool(
         throw new Error("Entrega no encontrada para este estudiante.");
       }
       await prisma.taskAssignment.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "delete_flashcard": {
+      const existing = await prisma.flashcard.findUnique({
+        where: { id: String(args.cardId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Tarjeta no encontrada para este estudiante.");
+      }
+      await prisma.flashcard.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

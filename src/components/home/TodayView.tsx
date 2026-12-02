@@ -23,11 +23,13 @@ import {
   Radio,
   Zap,
   AlertTriangle,
+  ClipboardList,
 } from "lucide-react";
 import { SpacedReviewModal, DueFlashcardItem } from "./SpacedReviewModal";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
-import { formatDateFull, formatDueTime, getCountdownBadge } from "@/lib/utils";
+import { formatDate, formatDateFull, formatDueTime, getCountdownBadge } from "@/lib/utils";
+import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 import { MASTERY_LEVELS, TASK_TYPES, TaskTypeKey, MasteryLevelKey } from "@/lib/validations";
 import {
   toggleTaskAction,
@@ -115,6 +117,8 @@ interface TodayViewProps {
         studyMethod?: string;
       } | null;
     }>;
+    upcomingDeliverables?: TodayViewProps["data"]["upcomingTasks"];
+    upcomingExams?: TodayViewProps["data"]["upcomingTasks"];
     reviewNotes: Array<{
       id: string;
       title: string;
@@ -614,91 +618,167 @@ export function TodayView({ data }: TodayViewProps) {
         </section>
       )}
 
-      {/* 4. Próximos Parciales y Entregas */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-[#FF9500]" />
-            <span>Próximos Parciales y Entregas</span>
-          </span>
-          <button
-            onClick={() => setIsAddingTask(true)}
-            className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Agregar</span>
-          </button>
-        </div>
+      {/* 4. Próximas Entregas (Talleres y Lecturas) */}
+      {(() => {
+        const deliverablesList =
+          data.upcomingDeliverables ||
+          data.upcomingTasks.filter((t) => isDeliverableTaskType(t.type));
+        const examsList =
+          data.upcomingExams ||
+          data.upcomingTasks.filter((t) => isExamTaskType(t.type));
 
-        {data.upcomingTasks.length === 0 ? (
-          <div className="apple-card p-5 rounded-2xl text-center text-xs text-[#8E8E93] border border-black/5">
-            ✨ ¡Todo al día! No tienes entregas ni parciales pendientes.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {data.upcomingTasks.map((task) => {
-              const countdown = getCountdownBadge(task.dueDate);
-              const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
+        const renderTaskCard = (task: TodayViewProps["data"]["upcomingTasks"][number]) => {
+          const countdown = getCountdownBadge(task.dueDate);
+          const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
+          let resourcesCount = 0;
+          try {
+            const parsed = JSON.parse(task.resourcesJson || "[]");
+            if (Array.isArray(parsed)) resourcesCount = parsed.length;
+          } catch {}
 
-              return (
-                <div
-                  key={task.id}
-                  onClick={() => setSelectedTask(task)}
-                  className="apple-card p-3.5 rounded-2xl border border-black/5 flex items-start gap-3 transition-all hover:shadow-xs group cursor-pointer"
-                >
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleTask(task.id, task.isCompleted);
-                    }}
-                    disabled={isPending}
-                    className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90"
+          return (
+            <div
+              key={task.id}
+              onClick={() => setSelectedTask(task)}
+              className="apple-card p-3.5 sm:p-4 rounded-2xl border border-black/5 bg-white flex items-start gap-3 transition-all duration-150 hover:shadow-sm hover:border-[#007AFF]/25 group cursor-pointer"
+            >
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleTask(task.id, task.isCompleted);
+                }}
+                disabled={isPending}
+                className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90"
+                title={task.isCompleted ? "Marcar como pendiente" : "Marcar como completada"}
+              >
+                {task.isCompleted ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
+                ) : (
+                  <Circle className="w-5 h-5" />
+                )}
+              </button>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#8E8E93] flex items-center gap-1 truncate">
+                    <span>{task.subject.emoji}</span>
+                    <span className="truncate">{task.subject.name}</span>
+                  </span>
+
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                      countdown.isUrgent
+                        ? "bg-red-50 text-red-600 border border-red-200"
+                        : "bg-[#F2F2F7] text-[#8E8E93]"
+                    }`}
                   >
-                    {task.isCompleted ? (
-                      <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
-                    ) : (
-                      <Circle className="w-5 h-5" />
+                    {countdown.label} · {formatDate(task.dueDate)} · {formatDueTime(task.dueTime)}
+                  </span>
+                </div>
+
+                <h4
+                  className={`text-xs sm:text-sm font-semibold text-[#1C1C1E] leading-snug truncate group-hover:text-[#007AFF] transition-colors ${
+                    task.isCompleted ? "line-through text-[#8E8E93]" : ""
+                  }`}
+                >
+                  {typeConfig.emoji} {task.title}
+                </h4>
+
+                {task.description && (
+                  <p className="text-[11px] text-[#636366] line-clamp-1">
+                    {task.description}
+                  </p>
+                )}
+
+                {(task.guideNote || resourcesCount > 0) && (
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#007AFF] font-medium">
+                    {task.guideNote && (
+                      <span className="truncate">📝 Guía: {task.guideNote.title}</span>
                     )}
-                  </button>
-
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-[#8E8E93] flex items-center gap-1 truncate">
-                        <span>{task.subject.emoji}</span>
-                        <span className="truncate">{task.subject.name}</span>
-                      </span>
-
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          countdown.isUrgent
-                            ? "bg-red-50 text-red-600 border border-red-200"
-                            : "bg-[#F2F2F7] text-[#8E8E93]"
-                        }`}
-                      >
-                        {countdown.label} · {formatDueTime(task.dueTime)}
-                      </span>
-                    </div>
-
-                    <h4
-                      className={`text-xs sm:text-sm font-semibold text-[#1C1C1E] leading-snug truncate ${
-                        task.isCompleted ? "line-through text-[#8E8E93]" : ""
-                      }`}
-                    >
-                      {typeConfig.emoji} {task.title}
-                    </h4>
-
-                    {(task.description || task.guideNote || (task.resourcesJson && task.resourcesJson !== "[]")) && (
-                      <p className="text-[11px] text-[#007AFF] font-medium truncate">
-                        {task.guideNote ? `📝 Guía: ${task.guideNote.title}` : "📎 Ver guía y recursos"}
-                      </p>
+                    {resourcesCount > 0 && (
+                      <span>📎 {resourcesCount} {resourcesCount === 1 ? "enlace" : "enlaces"}</span>
                     )}
                   </div>
+                )}
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div className="space-y-6">
+            {/* Sección Entregas */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
+                    <ClipboardList className="w-3.5 h-3.5 text-[#007AFF]" />
+                    <span>Próximas Entregas</span>
+                  </span>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF]">
+                    {deliverablesList.length}
+                  </span>
                 </div>
-              );
-            })}
+                <button
+                  onClick={() => {
+                    setTaskType("HOMEWORK");
+                    setIsAddingTask(true);
+                  }}
+                  className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {deliverablesList.length === 0 ? (
+                <div className="apple-card p-5 rounded-2xl text-center text-xs text-[#8E8E93] border border-black/5">
+                  ✨ ¡Al día! No tienes talleres ni lecturas pendientes.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {deliverablesList.map(renderTaskCard)}
+                </div>
+              )}
+            </section>
+
+            {/* Sección Parciales */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#FF3B30]" />
+                    <span>Próximos Parciales</span>
+                  </span>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FF3B30]/10 text-[#FF3B30]">
+                    {examsList.length}
+                  </span>
+                </div>
+                <button
+                  onClick={() => {
+                    setTaskType("EXAM");
+                    setIsAddingTask(true);
+                  }}
+                  className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {examsList.length === 0 ? (
+                <div className="apple-card p-5 rounded-2xl text-center text-xs text-[#8E8E93] border border-black/5">
+                  🎯 Sin parciales ni quizzes próximos registrados.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {examsList.map(renderTaskCard)}
+                </div>
+              )}
+            </section>
           </div>
-        )}
-      </section>
+        );
+      })()}
 
       {/* 5. Para Repasar Hoy (Semáforo de Estudio) */}
       <section className="space-y-3">

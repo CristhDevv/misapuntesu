@@ -13,6 +13,7 @@ import {
   Settings,
   Library,
   LogOut,
+  AudioLines,
 } from "lucide-react";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
 import { getSidebarSubjectsAction, logoutUserAction } from "@/server/actions";
@@ -66,6 +67,12 @@ export function DesktopSidebar({
       label: "Materias",
       icon: BookOpen,
       isActive: pathname.startsWith("/subjects"),
+    },
+    {
+      href: "/sessions",
+      label: "Sesiones",
+      icon: AudioLines,
+      isActive: pathname.startsWith("/sessions"),
     },
     {
       href: "/books",

@@ -30,6 +30,8 @@ model User {
   aiSettings      AISettings?
   errorLogs       ErrorLog[]
   mcpApiKeys      McpApiKey[]
+  flashcards      Flashcard[]
+  classSessions   ClassSession[]
 
   @@map("users")
 }
@@ -68,6 +70,8 @@ model Subject {
   grades       GradeItem[]
   courseBooks  CourseBook[]
   errorLogs    ErrorLog[]
+  flashcards   Flashcard[]
+  sessions     ClassSession[]
 
   @@index([userId])
   @@map("subjects")
@@ -146,6 +150,8 @@ model NotePage {
   recallAttempts  RecallAttempt[]
   errorLogs       ErrorLog[]
   guideForTasks   TaskAssignment[]
+  flashcards      Flashcard[]
+  classSessions   ClassSession[]
 
   @@index([subjectId])
   @@index([masteryLevel])
@@ -326,4 +332,51 @@ model McpApiKey {
 
   @@index([userId])
   @@map("mcp_api_keys")
+}
+
+// 13. Tarjetas de Estudio Independientes por Materia (100% Manuales + Repaso Espaciado)
+model Flashcard {
+  id                  String    @id @default(cuid())
+  userId              String?
+  user                User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId           String
+  subject             Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  noteId              String?
+  note                NotePage? @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  topic               String?
+  question            String
+  answer              String
+  proximaFechaRepaso  String    // YYYY-MM-DD
+  intervaloEnDias     Int       @default(1)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([subjectId, proximaFechaRepaso])
+  @@index([noteId])
+  @@map("flashcards")
+}
+
+// 14. Sesiones de Clase Grabadas y Transcritas (solo texto, sin audio en servidor)
+model ClassSession {
+  id              String    @id @default(cuid())
+  userId          String?
+  user            User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId       String
+  subject         Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title           String
+  date            DateTime  @default(now())
+  durationSeconds Int       @default(0)
+  transcript      String    @default("")
+  topicsJson      String    @default("[]") // [{ title, easyExplanation, teacherExamples, startMinute }]
+  status          String    @default("READY") // "TRANSCRIBING" | "READY"
+  sourceNoteId    String?
+  sourceNote      NotePage? @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([subjectId, date])
+  @@index([sourceNoteId])
+  @@map("class_sessions")
 }

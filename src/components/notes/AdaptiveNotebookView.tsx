@@ -43,10 +43,10 @@ import {
 import {
   updateNotePageAction,
   updateNoteMasteryAction,
-  generateFlashcardsAction,
   structureCornellAction,
   evaluateFeynmanAction,
   saveRecallAttemptAction,
+  createFlashcardAction,
 } from "@/server/actions";
 import { ShareNoteModal } from "./ShareNoteModal";
 import {
@@ -128,9 +128,10 @@ export function AdaptiveNotebookView({
 
   // Estado del apunte
   const [title, setTitle] = useState(note.title);
-  const [studyMethod, setStudyMethod] = useState<StudyMethodKey>(
-    (note.studyMethod as StudyMethodKey) || "FREE"
-  );
+  const [studyMethod, setStudyMethod] = useState<StudyMethodKey>(() => {
+    const m = (note.studyMethod as StudyMethodKey) || "FREE";
+    return m === "ACTIVE_RECALL" ? "FREE" : m;
+  });
   const [masteryLevel, setMasteryLevel] = useState<MasteryLevelKey>(
     (note.masteryLevel as MasteryLevelKey) || "YELLOW_MEDIUM"
   );
@@ -463,26 +464,28 @@ export function AdaptiveNotebookView({
     triggerAutoSave({ freeContent: serialized });
   };
 
-  const handleConvertQuestionToCard = () => {
+  const handleConvertQuestionToCard = async () => {
     const q = conceptFields.reviewQuestion.trim();
     if (!q) return;
     const answerParts = [
       conceptFields.whatIs.trim(),
       conceptFields.ownExample.trim() ? `Ejemplo: ${conceptFields.ownExample.trim()}` : "",
     ].filter(Boolean);
-    const newCard: Flashcard = {
-      id: "fc_" + Date.now(),
+    const answer = answerParts.join("\n") || "Revisa la definición en tu apunte.";
+
+    const res = await createFlashcardAction({
+      subjectId: note.subjectId,
+      noteId: note.id,
+      topic: title.trim() || undefined,
       question: q,
-      answer: answerParts.join("\n") || "Revisa la definición en tu apunte.",
-      learned: false,
-      proxima_fecha_repaso: getTodayIsoDate(),
-      intervalo_en_dias: 1,
-    };
-    const nextCards = [newCard, ...flashcards];
-    setFlashcards(nextCards);
-    triggerAutoSave({ flashcardsJson: JSON.stringify(nextCards) });
-    setConceptCardCreated(true);
-    setTimeout(() => setConceptCardCreated(false), 3000);
+      answer,
+    });
+
+    if (res.success) {
+      setConceptCardCreated(true);
+      setTimeout(() => setConceptCardCreated(false), 3000);
+      router.refresh();
+    }
   };
 
   const outgoingWikiTitles = extractWikiLinks(
@@ -595,29 +598,6 @@ export function AdaptiveNotebookView({
     feedbackErrors: string;
     analogySuggestion: string;
   } | null>(null);
-
-  const handleGenerateFlashcards = async () => {
-    if (isAiLoading !== null) return;
-    setIsAiLoading("flashcards");
-    setAiBannerMsg(null);
-    try {
-      const res = await generateFlashcardsAction(note.id);
-      if (res.success) {
-        setFlashcards(res.data);
-        setStudyMethod("ACTIVE_RECALL");
-        setAiBannerMsg("✨ ¡5 preguntas clave de examen generadas con Active Recall!");
-        router.refresh();
-      } else {
-        setAiBannerMsg(`⚠️ ${res.error || "No se pudieron generar las preguntas con Gemini"}`);
-      }
-    } catch (err: unknown) {
-      setAiBannerMsg(
-        `⚠️ ${(err as Error)?.message || "Error de conexión al generar preguntas con Gemini."}`
-      );
-    } finally {
-      setIsAiLoading(null);
-    }
-  };
 
   const handleStructureCornell = async () => {
     if (isAiLoading !== null) return;
@@ -1059,7 +1039,7 @@ export function AdaptiveNotebookView({
       {/* 3. Selector de Método de Estudio (Apple Segmented Control Fijo) */}
       <div className="space-y-2">
         <div className="segmented-control flex items-center justify-between p-1 rounded-2xl bg-[#E5E5EA]">
-          {(["FREE", "CORNELL", "FEYNMAN", "ACTIVE_RECALL"] as StudyMethodKey[]).map((key) => {
+          {(["FREE", "CORNELL", "FEYNMAN"] as StudyMethodKey[]).map((key) => {
             const m = STUDY_METHODS[key];
             const isSelected = studyMethod === key;
 
@@ -1100,17 +1080,6 @@ export function AdaptiveNotebookView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleGenerateFlashcards}
-            disabled={isAiLoading !== null}
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white hover:bg-black/5 text-[#1C1C1E] border border-black/5 shadow-2xs transition-all active:scale-95 disabled:opacity-50 flex items-center gap-1.5"
-            title="Genera automáticamente 5 preguntas de examen con Active Recall"
-          >
-            <span>{isAiLoading === "flashcards" ? "⏳" : "⚡"}</span>
-            <span>{isAiLoading === "flashcards" ? "Generando preguntas..." : "Generar Flashcards"}</span>
-          </button>
-
           <button
             type="button"
             onClick={handleStructureCornell}

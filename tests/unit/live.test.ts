@@ -44,7 +44,7 @@ test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Corne
     assert.ok(updatedNote.cornellSummary.length > 0);
 
     const flashcards = JSON.parse(updatedNote.flashcardsJson);
-    assert.ok(Array.isArray(flashcards) && flashcards.length >= 1);
+    assert.ok(Array.isArray(flashcards) && flashcards.length === 0);
 
     const bookPages = await prisma.courseBookPage.findMany({ where: { bookId: book.id } });
     assert.ok(bookPages.length >= 1);

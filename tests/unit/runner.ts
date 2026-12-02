@@ -12,4 +12,6 @@ import "./error_logs.test";
 import "./note_links.test";
 import "./phases_5_6_7.test";
 import "./task_details.test";
+import "./standalone_flashcards.test";
+import "./sessions_and_split.test";
 import "./qa_full_suite.test";

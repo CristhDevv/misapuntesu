@@ -661,29 +661,12 @@ export async function checkAndGenerateSmartAlerts(): Promise<
   }
 
   // Verificar tarjetas de repaso espaciado vencidas hoy
-  const notesWithCards = await prisma.notePage.findMany({
+  const dueCount = await prisma.flashcard.count({
     where: {
       ...(user ? { subject: { userId: user.id } } : {}),
-      flashcardsJson: { not: "[]" },
+      proximaFechaRepaso: { lte: todayStr },
     },
-    select: { flashcardsJson: true },
   });
-
-  let dueCount = 0;
-  for (const note of notesWithCards) {
-    try {
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      if (Array.isArray(parsed)) {
-        for (const card of parsed) {
-          if (isFlashcardDueToday(card, todayStr)) {
-            dueCount++;
-          }
-        }
-      }
-    } catch {
-      // ignore invalid json
-    }
-  }
 
   if (dueCount > 0) {
     const existingDueAlert = await prisma.aINotification.findFirst({

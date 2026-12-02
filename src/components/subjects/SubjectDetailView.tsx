@@ -20,7 +20,21 @@ import {
   User,
   Radio,
   AlertTriangle,
+  AudioLines,
+  Layers,
 } from "lucide-react";
+import {
+  formatDate,
+  formatDueTime,
+  formatGrade,
+  getCountdownBadge,
+} from "@/lib/utils";
+import {
+  formatSessionDuration,
+  isDeliverableTaskType,
+  isExamTaskType,
+  parseSessionTopics,
+} from "@/lib/sessions";
 import {
   MASTERY_LEVELS,
   TASK_TYPES,
@@ -38,10 +52,10 @@ import {
   deleteErrorLogAction,
 } from "@/server/actions";
 import { AdaptiveNotebookView } from "../notes/AdaptiveNotebookView";
-import { formatDueTime, formatGrade, getCountdownBadge } from "@/lib/utils";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { QuickErrorModal } from "../errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "../tasks/TaskDetailModal";
+import { SubjectFlashcardsTab, SubjectFlashcardItem } from "./SubjectFlashcardsTab";
 
 interface SubjectDetailProps {
   subject: {
@@ -131,6 +145,19 @@ interface SubjectDetailProps {
       createdAt: Date | string;
       note?: { id: string; title: string } | null;
     }>;
+    flashcards?: SubjectFlashcardItem[];
+    sessions?: Array<{
+      id: string;
+      subjectId: string;
+      title: string;
+      date: Date | string;
+      durationSeconds: number;
+      transcript: string;
+      topicsJson: string;
+      status: string;
+      sourceNoteId?: string | null;
+      sourceNote?: { id: string; title: string } | null;
+    }>;
   };
   initialNoteId?: string;
 }
@@ -140,14 +167,36 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  // Tab interna: "notes" | "tasks" | "grades" | "errors"
+  // Tab interna: "notes" | "flashcards" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<"notes" | "tasks" | "grades" | "errors">(
-    tabParam === "errors" ? "errors" : tabParam === "tasks" ? "tasks" : tabParam === "grades" ? "grades" : "notes"
+  const [activeTab, setActiveTab] = useState<
+    "notes" | "flashcards" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
+  >(
+    tabParam === "flashcards"
+      ? "flashcards"
+      : tabParam === "deliverables"
+      ? "deliverables"
+      : tabParam === "sessions"
+      ? "sessions"
+      : tabParam === "errors"
+      ? "errors"
+      : tabParam === "tasks"
+      ? "tasks"
+      : tabParam === "grades"
+      ? "grades"
+      : "notes"
   );
 
   useEffect(() => {
-    if (tabParam === "errors" || tabParam === "tasks" || tabParam === "grades" || tabParam === "notes") {
+    if (
+      tabParam === "flashcards" ||
+      tabParam === "deliverables" ||
+      tabParam === "sessions" ||
+      tabParam === "errors" ||
+      tabParam === "tasks" ||
+      tabParam === "grades" ||
+      tabParam === "notes"
+    ) {
       setActiveTab(tabParam);
     }
   }, [tabParam]);
@@ -294,6 +343,80 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
   });
 
   const activeNote = subject.notes.find((n) => n.id === selectedNoteId);
+  const deliverableTasks = subject.tasks.filter((t) => isDeliverableTaskType(t.type));
+  const examTasks = subject.tasks.filter((t) => isExamTaskType(t.type));
+
+  const renderSubjectTaskRow = (task: SubjectDetailProps["subject"]["tasks"][number]) => {
+    const countdown = getCountdownBadge(task.dueDate);
+    const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
+    let resourcesCount = 0;
+    try {
+      const parsed = JSON.parse(task.resourcesJson || "[]");
+      if (Array.isArray(parsed)) resourcesCount = parsed.length;
+    } catch {}
+
+    return (
+      <div
+        key={task.id}
+        onClick={() => setSelectedTask({ ...task, subject })}
+        className="apple-card p-4 rounded-2xl border border-black/5 flex items-start justify-between gap-3 cursor-pointer hover:shadow-xs hover:border-[#007AFF]/25 transition-all"
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          <button
+            onClick={async (e) => {
+              e.stopPropagation();
+              await toggleTaskAction(task.id, !task.isCompleted);
+              router.refresh();
+            }}
+            className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] shrink-0"
+          >
+            {task.isCompleted ? (
+              <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
+            ) : (
+              <Circle className="w-5 h-5" />
+            )}
+          </button>
+
+          <div className="min-w-0 space-y-1">
+            <h4
+              className={`text-sm font-bold text-[#1C1C1E] truncate ${
+                task.isCompleted ? "line-through text-[#8E8E93]" : ""
+              }`}
+            >
+              {typeConfig.emoji} {task.title}
+            </h4>
+            {task.description && (
+              <p className="text-xs text-[#636366] line-clamp-1">{task.description}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E8E93]">
+              <span>{typeConfig.label}</span>
+              <span>· {formatDate(task.dueDate)}</span>
+              {task.guideNote && (
+                <span className="text-[#007AFF] font-medium truncate">
+                  · 📝 {task.guideNote.title}
+                </span>
+              )}
+              {resourcesCount > 0 && (
+                <span className="text-[#007AFF] font-medium">
+                  · 📎 {resourcesCount} {resourcesCount === 1 ? "enlace" : "enlaces"}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <span
+          className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+            countdown.isUrgent
+              ? "bg-red-50 text-red-600 border border-red-200"
+              : "bg-[#F2F2F7] text-[#8E8E93]"
+          }`}
+        >
+          {countdown.label} · {formatDueTime(task.dueTime)}
+        </span>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
@@ -383,26 +506,50 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
         </div>
 
         {/* Apple Segmented Control para Sub-pestañas */}
-        <div className="segmented-control flex items-center bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold max-w-lg overflow-x-auto">
+        <div className="segmented-control flex items-center bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold max-w-4xl overflow-x-auto">
           <button
             onClick={() => setActiveTab("notes")}
-            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "notes" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
             📝 Apuntes ({subject.notes.length})
           </button>
           <button
+            onClick={() => setActiveTab("flashcards")}
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+              activeTab === "flashcards" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            }`}
+          >
+            ⚡ Tarjetas ({subject.flashcards?.length || 0})
+          </button>
+          <button
+            onClick={() => setActiveTab("deliverables")}
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+              activeTab === "deliverables" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            }`}
+          >
+            💼 Entregas ({deliverableTasks.length})
+          </button>
+          <button
             onClick={() => setActiveTab("tasks")}
-            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "tasks" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
-            🎯 Parciales ({subject.tasks.length})
+            🎯 Parciales ({examTasks.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("sessions")}
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+              activeTab === "sessions" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            }`}
+          >
+            🎙️ Sesiones ({subject.sessions?.length || 0})
           </button>
           <button
             onClick={() => setActiveTab("grades")}
-            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "grades" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -410,7 +557,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
           </button>
           <button
             onClick={() => setActiveTab("errors")}
-            className={`flex-1 py-1.5 px-2 rounded-lg transition-all whitespace-nowrap ${
+            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "errors" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -555,16 +702,35 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
       )}
 
       {/* =====================================================================
-          PESTAÑA 2: HORARIO Y PARCIALES DE ESTA MATERIA
+          PESTAÑA 1.5: TARJETAS MANUALES DE ESTA MATERIA
          ===================================================================== */}
-      {activeTab === "tasks" && (
+      {activeTab === "flashcards" && (
+        <SubjectFlashcardsTab
+          subject={{
+            id: subject.id,
+            name: subject.name,
+            emoji: subject.emoji,
+            color: subject.color,
+          }}
+          flashcards={subject.flashcards || []}
+          notes={subject.notes.map((n) => ({ id: n.id, title: n.title }))}
+        />
+      )}
+
+      {/* =====================================================================
+          PESTAÑA 2A: ENTREGAS (TALLERES Y LECTURAS)
+         ===================================================================== */}
+      {activeTab === "deliverables" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
-              Entregas y Parciales de {subject.name}
+              Entregas de {subject.name} ({deliverableTasks.length})
             </span>
             <button
-              onClick={() => setIsAddingTask(true)}
+              onClick={() => {
+                setTaskType("HOMEWORK");
+                setIsAddingTask(true);
+              }}
               className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -572,73 +738,43 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
             </button>
           </div>
 
-          {subject.tasks.length === 0 ? (
+          {deliverableTasks.length === 0 ? (
             <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5">
               🎉 ¡Sin entregas pendientes en esta materia!
             </div>
           ) : (
-            <div className="space-y-2">
-              {subject.tasks.map((task) => {
-                const countdown = getCountdownBadge(task.dueDate);
-                const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
+            <div className="space-y-2">{deliverableTasks.map(renderSubjectTaskRow)}</div>
+          )}
+        </div>
+      )}
 
-                return (
-                  <div
-                    key={task.id}
-                    onClick={() => setSelectedTask({ ...task, subject })}
-                    className="apple-card p-4 rounded-2xl border border-black/5 flex items-center justify-between gap-3 cursor-pointer hover:shadow-xs transition-all"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          await toggleTaskAction(task.id, !task.isCompleted);
-                          router.refresh();
-                        }}
-                        className="text-[#8E8E93] hover:text-[#007AFF] shrink-0"
-                      >
-                        {task.isCompleted ? (
-                          <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
-                        ) : (
-                          <Circle className="w-5 h-5" />
-                        )}
-                      </button>
+      {/* =====================================================================
+          PESTAÑA 2B: PARCIALES Y QUIZZES DE ESTA MATERIA
+         ===================================================================== */}
+      {activeTab === "tasks" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
+              Parciales y Quizzes de {subject.name} ({examTasks.length})
+            </span>
+            <button
+              onClick={() => {
+                setTaskType("EXAM");
+                setIsAddingTask(true);
+              }}
+              className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo Parcial</span>
+            </button>
+          </div>
 
-                      <div className="min-w-0">
-                        <h4
-                          className={`text-sm font-bold text-[#1C1C1E] truncate ${
-                            task.isCompleted ? "line-through text-[#8E8E93]" : ""
-                          }`}
-                        >
-                          {typeConfig.emoji} {task.title}
-                        </h4>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#8E8E93]">
-                          <span>{typeConfig.label}</span>
-                          {task.guideNote && (
-                            <span className="text-[#007AFF] font-medium truncate">
-                              · 📝 {task.guideNote.title}
-                            </span>
-                          )}
-                          {!task.guideNote && (task.description || (task.resourcesJson && task.resourcesJson !== "[]")) && (
-                            <span className="text-[#007AFF] font-medium">· 📎 Guía/Recursos</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <span
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
-                        countdown.isUrgent
-                          ? "bg-red-50 text-red-600 border border-red-200"
-                          : "bg-[#F2F2F7] text-[#8E8E93]"
-                      }`}
-                    >
-                      {countdown.label} · {formatDueTime(task.dueTime)}
-                    </span>
-                  </div>
-                );
-              })}
+          {examTasks.length === 0 ? (
+            <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5">
+              🎯 ¡Sin parciales ni quizzes registrados en esta materia!
             </div>
+          ) : (
+            <div className="space-y-2">{examTasks.map(renderSubjectTaskRow)}</div>
           )}
 
           {/* Repaso de errores antes de un parcial */}
@@ -689,6 +825,66 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
                 </div>
               </div>
             )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          PESTAÑA 2C: SESIONES DE CLASE DE ESTA MATERIA
+         ===================================================================== */}
+      {activeTab === "sessions" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
+              Sesiones grabadas de {subject.name} ({subject.sessions?.length || 0})
+            </span>
+          </div>
+
+          {!subject.sessions || subject.sessions.length === 0 ? (
+            <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 space-y-2">
+              <AudioLines className="w-8 h-8 text-[#007AFF] mx-auto opacity-50" />
+              <p className="font-semibold text-[#1C1C1E]">Sin sesiones en esta materia todavía</p>
+              <p>Las clases transcritas vinculadas a {subject.name} aparecerán aquí.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {subject.sessions.map((s) => {
+                const topics = parseSessionTopics(s.topicsJson);
+                return (
+                  <Link
+                    key={s.id}
+                    href={`/sessions/${s.id}`}
+                    className="apple-card p-4 rounded-2xl border border-black/5 bg-white hover:shadow-sm hover:border-[#007AFF]/30 transition-all space-y-2 group"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#8E8E93]">{formatDate(s.date)}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold ${
+                          s.status === "TRANSCRIBING"
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        {s.status === "TRANSCRIBING" ? "Transcribiendo" : "Lista"}
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#007AFF] line-clamp-2">
+                      {s.title}
+                    </h4>
+                    <div className="flex items-center gap-3 text-[11px] text-[#8E8E93]">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        <span>{formatSessionDuration(s.durationSeconds)}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Layers className="w-3 h-3" />
+                        <span>{topics.length} temas</span>
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

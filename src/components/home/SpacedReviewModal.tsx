@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Eye, Loader2, X } from "lucide-react";
-import { reviewFlashcardAction } from "@/server/actions";
+import { reviewStandaloneFlashcardAction } from "@/server/actions";
 import { SpacedOutcome } from "@/lib/spaced-repetition";
 
 export interface DueFlashcardItem {
@@ -58,7 +58,7 @@ export function SpacedReviewModal({
       // Ignore storage errors
     }
 
-    await reviewFlashcardAction(currentCard.noteId, currentCard.id, outcome);
+    await reviewStandaloneFlashcardAction(currentCard.id, outcome);
     setRevealed(false);
     setIsSaving(false);
     onCardReviewed(currentCard.id);
