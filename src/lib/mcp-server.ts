@@ -483,6 +483,62 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["cardId"],
     },
   },
+  {
+    name: "create_schedule_block",
+    description:
+      "Crea un bloque semanal recurrente en el horario del estudiante (clase, asesoría, hábito o estudio externo) con materia opcional, día (1=Lunes..7=Domingo), hora de inicio/fin, título y enlace o salón.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string", description: "ID de la materia (opcional)" },
+        blockType: { type: "string", enum: ["UNIVERSITY_CLASS", "HABIT", "EXTERNAL_STUDY"] },
+        title: { type: "string", description: "Título del bloque (ej. Asesoría o Coordinación del programa)" },
+        customTitle: { type: "string", description: "Alias de title" },
+        dayOfWeek: { type: "integer", minimum: 1, maximum: 7, description: "1=Lunes, 2=Martes, 3=Miércoles, 4=Jueves, 5=Viernes, 6=Sábado, 7=Domingo" },
+        startTime: { type: "string", description: "Hora de inicio HH:mm (ej. 18:00)" },
+        endTime: { type: "string", description: "Hora de fin HH:mm (ej. 20:00)" },
+        room: { type: "string", description: "Salón, plataforma o medio (ej. Por Classroom, Meet, Salón 302)" },
+        externalUrl: { type: "string", description: "Enlace directo de reunión o recurso (ej. https://meet.google.com/...)" },
+        emoji: { type: "string" },
+        color: { type: "string" },
+      },
+      required: ["dayOfWeek", "startTime", "endTime"],
+    },
+  },
+  {
+    name: "update_schedule_block",
+    description: "Actualiza un bloque existente del horario semanal (materia, día, horas, título, salón o enlace).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        blockId: { type: "string" },
+        subjectId: { type: ["string", "null"] },
+        blockType: { type: "string", enum: ["UNIVERSITY_CLASS", "HABIT", "EXTERNAL_STUDY"] },
+        title: { type: "string" },
+        customTitle: { type: "string" },
+        dayOfWeek: { type: "integer", minimum: 1, maximum: 7 },
+        startTime: { type: "string" },
+        endTime: { type: "string" },
+        room: { type: ["string", "null"] },
+        externalUrl: { type: ["string", "null"] },
+        emoji: { type: "string" },
+        color: { type: "string" },
+      },
+      required: ["blockId"],
+    },
+  },
+  {
+    name: "delete_schedule_block",
+    description: "Elimina un bloque del horario semanal del estudiante.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { blockId: { type: "string" } },
+      required: ["blockId"],
+    },
+  },
 ];
 
 async function executeMcpTool(
@@ -1095,6 +1151,131 @@ async function executeMcpTool(
         throw new Error("Tarjeta no encontrada para este estudiante.");
       }
       await prisma.flashcard.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "create_schedule_block": {
+      const dayOfWeek = Number(args.dayOfWeek);
+      if (!Number.isInteger(dayOfWeek) || dayOfWeek < 1 || dayOfWeek > 7) {
+        throw new Error("dayOfWeek debe ser un entero entre 1 (Lunes) y 7 (Domingo).");
+      }
+      const startTime = String(args.startTime || "").trim();
+      const endTime = String(args.endTime || "").trim();
+      if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) {
+        throw new Error("startTime y endTime deben tener formato HH:mm.");
+      }
+
+      const subjectId = args.subjectId ? String(args.subjectId) : null;
+      let subjectRecord: { id: string; emoji: string; color: string } | null = null;
+      if (subjectId) {
+        subjectRecord = await prisma.subject.findFirst({
+          where: { id: subjectId, userId: auth.userId },
+          select: { id: true, emoji: true, color: true },
+        });
+        if (!subjectRecord) {
+          throw new Error("Materia no encontrada para este estudiante.");
+        }
+      }
+
+      const rawTitle = args.customTitle ?? args.title;
+      const customTitle = rawTitle ? String(rawTitle).trim() : null;
+      const blockType = args.blockType ? String(args.blockType) : "UNIVERSITY_CLASS";
+
+      return prisma.scheduleBlock.create({
+        data: {
+          userId: auth.userId,
+          subjectId: subjectRecord ? subjectRecord.id : null,
+          blockType,
+          customTitle,
+          emoji: args.emoji ? String(args.emoji) : subjectRecord?.emoji || "📅",
+          color: args.color ? String(args.color) : subjectRecord?.color || "#007AFF",
+          dayOfWeek,
+          startTime,
+          endTime,
+          room: args.room ? String(args.room).trim() : null,
+          externalUrl: args.externalUrl ? String(args.externalUrl).trim() : null,
+        },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+        },
+      });
+    }
+
+    case "update_schedule_block": {
+      const existing = await prisma.scheduleBlock.findUnique({
+        where: { id: String(args.blockId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      const ownerId = existing?.userId ?? existing?.subject?.userId;
+      if (!existing || ownerId !== auth.userId) {
+        throw new Error("Bloque de horario no encontrado para este estudiante.");
+      }
+
+      const data: Record<string, unknown> = {};
+
+      if (args.subjectId !== undefined) {
+        if (args.subjectId === null || args.subjectId === "") {
+          data.subjectId = null;
+        } else {
+          const subject = await prisma.subject.findFirst({
+            where: { id: String(args.subjectId), userId: auth.userId },
+            select: { id: true },
+          });
+          if (!subject) throw new Error("Materia no encontrada para este estudiante.");
+          data.subjectId = subject.id;
+        }
+      }
+
+      if (args.blockType !== undefined) data.blockType = String(args.blockType);
+      if (args.customTitle !== undefined || args.title !== undefined) {
+        const val = args.customTitle ?? args.title;
+        data.customTitle = val ? String(val).trim() : null;
+      }
+      if (args.dayOfWeek !== undefined) {
+        const day = Number(args.dayOfWeek);
+        if (!Number.isInteger(day) || day < 1 || day > 7) {
+          throw new Error("dayOfWeek debe ser un entero entre 1 (Lunes) y 7 (Domingo).");
+        }
+        data.dayOfWeek = day;
+      }
+      if (args.startTime !== undefined) {
+        const st = String(args.startTime).trim();
+        if (!/^\d{2}:\d{2}$/.test(st)) throw new Error("startTime debe tener formato HH:mm.");
+        data.startTime = st;
+      }
+      if (args.endTime !== undefined) {
+        const et = String(args.endTime).trim();
+        if (!/^\d{2}:\d{2}$/.test(et)) throw new Error("endTime debe tener formato HH:mm.");
+        data.endTime = et;
+      }
+      if (args.room !== undefined) {
+        data.room = args.room ? String(args.room).trim() : null;
+      }
+      if (args.externalUrl !== undefined) {
+        data.externalUrl = args.externalUrl ? String(args.externalUrl).trim() : null;
+      }
+      if (args.emoji !== undefined) data.emoji = String(args.emoji);
+      if (args.color !== undefined) data.color = String(args.color);
+
+      return prisma.scheduleBlock.update({
+        where: { id: existing.id },
+        data,
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+        },
+      });
+    }
+
+    case "delete_schedule_block": {
+      const existing = await prisma.scheduleBlock.findUnique({
+        where: { id: String(args.blockId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      const ownerId = existing?.userId ?? existing?.subject?.userId;
+      if (!existing || ownerId !== auth.userId) {
+        throw new Error("Bloque de horario no encontrado para este estudiante.");
+      }
+      await prisma.scheduleBlock.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

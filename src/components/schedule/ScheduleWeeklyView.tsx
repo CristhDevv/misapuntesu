@@ -253,9 +253,9 @@ export function ScheduleWeeklyView({ data }: ScheduleWeeklyProps) {
             getBlocksForDay(selectedDay).map((block) => {
               const isClass = block.blockType === "UNIVERSITY_CLASS";
               const isHabit = block.blockType === "HABIT";
-              const title = isClass ? block.subject?.name : block.customTitle;
-              const emoji = isClass ? block.subject?.emoji : block.emoji;
-              const color = isClass ? block.subject?.color || "#007AFF" : block.color || "#FF9500";
+              const title = block.customTitle || (isClass ? block.subject?.name : undefined) || "Actividad";
+              const emoji = block.emoji || (isClass ? block.subject?.emoji : undefined) || "📅";
+              const color = (isClass ? block.subject?.color : undefined) || block.color || "#007AFF";
               const isDone = block.isCompletedToday;
 
               return (
@@ -395,9 +395,9 @@ export function ScheduleWeeklyView({ data }: ScheduleWeeklyProps) {
                     dayBlocks.map((block) => {
                       const isClass = block.blockType === "UNIVERSITY_CLASS";
                       const isHabit = block.blockType === "HABIT";
-                      const title = isClass ? block.subject?.name : block.customTitle;
-                      const emoji = isClass ? block.subject?.emoji : block.emoji;
-                      const color = isClass ? block.subject?.color || "#007AFF" : block.color || "#FF9500";
+                      const title = block.customTitle || (isClass ? block.subject?.name : undefined) || "Actividad";
+                      const emoji = block.emoji || (isClass ? block.subject?.emoji : undefined) || "📅";
+                      const color = (isClass ? block.subject?.color : undefined) || block.color || "#007AFF";
                       const isDone = block.isCompletedToday;
 
                       return (
