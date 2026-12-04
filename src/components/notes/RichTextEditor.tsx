@@ -43,6 +43,7 @@ import {
   Plus,
   RemoveFormatting,
   Unlink,
+  ChevronDown,
 } from "lucide-react";
 import { plainTextOrMarkdownToHtml, sanitizeRichHtml } from "@/lib/rich-text";
 
@@ -113,7 +114,7 @@ const IndentExtension = Extension.create({
 });
 
 const FONT_FAMILIES = [
-  { label: "Apple Sans", value: "" },
+  { label: "Predeterminada", value: "" },
   { label: "Inter / Moderna", value: "Inter, system-ui, sans-serif" },
   { label: "Serif Editorial", value: "Georgia, Cambria, serif" },
   { label: "Monoespaciada", value: "ui-monospace, SFMono-Regular, Menlo, monospace" },
@@ -170,6 +171,7 @@ export function RichTextEditor({
   const [activePopover, setActivePopover] = useState<
     "color" | "highlight" | "link" | "image" | null
   >(null);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [customTextColor, setCustomTextColor] = useState("#007AFF");
   const [customHighlightColor, setCustomHighlightColor] = useState("#FEF08A");
   const [linkUrl, setLinkUrl] = useState("");
@@ -360,324 +362,487 @@ export function RichTextEditor({
 
   return (
     <div className="space-y-3">
-      {/* Barra de herramientas estilo Apple + Docs/Notion */}
+      {/* Barra adaptable por grupos (0% scroll horizontal en escritorio y móvil) */}
       <div className="sticky top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-2 shadow-xs space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          {/* Deshacer / Rehacer */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().undo().run()}
-            disabled={!editor.can().undo()}
-            className={`${toolBtn(false)} disabled:opacity-35`}
-            title="Deshacer (Ctrl+Z)"
-            aria-label="Deshacer"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().redo().run()}
-            disabled={!editor.can().redo()}
-            className={`${toolBtn(false)} disabled:opacity-35`}
-            title="Rehacer (Ctrl+Y)"
-            aria-label="Rehacer"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
+        {/* MÓVIL (< md): Fila esencial compacta + botón Más */}
+        <div className="flex md:hidden items-center justify-between gap-1">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().undo().run()}
+              disabled={!editor.can().undo()}
+              className={`${toolBtn(false)} disabled:opacity-35`}
+              title="Deshacer"
+              aria-label="Deshacer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().redo().run()}
+              disabled={!editor.can().redo()}
+              className={`${toolBtn(false)} disabled:opacity-35`}
+              title="Rehacer"
+              aria-label="Rehacer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <select
+              aria-label="Estilo de texto"
+              value={currentHeadingValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "p") editor.chain().focus().setParagraph().run();
+                else if (v === "h1") editor.chain().focus().toggleHeading({ level: 1 }).run();
+                else if (v === "h2") editor.chain().focus().toggleHeading({ level: 2 }).run();
+                else if (v === "h3") editor.chain().focus().toggleHeading({ level: 3 }).run();
+              }}
+              className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#1C1C1E] focus:outline-hidden max-w-[74px]"
+            >
+              <option value="p">Normal</option>
+              <option value="h1">H1</option>
+              <option value="h2">H2</option>
+              <option value="h3">H3</option>
+            </select>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={toolBtn(editor.isActive("bold"))}
+              title="Negrita (Ctrl+B)"
+              aria-label="Negrita"
+              aria-pressed={editor.isActive("bold")}
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={toolBtn(editor.isActive("italic"))}
+              title="Cursiva (Ctrl+I)"
+              aria-label="Cursiva"
+              aria-pressed={editor.isActive("italic")}
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              className={toolBtn(editor.isActive("underline"))}
+              title="Subrayado (Ctrl+U)"
+              aria-label="Subrayado"
+              aria-pressed={editor.isActive("underline")}
+            >
+              <UnderlineIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => setActivePopover(activePopover === "color" ? null : "color")}
+              className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))}
+              title="Color de texto"
+              aria-label="Color de texto"
+            >
+              <Palette className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={toolBtn(editor.isActive("bulletList"))}
+              title="Lista con viñetas"
+              aria-label="Lista con viñetas"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+          <button
+            type="button"
+            onMouseDown={keepSelection}
+            onClick={() => setMobileMoreOpen((prev) => !prev)}
+            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-0.5 shrink-0 ${
+              mobileMoreOpen ? "bg-[#007AFF] text-white" : "bg-white border border-black/10 text-[#1C1C1E]"
+            }`}
+            aria-label="Más herramientas"
+          >
+            <span>Más</span>
+            <ChevronDown className={`w-3 h-3 transition-transform ${mobileMoreOpen ? "rotate-180" : ""}`} />
+          </button>
+        </div>
 
-          {/* Encabezados H1, H2, H3 / Texto */}
-          <select
-            aria-label="Estilo de texto"
-            title="Encabezados y párrafo"
-            value={currentHeadingValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === "p") editor.chain().focus().setParagraph().run();
-              else if (v === "h1") editor.chain().focus().toggleHeading({ level: 1 }).run();
-              else if (v === "h2") editor.chain().focus().toggleHeading({ level: 2 }).run();
-              else if (v === "h3") editor.chain().focus().toggleHeading({ level: 3 }).run();
-            }}
-            className="h-[30px] px-2 rounded-lg bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] focus:outline-hidden shrink-0"
-          >
-            <option value="p">Normal</option>
-            <option value="h1">Título H1</option>
-            <option value="h2">Subtítulo H2</option>
-            <option value="h3">Sección H3</option>
-          </select>
+        {/* MÓVIL (< md): Panel desplegable ordenado sin scroll horizontal */}
+        {mobileMoreOpen && (
+          <div className="flex md:hidden flex-wrap items-center gap-1 pt-1.5 border-t border-black/5">
+            <select
+              aria-label="Tipografía móvil"
+              value={currentFontFamily}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) editor.chain().focus().unsetFontFamily().run();
+                else editor.chain().focus().setFontFamily(val).run();
+              }}
+              className="h-[30px] px-2 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] max-w-[125px]"
+            >
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.label} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Tamaño móvil"
+              value={FONT_SIZES.includes(currentFontSize) ? currentFontSize : "15px"}
+              onChange={(e) => {
+                const currentAttrs = editor.getAttributes("textStyle");
+                editor
+                  .chain()
+                  .focus()
+                  .setMark("textStyle", { ...currentAttrs, fontSize: e.target.value })
+                  .run();
+              }}
+              className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E]"
+            >
+              {FONT_SIZES.map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz.replace("px", "")}
+                </option>
+              ))}
+            </select>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleStrike().run()} className={toolBtn(editor.isActive("strike"))} title="Tachado"><Strikethrough className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => setActivePopover(activePopover === "highlight" ? null : "highlight")} className={toolBtn(activePopover === "highlight" || editor.isActive("highlight"))} title="Resaltado"><Highlighter className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("left").run()} className={toolBtn(editor.isActive({ textAlign: "left" }))} title="Izquierda"><AlignLeft className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("center").run()} className={toolBtn(editor.isActive({ textAlign: "center" }))} title="Centrar"><AlignCenter className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("right").run()} className={toolBtn(editor.isActive({ textAlign: "right" }))} title="Derecha"><AlignRight className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={toolBtn(editor.isActive({ textAlign: "justify" }))} title="Justificar"><AlignJustify className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleOrderedList().run()} className={toolBtn(editor.isActive("orderedList"))} title="Lista numerada"><ListOrdered className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => adjustIndent(-1)} className={toolBtn(false)} title="Disminuir sangría"><IndentDecrease className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => adjustIndent(1)} className={toolBtn(false)} title="Aumentar sangría"><IndentIncrease className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleBlockquote().run()} className={toolBtn(editor.isActive("blockquote"))} title="Cita"><Quote className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setHorizontalRule().run()} className={toolBtn(false)} title="Separador"><Minus className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => { setLinkUrl(String(editor.getAttributes("link").href || "")); setActivePopover(activePopover === "link" ? null : "link"); }} className={toolBtn(activePopover === "link" || editor.isActive("link"))} title="Enlace"><Link2 className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => setActivePopover(activePopover === "image" ? null : "image")} className={toolBtn(activePopover === "image")} title="Imagen"><ImageIcon className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={toolBtn(editor.isActive("table"))} title="Tabla"><TableIcon className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} className={toolBtn(false)} title="Limpiar formato"><RemoveFormatting className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
 
-          {/* Familia Tipográfica */}
-          <select
-            aria-label="Tipografía"
-            title="Familia tipográfica"
-            value={currentFontFamily}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (!val) editor.chain().focus().unsetFontFamily().run();
-              else editor.chain().focus().setFontFamily(val).run();
-            }}
-            className="h-[30px] px-2 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] focus:outline-hidden shrink-0 max-w-[130px]"
-          >
-            {FONT_FAMILIES.map((f) => (
-              <option key={f.label} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+        {/* ESCRITORIO (>= md): 2 grupos ordenados sin scroll horizontal */}
+        <div className="hidden md:flex flex-col gap-1.5">
+          {/* Fila 1: Historial, Estilo, Tipografía, Tamaño, Formato y Colores */}
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().undo().run()}
+              disabled={!editor.can().undo()}
+              className={`${toolBtn(false)} disabled:opacity-35`}
+              title="Deshacer (Ctrl+Z)"
+              aria-label="Deshacer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().redo().run()}
+              disabled={!editor.can().redo()}
+              className={`${toolBtn(false)} disabled:opacity-35`}
+              title="Rehacer (Ctrl+Y)"
+              aria-label="Rehacer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
 
-          {/* Tamaño de fuente */}
-          <select
-            aria-label="Tamaño de fuente"
-            title="Tamaño de fuente"
-            value={FONT_SIZES.includes(currentFontSize) ? currentFontSize : "15px"}
-            onChange={(e) => {
-              const currentAttrs = editor.getAttributes("textStyle");
-              editor
-                .chain()
-                .focus()
-                .setMark("textStyle", { ...currentAttrs, fontSize: e.target.value })
-                .run();
-            }}
-            className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] focus:outline-hidden shrink-0"
-          >
-            {FONT_SIZES.map((sz) => (
-              <option key={sz} value={sz}>
-                {sz.replace("px", "")}
-              </option>
-            ))}
-          </select>
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+            <select
+              aria-label="Estilo de texto"
+              title="Encabezados y párrafo"
+              value={currentHeadingValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "p") editor.chain().focus().setParagraph().run();
+                else if (v === "h1") editor.chain().focus().toggleHeading({ level: 1 }).run();
+                else if (v === "h2") editor.chain().focus().toggleHeading({ level: 2 }).run();
+                else if (v === "h3") editor.chain().focus().toggleHeading({ level: 3 }).run();
+              }}
+              className="h-[30px] px-2 rounded-lg bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] focus:outline-hidden shrink-0"
+            >
+              <option value="p">Normal</option>
+              <option value="h1">Título H1</option>
+              <option value="h2">Subtítulo H2</option>
+              <option value="h3">Sección H3</option>
+            </select>
 
-          {/* Negrita, Cursiva, Subrayado, Tachado */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleBold().run()}
-            className={toolBtn(editor.isActive("bold"))}
-            title="Negrita (Ctrl+B)"
-            aria-label="Negrita"
-            aria-pressed={editor.isActive("bold")}
-          >
-            <Bold className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={toolBtn(editor.isActive("italic"))}
-            title="Cursiva (Ctrl+I)"
-            aria-label="Cursiva"
-            aria-pressed={editor.isActive("italic")}
-          >
-            <Italic className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleUnderline().run()}
-            className={toolBtn(editor.isActive("underline"))}
-            title="Subrayado (Ctrl+U)"
-            aria-label="Subrayado"
-            aria-pressed={editor.isActive("underline")}
-          >
-            <UnderlineIcon className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleStrike().run()}
-            className={toolBtn(editor.isActive("strike"))}
-            title="Tachado (Ctrl+Shift+S)"
-            aria-label="Tachado"
-            aria-pressed={editor.isActive("strike")}
-          >
-            <Strikethrough className="w-3.5 h-3.5" />
-          </button>
+            <select
+              aria-label="Tipografía"
+              title="Familia tipográfica"
+              value={currentFontFamily}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) editor.chain().focus().unsetFontFamily().run();
+                else editor.chain().focus().setFontFamily(val).run();
+              }}
+              className="h-[30px] px-2 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] focus:outline-hidden shrink-0 max-w-[140px]"
+            >
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.label} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+            <select
+              aria-label="Tamaño de fuente"
+              title="Tamaño de fuente"
+              value={FONT_SIZES.includes(currentFontSize) ? currentFontSize : "15px"}
+              onChange={(e) => {
+                const currentAttrs = editor.getAttributes("textStyle");
+                editor
+                  .chain()
+                  .focus()
+                  .setMark("textStyle", { ...currentAttrs, fontSize: e.target.value })
+                  .run();
+              }}
+              className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] focus:outline-hidden shrink-0"
+            >
+              {FONT_SIZES.map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz.replace("px", "")}
+                </option>
+              ))}
+            </select>
 
-          {/* Color de texto y Resaltado */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => setActivePopover(activePopover === "color" ? null : "color")}
-            className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))}
-            title="Color de texto"
-            aria-label="Color de texto"
-          >
-            <Palette className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => setActivePopover(activePopover === "highlight" ? null : "highlight")}
-            className={toolBtn(activePopover === "highlight" || editor.isActive("highlight"))}
-            title="Color de resaltado"
-            aria-label="Color de resaltado"
-          >
-            <Highlighter className="w-3.5 h-3.5" />
-          </button>
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={toolBtn(editor.isActive("bold"))}
+              title="Negrita (Ctrl+B)"
+              aria-label="Negrita"
+              aria-pressed={editor.isActive("bold")}
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={toolBtn(editor.isActive("italic"))}
+              title="Cursiva (Ctrl+I)"
+              aria-label="Cursiva"
+              aria-pressed={editor.isActive("italic")}
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              className={toolBtn(editor.isActive("underline"))}
+              title="Subrayado (Ctrl+U)"
+              aria-label="Subrayado"
+              aria-pressed={editor.isActive("underline")}
+            >
+              <UnderlineIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              className={toolBtn(editor.isActive("strike"))}
+              title="Tachado (Ctrl+Shift+S)"
+              aria-label="Tachado"
+              aria-pressed={editor.isActive("strike")}
+            >
+              <Strikethrough className="w-3.5 h-3.5" />
+            </button>
 
-          {/* Alineación */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().setTextAlign("left").run()}
-            className={toolBtn(editor.isActive({ textAlign: "left" }))}
-            title="Alinear a la izquierda"
-            aria-label="Alinear a la izquierda"
-          >
-            <AlignLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().setTextAlign("center").run()}
-            className={toolBtn(editor.isActive({ textAlign: "center" }))}
-            title="Centrar"
-            aria-label="Centrar"
-          >
-            <AlignCenter className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().setTextAlign("right").run()}
-            className={toolBtn(editor.isActive({ textAlign: "right" }))}
-            title="Alinear a la derecha"
-            aria-label="Alinear a la derecha"
-          >
-            <AlignRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().setTextAlign("justify").run()}
-            className={toolBtn(editor.isActive({ textAlign: "justify" }))}
-            title="Justificar"
-            aria-label="Justificar"
-          >
-            <AlignJustify className="w-3.5 h-3.5" />
-          </button>
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => setActivePopover(activePopover === "color" ? null : "color")}
+              className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))}
+              title="Color de texto"
+              aria-label="Color de texto"
+            >
+              <Palette className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => setActivePopover(activePopover === "highlight" ? null : "highlight")}
+              className={toolBtn(activePopover === "highlight" || editor.isActive("highlight"))}
+              title="Color de resaltado"
+              aria-label="Color de resaltado"
+            >
+              <Highlighter className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
+              className={toolBtn(false)}
+              title="Limpiar formato"
+              aria-label="Limpiar formato"
+            >
+              <RemoveFormatting className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-          {/* Listas y Sangría */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={toolBtn(editor.isActive("bulletList"))}
-            title="Lista con viñetas"
-            aria-label="Lista con viñetas"
-          >
-            <List className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            className={toolBtn(editor.isActive("orderedList"))}
-            title="Lista numerada"
-            aria-label="Lista numerada"
-          >
-            <ListOrdered className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => adjustIndent(-1)}
-            className={toolBtn(false)}
-            title="Disminuir sangría"
-            aria-label="Disminuir sangría"
-          >
-            <IndentDecrease className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => adjustIndent(1)}
-            className={toolBtn(false)}
-            title="Aumentar sangría"
-            aria-label="Aumentar sangría"
-          >
-            <IndentIncrease className="w-3.5 h-3.5" />
-          </button>
+          {/* Fila 2: Alineación, Listas, Sangría y Elementos */}
+          <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-black/5">
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().setTextAlign("left").run()}
+              className={toolBtn(editor.isActive({ textAlign: "left" }))}
+              title="Alinear a la izquierda"
+              aria-label="Alinear a la izquierda"
+            >
+              <AlignLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().setTextAlign("center").run()}
+              className={toolBtn(editor.isActive({ textAlign: "center" }))}
+              title="Centrar"
+              aria-label="Centrar"
+            >
+              <AlignCenter className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().setTextAlign("right").run()}
+              className={toolBtn(editor.isActive({ textAlign: "right" }))}
+              title="Alinear a la derecha"
+              aria-label="Alinear a la derecha"
+            >
+              <AlignRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().setTextAlign("justify").run()}
+              className={toolBtn(editor.isActive({ textAlign: "justify" }))}
+              title="Justificar"
+              aria-label="Justificar"
+            >
+              <AlignJustify className="w-3.5 h-3.5" />
+            </button>
 
-          <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
 
-          {/* Cita, Separador, Enlace, Imagen, Tabla, Limpiar formato */}
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            className={toolBtn(editor.isActive("blockquote"))}
-            title="Bloque de cita"
-            aria-label="Bloque de cita"
-          >
-            <Quote className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().setHorizontalRule().run()}
-            className={toolBtn(false)}
-            title="Separador horizontal"
-            aria-label="Separador horizontal"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => {
-              setLinkUrl(String(editor.getAttributes("link").href || ""));
-              setActivePopover(activePopover === "link" ? null : "link");
-            }}
-            className={toolBtn(activePopover === "link" || editor.isActive("link"))}
-            title="Insertar enlace"
-            aria-label="Insertar enlace"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => setActivePopover(activePopover === "image" ? null : "image")}
-            className={toolBtn(activePopover === "image")}
-            title="Insertar imagen"
-            aria-label="Insertar imagen"
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() =>
-              editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-            }
-            className={toolBtn(editor.isActive("table"))}
-            title="Insertar tabla (3x3)"
-            aria-label="Insertar tabla"
-          >
-            <TableIcon className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={keepSelection}
-            onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
-            className={toolBtn(false)}
-            title="Limpiar formato"
-            aria-label="Limpiar formato"
-          >
-            <RemoveFormatting className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={toolBtn(editor.isActive("bulletList"))}
+              title="Lista con viñetas"
+              aria-label="Lista con viñetas"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              className={toolBtn(editor.isActive("orderedList"))}
+              title="Lista numerada"
+              aria-label="Lista numerada"
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => adjustIndent(-1)}
+              className={toolBtn(false)}
+              title="Disminuir sangría"
+              aria-label="Disminuir sangría"
+            >
+              <IndentDecrease className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => adjustIndent(1)}
+              className={toolBtn(false)}
+              title="Aumentar sangría"
+              aria-label="Aumentar sangría"
+            >
+              <IndentIncrease className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+              className={toolBtn(editor.isActive("blockquote"))}
+              title="Bloque de cita"
+              aria-label="Bloque de cita"
+            >
+              <Quote className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => editor.chain().focus().setHorizontalRule().run()}
+              className={toolBtn(false)}
+              title="Separador horizontal"
+              aria-label="Separador horizontal"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => {
+                setLinkUrl(String(editor.getAttributes("link").href || ""));
+                setActivePopover(activePopover === "link" ? null : "link");
+              }}
+              className={toolBtn(activePopover === "link" || editor.isActive("link"))}
+              title="Insertar enlace"
+              aria-label="Insertar enlace"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() => setActivePopover(activePopover === "image" ? null : "image")}
+              className={toolBtn(activePopover === "image")}
+              title="Insertar imagen"
+              aria-label="Insertar imagen"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={keepSelection}
+              onClick={() =>
+                editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+              }
+              className={toolBtn(editor.isActive("table"))}
+              title="Insertar tabla (3x3)"
+              aria-label="Insertar tabla"
+            >
+              <TableIcon className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Sub-barra contextual de Popovers (Color, Resaltado, Enlace, Imagen) */}
