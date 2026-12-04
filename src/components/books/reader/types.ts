@@ -16,6 +16,7 @@ export interface ReaderPrefs {
   layout: ReaderLayout;
   pageTransition: ReaderPageTransition;
   pageSound: boolean;
+  focusLine?: boolean;
   pdfZoom: number; // 0.5 .. 3.0
   pdfFitMode: "custom" | "width" | "page";
   pdfRotation: number; // 0 | 90 | 180 | 270
@@ -32,6 +33,7 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   layout: "single",
   pageTransition: "flip",
   pageSound: false,
+  focusLine: false,
   pdfZoom: 1.15,
   pdfFitMode: "width",
   pdfRotation: 0,

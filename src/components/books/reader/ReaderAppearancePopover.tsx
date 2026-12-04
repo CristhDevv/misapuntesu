@@ -308,6 +308,26 @@ export function ReaderAppearancePopover({
           </>
         )}
 
+        {/* Línea de enfoque (para todos los formatos) */}
+        <div className="flex items-center justify-between pt-1 border-t border-black/5">
+          <div>
+            <span className="text-xs font-semibold block">Línea de enfoque</span>
+            <span className="text-[10px] text-[#8E8E93]">Regla visual para leer sin perder el renglón</span>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-focus-line"
+            onClick={() => onChange({ focusLine: !prefs.focusLine })}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+              prefs.focusLine
+                ? "bg-[#007AFF] text-white"
+                : "bg-[#F2F2F7] text-[#3A3A3C]"
+            }`}
+          >
+            {prefs.focusLine ? "Activada" : "Desactivada"}
+          </button>
+        </div>
+
         {/* Modo Manga para CBZ */}
         {isCbz && (
           <div className="flex items-center justify-between pt-2">

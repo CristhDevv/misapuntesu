@@ -7,6 +7,8 @@ import {
   Highlighter,
   Bookmark,
   Image as ImageIcon,
+  FileText,
+  Share2,
   Trash2,
   Download,
   Plus,
@@ -34,6 +36,8 @@ interface ReaderSidebarProps {
   onAddBookmark: () => void;
   onDeleteBookmark: (id: string) => void;
   onExportHighlightsMarkdown: () => void;
+  onExportHighlightsToNote?: () => void;
+  onShareHighlightImage?: (h: HighlightItem) => void;
 }
 
 type SidebarTab = "toc" | "thumbs" | "highlights" | "bookmarks";
@@ -54,6 +58,8 @@ export function ReaderSidebar({
   onAddBookmark,
   onDeleteBookmark,
   onExportHighlightsMarkdown,
+  onExportHighlightsToNote,
+  onShareHighlightImage,
 }: ReaderSidebarProps) {
   const [tab, setTab] = useState<SidebarTab>(format === "PDF" && toc.length === 0 ? "thumbs" : "toc");
   const [colorFilter, setColorFilter] = useState<string>("all");
@@ -227,14 +233,26 @@ export function ReaderSidebar({
                 ))}
               </div>
               {highlights.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onExportHighlightsMarkdown}
-                  className="p-1.5 rounded-lg text-[#007AFF] hover:bg-[#007AFF]/10"
-                  title="Exportar subrayados a Markdown"
-                >
-                  <Download className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  {onExportHighlightsToNote && (
+                    <button
+                      type="button"
+                      onClick={onExportHighlightsToNote}
+                      className="p-1.5 rounded-lg text-[#007AFF] hover:bg-[#007AFF]/10"
+                      title="Enviar todos los subrayados a Apuntes"
+                    >
+                      <FileText className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onExportHighlightsMarkdown}
+                    className="p-1.5 rounded-lg text-[#007AFF] hover:bg-[#007AFF]/10"
+                    title="Exportar subrayados a Markdown"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                </div>
               )}
             </div>
 
@@ -305,6 +323,16 @@ export function ReaderSidebar({
                       {h.pageNumber ? `Pág. ${h.pageNumber}` : h.chapterLabel || "Cita"}
                     </span>
                     <div className="flex items-center gap-2">
+                      {onShareHighlightImage && (
+                        <button
+                          type="button"
+                          onClick={() => onShareHighlightImage(h)}
+                          className="hover:text-[#128C7E]"
+                          title="Crear imagen de cita"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

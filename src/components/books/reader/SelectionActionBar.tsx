@@ -2,10 +2,12 @@
 
 import { useState, useEffect } from "react";
 import {
+  BookOpen,
   FileText,
   Layers,
   Sparkles,
   Copy,
+  Share2,
   Volume2,
   MessageSquarePlus,
   Trash2,
@@ -20,6 +22,8 @@ interface SelectionActionBarProps {
   onHighlight: (color: string, note?: string) => void;
   onUpdateHighlight?: (id: string, patch: { color?: string; note?: string | null }) => void;
   onDeleteHighlight?: (id: string) => void;
+  onLookupMeaning: () => void;
+  onShareQuoteImage: () => void;
   onSendToNote: () => void;
   onCreateFlashcard: () => void;
   onAskGemini: () => void;
@@ -33,6 +37,8 @@ export function SelectionActionBar({
   onHighlight,
   onUpdateHighlight,
   onDeleteHighlight,
+  onLookupMeaning,
+  onShareQuoteImage,
   onSendToNote,
   onCreateFlashcard,
   onAskGemini,
@@ -179,45 +185,70 @@ export function SelectionActionBar({
         </div>
       )}
 
-      {/* Fila 2: Acciones universitarias (solo en selección activa) */}
-      {selection && (
-        <div className="flex items-center gap-1 flex-wrap border-t border-black/5 pt-1.5">
-          <button
-            type="button"
-            onMouseDown={preventSelectionClear}
-            onClick={onSendToNote}
-            className="px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#007AFF]/10 hover:text-[#007AFF] text-[11px] font-semibold text-[#1C1C1E] inline-flex items-center gap-1"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Apuntes</span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={preventSelectionClear}
-            onClick={onCreateFlashcard}
-            className="px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#34C759]/10 hover:text-[#248A3D] text-[11px] font-semibold text-[#1C1C1E] inline-flex items-center gap-1"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Tarjeta</span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={preventSelectionClear}
-            onClick={onAskGemini}
-            className="px-2.5 py-1.5 rounded-xl bg-[#AF52DE]/10 hover:bg-[#AF52DE]/20 text-[11px] font-semibold text-[#8944AB] inline-flex items-center gap-1"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Gemini</span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={preventSelectionClear}
-            onClick={handleCopy}
-            className="p-1.5 rounded-xl bg-[#F2F2F7] text-[#3A3A3C] hover:bg-black/10"
-            title={copied ? "¡Copiado!" : "Copiar cita"}
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
+      {/* Fila 2: Acciones universitarias */}
+      <div className="flex items-center gap-1 flex-wrap border-t border-black/5 pt-1.5">
+        {selection && (
+          <>
+            <button
+              type="button"
+              data-testid="action-lookup-meaning"
+              onMouseDown={preventSelectionClear}
+              onClick={onLookupMeaning}
+              className="px-2.5 py-1.5 rounded-xl bg-[#007AFF]/10 hover:bg-[#007AFF]/20 text-[#007AFF] text-[11px] font-semibold inline-flex items-center gap-1"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Significado</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={preventSelectionClear}
+              onClick={onSendToNote}
+              className="px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#007AFF]/10 hover:text-[#007AFF] text-[11px] font-semibold text-[#1C1C1E] inline-flex items-center gap-1"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Apuntes</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={preventSelectionClear}
+              onClick={onCreateFlashcard}
+              className="px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#34C759]/10 hover:text-[#248A3D] text-[11px] font-semibold text-[#1C1C1E] inline-flex items-center gap-1"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Tarjeta</span>
+            </button>
+            <button
+              type="button"
+              onMouseDown={preventSelectionClear}
+              onClick={onAskGemini}
+              className="px-2.5 py-1.5 rounded-xl bg-[#AF52DE]/10 hover:bg-[#AF52DE]/20 text-[11px] font-semibold text-[#8944AB] inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Gemini</span>
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          data-testid="action-share-quote"
+          onMouseDown={preventSelectionClear}
+          onClick={onShareQuoteImage}
+          className="px-2.5 py-1.5 rounded-xl bg-[#25D366]/12 hover:bg-[#25D366]/20 text-[#128C7E] text-[11px] font-semibold inline-flex items-center gap-1"
+          title="Crear imagen de cita para WhatsApp"
+        >
+          <Share2 className="w-3.5 h-3.5" />
+          <span>Cita</span>
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventSelectionClear}
+          onClick={handleCopy}
+          className="p-1.5 rounded-xl bg-[#F2F2F7] text-[#3A3A3C] hover:bg-black/10"
+          title={copied ? "¡Copiado!" : "Copiar cita"}
+        >
+          <Copy className="w-3.5 h-3.5" />
+        </button>
+        {selection && (
           <button
             type="button"
             onMouseDown={preventSelectionClear}
@@ -227,8 +258,8 @@ export function SelectionActionBar({
           >
             <Volume2 className="w-3.5 h-3.5" />
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

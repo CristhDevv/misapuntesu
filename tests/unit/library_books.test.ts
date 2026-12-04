@@ -17,8 +17,13 @@ import {
   createBookBookmarkAction,
   deleteBookBookmarkAction,
   sendQuoteToNoteAction,
+  sendAllHighlightsToNoteAction,
   createFlashcardFromBookAction,
 } from "../../src/server/actions";
+import {
+  formatHighlightsAsNoteHtml,
+  parseMeaningJson,
+} from "../../src/lib/books/quote-export";
 import {
   getLibraryBooksList,
   getLibraryBookById,
@@ -294,6 +299,21 @@ test("Integration/Unit - LibraryBooks: CRUD, progreso, subrayados, marcadores, S
     const updatedProg = JSON.parse(mcpProg.result.content[0].text) as { status: string };
     assert.equal(updatedProg.status, "FINISHED");
 
+    // 9b. Exportar todos los subrayados a Apuntes
+    const exportAllRes = await sendAllHighlightsToNoteAction(
+      bookId,
+      { subjectId: subjectA.id, newNoteTitle: `Resumen subrayados ${suffix}` },
+      userA.id
+    );
+    assert.equal(exportAllRes.success, true);
+    if (exportAllRes.success) {
+      assert.ok(exportAllRes.data.count >= 2);
+      const createdNote = await prisma.notePage.findUnique({
+        where: { id: exportAllRes.data.noteId },
+      });
+      assert.ok(createdNote?.freeContent?.includes("Subrayados de"));
+    }
+
     // 10. Eliminar bookmark, highlight y libro
     if (bmRes.success) {
       assert.equal((await deleteBookBookmarkAction(bmRes.data.id, userA.id)).success, true);
@@ -307,4 +327,26 @@ test("Integration/Unit - LibraryBooks: CRUD, progreso, subrayados, marcadores, S
   } finally {
     await prisma.user.deleteMany({ where: { id: { in: [userA.id, userB.id] } } });
   }
+});
+
+test("Unit - Books Block B: formatHighlightsAsNoteHtml y parseMeaningJson", () => {
+  const html = formatHighlightsAsNoteHtml("Cálculo <Avanzado>", [
+    { quote: "La derivada mide la tasa de cambio.", note: "Clave parcial", pageNumber: 12 },
+    { quote: "Teorema fundamental", chapterLabel: "Cap. 3" },
+  ]);
+  assert.ok(html.includes("Cálculo &lt;Avanzado&gt;"));
+  assert.ok(html.includes("<blockquote><p>La derivada mide la tasa de cambio.</p></blockquote>"));
+  assert.ok(html.includes("Pág. 12"));
+  assert.ok(html.includes("Clave parcial"));
+  assert.ok(html.includes("Cap. 3"));
+
+  const fenced = '```json\n{"term":"Epistémico","partOfSpeech":"Adjetivo","definition":"Relativo al conocimiento.","contextMeaning":"Define al sujeto que valida.","synonyms":["cognoscitivo"],"example":"Sujeto epistémico"}\n```';
+  const parsed = parseMeaningJson(fenced, "epistemico");
+  assert.equal(parsed.term, "Epistémico");
+  assert.equal(parsed.partOfSpeech, "Adjetivo");
+  assert.equal(parsed.synonyms[0], "cognoscitivo");
+
+  const fallback = parseMeaningJson("Definición en texto plano", "concepto");
+  assert.equal(fallback.term, "concepto");
+  assert.equal(fallback.definition, "Definición en texto plano");
 });

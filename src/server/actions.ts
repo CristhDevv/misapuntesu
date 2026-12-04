@@ -1405,14 +1405,11 @@ export async function sendQuoteToNoteAction(
       return { success: false, error: "Libro no encontrado." };
     }
 
-    const locText = [
-      options?.chapterLabel ? options.chapterLabel : null,
-      options?.pageNumber ? `Pág. ${options.pageNumber}` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-    const quoteHtml = `<blockquote><p>${quote.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p></blockquote><p><em>— ${book.title}${locText ? ` (${locText})` : ""}</em></p>`;
+    const { formatSingleQuoteHtml } = await import("@/lib/books/quote-export");
+    const quoteHtml = formatSingleQuoteHtml(book.title, quote, {
+      pageNumber: options?.pageNumber,
+      chapterLabel: options?.chapterLabel,
+    });
 
     if (options?.targetNoteId) {
       const note = await prisma.notePage.findUnique({
@@ -1525,6 +1522,88 @@ Responde en español, de forma directa, estructurada y fácil de entender.`;
 
     const answer = await generateContentResilient(prompt);
     return { success: true, data: { answer } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function lookupSelectionMeaningAction(
+  bookTitle: string,
+  selectedText: string,
+  bookAuthor?: string | null
+): Promise<ActionResponse<import("@/lib/books/quote-export").MeaningResult>> {
+  try {
+    const cleanText = selectedText.trim().slice(0, 400);
+    if (!cleanText) {
+      return { success: false, error: "Selecciona una palabra o frase primero." };
+    }
+    const { generateContentResilient } = await import("@/lib/gemini");
+    const { parseMeaningJson } = await import("@/lib/books/quote-export");
+
+    const prompt = `Eres un diccionario académico universitario en español. El estudiante está leyendo "${bookTitle}"${bookAuthor ? ` de ${bookAuthor}` : ""} y seleccionó:
+"${cleanText}"
+
+Responde ÚNICAMENTE con un objeto JSON válido (sin texto adicional) con esta estructura exacta:
+{
+  "term": "término o frase limpia",
+  "partOfSpeech": "categoría gramatical o tipo de concepto (ej. Sustantivo, Verbo, Concepto clave)",
+  "definition": "definición precisa y clara en español (máximo 2 oraciones)",
+  "contextMeaning": "qué aporta o significa específicamente en el contexto académico de este libro (1 oración)",
+  "synonyms": ["sinónimo1", "sinónimo2", "sinónimo3"],
+  "example": "un ejemplo breve y claro de uso en español"
+}`;
+
+    const raw = await generateContentResilient(prompt);
+    const parsed = parseMeaningJson(raw, cleanText);
+    return { success: true, data: parsed };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function sendAllHighlightsToNoteAction(
+  bookId: string,
+  options: {
+    subjectId: string;
+    newNoteTitle?: string;
+  },
+  explicitUserId?: string
+): Promise<ActionResponse<{ noteId: string; subjectId: string; count: number }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const book = await prisma.libraryBook.findUnique({
+      where: { id: bookId },
+      include: {
+        highlights: {
+          orderBy: [{ pageNumber: "asc" }, { createdAt: "asc" }],
+        },
+      },
+    });
+    if (!book || (userId && book.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+    if (book.highlights.length === 0) {
+      return { success: false, error: "Este libro aún no tiene subrayados guardados." };
+    }
+
+    const { formatHighlightsAsNoteHtml } = await import("@/lib/books/quote-export");
+    const html = formatHighlightsAsNoteHtml(book.title, book.highlights);
+
+    const created = await prisma.notePage.create({
+      data: {
+        subjectId: options.subjectId,
+        title: options.newNoteTitle?.trim() || `Subrayados de ${book.title}`,
+        studyMethod: "FREE",
+        freeContent: html,
+      },
+      select: { id: true, subjectId: true },
+    });
+
+    safeRevalidate(`/subjects/${created.subjectId}`);
+    return {
+      success: true,
+      data: { noteId: created.id, subjectId: created.subjectId, count: book.highlights.length },
+    };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }

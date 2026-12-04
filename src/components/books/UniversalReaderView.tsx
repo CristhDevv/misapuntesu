@@ -25,14 +25,19 @@ import {
   createBookBookmarkAction,
   deleteBookBookmarkAction,
   sendQuoteToNoteAction,
+  sendAllHighlightsToNoteAction,
   createFlashcardFromBookAction,
   askGeminiAboutSelectionAction,
+  lookupSelectionMeaningAction,
 } from "@/server/actions";
+import type { MeaningResult } from "@/lib/books/quote-export";
 import type { ReaderEngineHandle } from "./reader/PdfReaderEngine";
 import { ReaderAppearancePopover } from "./reader/ReaderAppearancePopover";
 import { ReaderSidebar } from "./reader/ReaderSidebar";
 import { SelectionActionBar } from "./reader/SelectionActionBar";
 import { ReaderTtsBar } from "./reader/ReaderTtsBar";
+import { DictionaryModal } from "./reader/DictionaryModal";
+import { QuoteImageModal } from "./reader/QuoteImageModal";
 import {
   DEFAULT_READER_PREFS,
   ReaderPrefs,
@@ -139,10 +144,24 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
   const [geminiLoading, setGeminiLoading] = useState(false);
 
   const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [noteModalMode, setNoteModalMode] = useState<"single" | "all">("single");
   const [noteQuote, setNoteQuote] = useState("");
   const [noteSubjectId, setNoteSubjectId] = useState(book.subjectId || subjects[0]?.id || "");
   const [noteTitle, setNoteTitle] = useState(`Citas de ${book.title}`);
   const [noteSaving, setNoteSaving] = useState(false);
+
+  const [dictionaryOpen, setDictionaryOpen] = useState(false);
+  const [dictionaryQuery, setDictionaryQuery] = useState("");
+  const [dictionaryLoading, setDictionaryLoading] = useState(false);
+  const [dictionaryResult, setDictionaryResult] = useState<MeaningResult | null>(null);
+  const [dictionaryError, setDictionaryError] = useState<string | null>(null);
+
+  const [quoteImageState, setQuoteImageState] = useState<{
+    quote: string;
+    pageNumber?: number | null;
+  } | null>(null);
+
+  const [focusY, setFocusY] = useState(340);
 
   // Tracking de tiempo de lectura
   const sessionStartRef = useRef<number>(0);
@@ -473,8 +492,24 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
   };
 
   const handleSaveQuoteToNote = async () => {
-    if (!noteQuote.trim() || !noteSubjectId) return;
+    if (!noteSubjectId) return;
+    if (noteModalMode === "single" && !noteQuote.trim()) return;
     setNoteSaving(true);
+    if (noteModalMode === "all") {
+      const res = await sendAllHighlightsToNoteAction(book.id, {
+        subjectId: noteSubjectId,
+        newNoteTitle: noteTitle,
+      });
+      setNoteSaving(false);
+      if (res.success) {
+        setNoteModalOpen(false);
+        showToast(`${res.data.count} subrayados enviados a Apuntes`);
+      } else {
+        showToast(res.error);
+      }
+      return;
+    }
+
     const res = await sendQuoteToNoteAction(book.id, noteQuote, {
       subjectId: noteSubjectId,
       newNoteTitle: noteTitle,
@@ -487,6 +522,33 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
     } else {
       showToast(res.error);
     }
+  };
+
+  const handleLookupMeaning = async () => {
+    if (!selection) return;
+    const text = selection.quote;
+    setSelection(null);
+    setDictionaryQuery(text);
+    setDictionaryResult(null);
+    setDictionaryError(null);
+    setDictionaryOpen(true);
+    setDictionaryLoading(true);
+    const res = await lookupSelectionMeaningAction(book.title, text, book.author);
+    setDictionaryLoading(false);
+    if (res.success) {
+      setDictionaryResult(res.data);
+    } else {
+      setDictionaryError(res.error);
+    }
+  };
+
+  const handleShareQuoteImage = () => {
+    const q = selection?.quote || editingHighlight?.item.quote;
+    const p = selection?.pageNumber ?? editingHighlight?.item.pageNumber ?? currentPage;
+    if (!q) return;
+    setSelection(null);
+    setEditingHighlight(null);
+    setQuoteImageState({ quote: q, pageNumber: p });
   };
 
   const theme = THEME_STYLES[prefs.theme];
@@ -648,6 +710,11 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
       ) : (
         <div
           className="flex-1 min-h-0 flex flex-col relative"
+          onMouseMove={(e) => {
+            if (!prefs.focusLine) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            setFocusY(Math.max(48, Math.min(rect.height - 48, e.clientY - rect.top)));
+          }}
           onTouchStart={(e) => {
             if (e.touches.length === 1) {
               touchStartRef.current = {
@@ -731,6 +798,26 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
               }}
             />
           )}
+
+          {prefs.focusLine && (
+            <div
+              data-testid="focus-line-overlay"
+              className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-150"
+            >
+              <div
+                className="absolute inset-x-0 top-0 bg-black/25 backdrop-blur-[0.5px]"
+                style={{ height: Math.max(0, focusY - 34) }}
+              />
+              <div
+                className="absolute inset-x-0 border-y border-[#007AFF]/35 bg-[#007AFF]/[0.03]"
+                style={{ top: Math.max(0, focusY - 34), height: 68 }}
+              />
+              <div
+                className="absolute inset-x-0 bottom-0 bg-black/25 backdrop-blur-[0.5px]"
+                style={{ top: focusY + 34 }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -766,7 +853,7 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
 
         <button
           type="button"
-          onClick={() => engineRef.current?.nextPage()}
+          onClick={handleNextPage}
           className="min-w-[40px] min-h-[40px] rounded-2xl flex items-center justify-center hover:bg-black/5"
           aria-label="Página siguiente"
         >
@@ -818,6 +905,17 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
           }
         }}
         onExportHighlightsMarkdown={handleExportMarkdown}
+        onExportHighlightsToNote={() => {
+          setNoteModalMode("all");
+          setNoteTitle(`Subrayados de ${book.title}`);
+          setNoteQuote(`${highlights.length} subrayados listos para exportar a Apuntes`);
+          setNoteModalOpen(true);
+          setShowSidebar(false);
+        }}
+        onShareHighlightImage={(h) => {
+          setQuoteImageState({ quote: h.quote, pageNumber: h.pageNumber });
+          setShowSidebar(false);
+        }}
       />
 
       <SelectionActionBar
@@ -830,8 +928,12 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
         onHighlight={handleHighlight}
         onUpdateHighlight={handleUpdateHighlight}
         onDeleteHighlight={handleDeleteHighlight}
+        onLookupMeaning={handleLookupMeaning}
+        onShareQuoteImage={handleShareQuoteImage}
         onSendToNote={() => {
           if (!selection) return;
+          setNoteModalMode("single");
+          setNoteTitle(`Citas de ${book.title}`);
           setNoteQuote(selection.quote);
           setNoteModalOpen(true);
           setSelection(null);
@@ -850,6 +952,33 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
         isOpen={showTts}
         onClose={() => setShowTts(false)}
         textToRead={ttsText}
+      />
+
+      <DictionaryModal
+        isOpen={dictionaryOpen}
+        onClose={() => setDictionaryOpen(false)}
+        queryText={dictionaryQuery}
+        loading={dictionaryLoading}
+        result={dictionaryResult}
+        error={dictionaryError}
+        onSaveAsFlashcard={async (term, definition) => {
+          const res = await createFlashcardFromBookAction(book.id, term, definition);
+          if (res.success) {
+            setDictionaryOpen(false);
+            showToast("Término guardado en Tarjetas");
+          } else {
+            showToast(res.error);
+          }
+        }}
+      />
+
+      <QuoteImageModal
+        isOpen={Boolean(quoteImageState)}
+        onClose={() => setQuoteImageState(null)}
+        quote={quoteImageState?.quote || ""}
+        bookTitle={book.title}
+        bookAuthor={book.author}
+        pageNumber={quoteImageState?.pageNumber}
       />
 
       {/* Modal Preguntar a Gemini */}
