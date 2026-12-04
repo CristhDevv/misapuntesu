@@ -1,6 +1,4 @@
-import DOMPurify from "isomorphic-dompurify";
-
-const ALLOWED_TAGS = [
+const ALLOWED_TAGS = new Set([
   "p",
   "br",
   "strong",
@@ -36,9 +34,12 @@ const ALLOWED_TAGS = [
   "mark",
   "code",
   "pre",
-];
+]);
 
-const ALLOWED_ATTR = [
+const VOID_TAGS = new Set(["br", "hr", "img", "col"]);
+const STRIP_WITH_CONTENT_TAGS = new Set(["script", "style", "svg", "math", "iframe", "object", "embed"]);
+
+const ALLOWED_ATTR = new Set([
   "href",
   "target",
   "rel",
@@ -53,7 +54,7 @@ const ALLOWED_ATTR = [
   "class",
   "data-color",
   "data-indent",
-];
+]);
 
 const SAFE_STYLE_PROPS = new Set([
   "color",
@@ -116,35 +117,57 @@ function isSafeImageSrc(src: string): boolean {
   return /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i.test(trimmed);
 }
 
-let hooksConfigured = false;
-function ensurePurifyHooks() {
-  if (hooksConfigured) return;
-  hooksConfigured = true;
-  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-    if (node.hasAttribute("style")) {
-      const cleaned = filterSafeStyle(node.getAttribute("style") || "");
-      if (cleaned) {
-        node.setAttribute("style", cleaned);
-      } else {
-        node.removeAttribute("style");
-      }
+function escapeAttrValue(val: string): string {
+  return val.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function sanitizeAttributes(tagName: string, rawAttrs: string): string {
+  if (!rawAttrs.trim()) return "";
+  const attrs: string[] = [];
+  const attrRegex = /([a-zA-Z0-9_-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match: RegExpExecArray | null;
+  let hasExternalHref = false;
+
+  while ((match = attrRegex.exec(rawAttrs)) !== null) {
+    const name = match[1].toLowerCase();
+    if (name.startsWith("on") || !ALLOWED_ATTR.has(name)) {
+      continue;
     }
-    if (node.tagName === "A") {
-      const href = node.getAttribute("href") || "";
-      if (!isSafeHref(href)) {
-        node.removeAttribute("href");
-      } else if (href.startsWith("http://") || href.startsWith("https://")) {
-        node.setAttribute("target", "_blank");
-        node.setAttribute("rel", "noopener noreferrer nofollow");
-      }
+    const val = (match[2] ?? match[3] ?? match[4] ?? "").trim();
+
+    if (name === "style") {
+      const safeStyle = filterSafeStyle(val);
+      if (safeStyle) attrs.push(`style="${escapeAttrValue(safeStyle)}"`);
+      continue;
     }
-    if (node.tagName === "IMG") {
-      const src = node.getAttribute("src") || "";
-      if (!isSafeImageSrc(src)) {
-        node.removeAttribute("src");
+
+    if (name === "href") {
+      if (tagName !== "a" || !isSafeHref(val)) continue;
+      if (val.toLowerCase().startsWith("http://") || val.toLowerCase().startsWith("https://")) {
+        hasExternalHref = true;
       }
+      attrs.push(`href="${escapeAttrValue(val)}"`);
+      continue;
     }
-  });
+
+    if (name === "src") {
+      if (tagName !== "img" || !isSafeImageSrc(val)) continue;
+      attrs.push(`src="${escapeAttrValue(val)}"`);
+      continue;
+    }
+
+    if (name === "target" || name === "rel") {
+      continue;
+    }
+
+    attrs.push(`${name}="${escapeAttrValue(val)}"`);
+  }
+
+  if (tagName === "a" && hasExternalHref) {
+    attrs.push(`target="_blank"`, `rel="noopener noreferrer nofollow"`);
+  }
+
+  return attrs.length > 0 ? " " + attrs.join(" ") : "";
 }
 
 export function isHtmlContent(value: string): boolean {
@@ -156,12 +179,30 @@ export function isHtmlContent(value: string): boolean {
 
 export function sanitizeRichHtml(html: string): string {
   if (!html || !html.trim()) return "";
-  ensurePurifyHooks();
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS,
-    ALLOWED_ATTR,
-    ALLOW_DATA_ATTR: false,
+
+  // 1. Eliminar comentarios HTML y etiquetas peligrosas junto con su contenido
+  let cleaned = html.replace(/<!--[\s\S]*?-->/g, "");
+  for (const dangerous of STRIP_WITH_CONTENT_TAGS) {
+    const blockRe = new RegExp(`<${dangerous}\\b[^>]*>[\\s\\S]*?<\\/${dangerous}>`, "gi");
+    const selfRe = new RegExp(`<${dangerous}\\b[^>]*\\/?>`, "gi");
+    cleaned = cleaned.replace(blockRe, "").replace(selfRe, "");
+  }
+
+  // 2. Filtrar etiquetas y atributos por lista blanca estricta
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, (full, rawTag: string, rawAttrs: string) => {
+    const tag = rawTag.toLowerCase();
+    if (!ALLOWED_TAGS.has(tag)) {
+      return "";
+    }
+    const isClosing = full.startsWith("</");
+    if (isClosing) {
+      return VOID_TAGS.has(tag) ? "" : `</${tag}>`;
+    }
+    const safeAttrs = sanitizeAttributes(tag, rawAttrs || "");
+    return `<${tag}${safeAttrs}>`;
   });
+
+  return cleaned.trim();
 }
 
 function escapeHtml(text: string): string {
