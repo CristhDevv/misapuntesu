@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, useEditorState, EditorContent, Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import { TextStyle } from "@tiptap/extension-text-style";
@@ -276,6 +277,51 @@ export function RichTextEditor({
       editor.commands.setContent(incomingHtml, { emitUpdate: false });
     }
   }, [value, editor]);
+
+  // Mantener selección continua cuando el usuario arrastra rápido fuera del borde del editor (ej. sobre el sidebar)
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    let isDragging = false;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 0) {
+        isDragging = true;
+      }
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDragging || (e.buttons & 1) !== 1) return;
+      const rect = dom.getBoundingClientRect();
+      const outsideHorizontal = e.clientX < rect.left + 2 || e.clientX > rect.right - 2;
+      const outsideVertical = e.clientY < rect.top + 2 || e.clientY > rect.bottom - 2;
+      if (!outsideHorizontal && !outsideVertical) return;
+
+      const clampedX = Math.max(rect.left + 2, Math.min(rect.right - 2, e.clientX));
+      const clampedY = Math.max(rect.top + 2, Math.min(rect.bottom - 2, e.clientY));
+      const coords = editor.view.posAtCoords({ left: clampedX, top: clampedY });
+      if (!coords) return;
+
+      const { anchor } = editor.state.selection;
+      if (coords.pos !== editor.state.selection.head) {
+        const nextSel = TextSelection.create(editor.state.doc, anchor, coords.pos);
+        editor.view.dispatch(editor.state.tr.setSelection(nextSel));
+      }
+    };
+
+    const handleMouseUp = () => {
+      isDragging = false;
+    };
+
+    dom.addEventListener("mousedown", handleMouseDown);
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      dom.removeEventListener("mousedown", handleMouseDown);
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [editor]);
 
   if (!editor) {
     return (
