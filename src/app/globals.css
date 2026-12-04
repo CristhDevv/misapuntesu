@@ -163,6 +163,11 @@ button, a, input, select, textarea {
   margin: 0.75rem 0;
 }
 
+.tiptap-editor-content .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .tiptap-editor-content table {
   border-collapse: collapse;
   width: 100%;

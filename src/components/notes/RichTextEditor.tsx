@@ -366,7 +366,7 @@ export function RichTextEditor({
       <div className="sticky top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-2 shadow-xs space-y-1.5">
         {/* MÓVIL (< md): Fila esencial compacta + botón Más */}
         <div className="flex md:hidden items-center justify-between gap-1">
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5 min-w-0">
             <button
               type="button"
               onMouseDown={keepSelection}
@@ -399,7 +399,7 @@ export function RichTextEditor({
                 else if (v === "h2") editor.chain().focus().toggleHeading({ level: 2 }).run();
                 else if (v === "h3") editor.chain().focus().toggleHeading({ level: 3 }).run();
               }}
-              className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#1C1C1E] focus:outline-hidden max-w-[74px]"
+              className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#1C1C1E] focus:outline-hidden max-w-[68px]"
             >
               <option value="p">Normal</option>
               <option value="h1">H1</option>
@@ -438,26 +438,6 @@ export function RichTextEditor({
               aria-pressed={editor.isActive("underline")}
             >
               <UnderlineIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={keepSelection}
-              onClick={() => setActivePopover(activePopover === "color" ? null : "color")}
-              className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))}
-              title="Color de texto"
-              aria-label="Color de texto"
-            >
-              <Palette className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={keepSelection}
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-              className={toolBtn(editor.isActive("bulletList"))}
-              title="Lista con viñetas"
-              aria-label="Lista con viñetas"
-            >
-              <List className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -514,11 +494,13 @@ export function RichTextEditor({
               ))}
             </select>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleStrike().run()} className={toolBtn(editor.isActive("strike"))} title="Tachado"><Strikethrough className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => setActivePopover(activePopover === "color" ? null : "color")} className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))} title="Color de texto"><Palette className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => setActivePopover(activePopover === "highlight" ? null : "highlight")} className={toolBtn(activePopover === "highlight" || editor.isActive("highlight"))} title="Resaltado"><Highlighter className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("left").run()} className={toolBtn(editor.isActive({ textAlign: "left" }))} title="Izquierda"><AlignLeft className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("center").run()} className={toolBtn(editor.isActive({ textAlign: "center" }))} title="Centrar"><AlignCenter className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("right").run()} className={toolBtn(editor.isActive({ textAlign: "right" }))} title="Derecha"><AlignRight className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().setTextAlign("justify").run()} className={toolBtn(editor.isActive({ textAlign: "justify" }))} title="Justificar"><AlignJustify className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleBulletList().run()} className={toolBtn(editor.isActive("bulletList"))} title="Lista con viñetas"><List className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().toggleOrderedList().run()} className={toolBtn(editor.isActive("orderedList"))} title="Lista numerada"><ListOrdered className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => adjustIndent(-1)} className={toolBtn(false)} title="Disminuir sangría"><IndentDecrease className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => adjustIndent(1)} className={toolBtn(false)} title="Aumentar sangría"><IndentIncrease className="w-3.5 h-3.5" /></button>
