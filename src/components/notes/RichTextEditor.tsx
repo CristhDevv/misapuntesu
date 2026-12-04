@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, useEditorState, EditorContent, Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -176,6 +176,10 @@ export function RichTextEditor({
   const [customHighlightColor, setCustomHighlightColor] = useState("#FEF08A");
   const [linkUrl, setLinkUrl] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [, setToolbarTick] = useState(0);
+  const handleToolbarSync = useCallback(() => {
+    setToolbarTick((t) => (t + 1) % 10000);
+  }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastEmittedRef = useRef<string>("");
 
@@ -295,11 +299,6 @@ export function RichTextEditor({
     const next = Math.min(6, Math.max(0, current + delta));
     editor.chain().focus().updateAttributes(typeName, { indent: next }).run();
   };
-
-  // El estado reactivo de la barra vive en ToolbarStateSync para que <EditorContent>
-  // nunca se re-renderice durante una selección rápida con el mouse.
-  const [toolbarTick, setToolbarTick] = useState(0);
-  void toolbarTick;
 
   const currentHeadingValue = editor.isActive("heading", { level: 1 })
     ? "h1"
@@ -1039,7 +1038,7 @@ export function RichTextEditor({
 
       {/* Área Editable */}
       <EditorContent editor={editor} />
-      <ToolbarStateBridge editor={editor} onSync={() => setToolbarTick((t) => (t + 1) % 10000)} />
+      <ToolbarStateBridge editor={editor} onSync={handleToolbarSync} />
     </div>
   );
 }
