@@ -7,6 +7,7 @@ import {
   combineNoteFieldsForLinks,
   parseTagsJson,
 } from "@/lib/note-links";
+import { isHtmlContent, sanitizeRichHtml } from "@/lib/rich-text";
 import { generateMcpApiKey } from "@/lib/mcp-auth";
 import {
   subjectSchema,
@@ -428,25 +429,36 @@ export async function updateNotePageAction(
       },
     });
 
+    const sanitizedData = {
+      ...validated,
+      ...(validated.freeContent !== undefined
+        ? {
+            freeContent: isHtmlContent(validated.freeContent)
+              ? sanitizeRichHtml(validated.freeContent)
+              : validated.freeContent,
+          }
+        : {}),
+    };
+
     const combinedText = combineNoteFieldsForLinks({
-      freeContent: validated.freeContent ?? existing?.freeContent,
-      cornellCues: validated.cornellCues ?? existing?.cornellCues,
-      cornellSummary: validated.cornellSummary ?? existing?.cornellSummary,
-      feynmanSimple: validated.feynmanSimple ?? existing?.feynmanSimple,
-      feynmanGaps: validated.feynmanGaps ?? existing?.feynmanGaps,
-      feynmanExample: validated.feynmanExample ?? existing?.feynmanExample,
+      freeContent: sanitizedData.freeContent ?? existing?.freeContent,
+      cornellCues: sanitizedData.cornellCues ?? existing?.cornellCues,
+      cornellSummary: sanitizedData.cornellSummary ?? existing?.cornellSummary,
+      feynmanSimple: sanitizedData.feynmanSimple ?? existing?.feynmanSimple,
+      feynmanGaps: sanitizedData.feynmanGaps ?? existing?.feynmanGaps,
+      feynmanExample: sanitizedData.feynmanExample ?? existing?.feynmanExample,
     });
 
     const baseTags =
-      validated.tagsJson !== undefined
-        ? parseTagsJson(validated.tagsJson)
+      sanitizedData.tagsJson !== undefined
+        ? parseTagsJson(sanitizedData.tagsJson)
         : parseTagsJson(existing?.tagsJson);
     const mergedTagsJson = buildMergedTagsJson(baseTags, combinedText);
 
     const note = await prisma.notePage.update({
       where: { id },
       data: {
-        ...validated,
+        ...sanitizedData,
         tagsJson: mergedTagsJson,
       },
     });

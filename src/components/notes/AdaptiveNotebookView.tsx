@@ -30,6 +30,8 @@ import {
   extractWikiLinks,
   parseTagsJson,
 } from "@/lib/note-links";
+import { richHtmlToPlainText } from "@/lib/rich-text";
+import { RichTextEditor, RichTextEditorHandle } from "./RichTextEditor";
 import {
   ConceptTemplateFields,
   hasConceptTemplate,
@@ -371,9 +373,21 @@ export function AdaptiveNotebookView({
     }
   };
 
+  const richEditorRef = useRef<RichTextEditorHandle | null>(null);
+  const handleRichContentChange = (html: string) => {
+    setFreeContent(html);
+    syncInlineTags(richHtmlToPlainText(html), "freeContent");
+    triggerAutoSave({ freeContent: html });
+  };
+
   const handleSelectWikiNote = (targetTitle: string) => {
     if (!wikiMenu) return;
     const { field, startIndex, endIndex } = wikiMenu;
+    if (field === "freeContent" && !isConceptTemplate && richEditorRef.current) {
+      richEditorRef.current.insertWikiLink(targetTitle);
+      setWikiMenu(null);
+      return;
+    }
     const { value, setter } = fieldValueMap[field];
     const nextVal = `${value.slice(0, startIndex)}[[${targetTitle}]]${value.slice(endIndex)}`;
     setter(nextVal);
@@ -536,8 +550,9 @@ export function AdaptiveNotebookView({
 
   const getOriginalNoteSections = () => {
     const sections: Array<{ label: string; text: string }> = [];
-    if (freeContent.trim()) {
-      sections.push({ label: "Apuntes", text: freeContent.trim() });
+    const plainFree = richHtmlToPlainText(freeContent);
+    if (plainFree) {
+      sections.push({ label: "Apuntes", text: plainFree });
     }
     if (cornellCues.trim()) {
       sections.push({ label: "Ideas clave (Cornell)", text: cornellCues.trim() });
@@ -1223,12 +1238,24 @@ export function AdaptiveNotebookView({
 
             {!isConceptTemplate ? (
               <>
-                <textarea
-                  rows={18}
+                <RichTextEditor
                   value={freeContent}
-                  onChange={(e) => handleNoteTextChange("freeContent", e)}
-                  placeholder={`Escribe tus apuntes libres de la clase aquí...\n\nUsa [[ para enlazar otro apunte y #etiqueta para clasificar:\n- Concepto importante\n- Fórmula o definición`}
-                  className="w-full min-h-[420px] sm:min-h-[520px] text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 font-sans"
+                  onChange={handleRichContentChange}
+                  placeholder={`Escribe tus apuntes de la clase aquí...\n\nUsa [[ para enlazar otro apunte y #etiqueta para clasificar.`}
+                  minHeightClass="min-h-[420px] sm:min-h-[520px]"
+                  editorRefOut={richEditorRef}
+                  onWikiTrigger={(query) => {
+                    if (query !== null) {
+                      setWikiMenu({
+                        field: "freeContent",
+                        query,
+                        startIndex: 0,
+                        endIndex: 0,
+                      });
+                    } else if (wikiMenu?.field === "freeContent") {
+                      setWikiMenu(null);
+                    }
+                  }}
                 />
                 {renderWikiAutocomplete("freeContent")}
               </>
@@ -1449,12 +1476,24 @@ export function AdaptiveNotebookView({
               <p className="text-[11px] text-[#8E8E93] leading-snug">
                 Toma tus notas completas durante la clase aquí.
               </p>
-              <textarea
-                rows={12}
+              <RichTextEditor
                 value={freeContent}
-                onChange={(e) => handleNoteTextChange("freeContent", e)}
+                onChange={handleRichContentChange}
                 placeholder={`Desarrollo completo del tema...\nExplicaciones del profesor, demostraciones y teoremas.`}
-                className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-2 font-sans"
+                minHeightClass="min-h-[340px] sm:min-h-[420px]"
+                editorRefOut={richEditorRef}
+                onWikiTrigger={(query) => {
+                  if (query !== null) {
+                    setWikiMenu({
+                      field: "freeContent",
+                      query,
+                      startIndex: 0,
+                      endIndex: 0,
+                    });
+                  } else if (wikiMenu?.field === "freeContent") {
+                    setWikiMenu(null);
+                  }
+                }}
               />
               {renderWikiAutocomplete("freeContent")}
             </div>

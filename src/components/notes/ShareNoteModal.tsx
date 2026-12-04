@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Copy, Check, Share2, Sparkles, X, Smartphone } from "lucide-react";
+import { richHtmlToPlainText } from "@/lib/rich-text";
 
 interface ShareNoteModalProps {
   isOpen: boolean;
@@ -64,8 +65,9 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
         }
       } catch {}
     } else {
-      if (note.freeContent) {
-        text += `📖 *APUNTES:*\n${note.freeContent.slice(0, 500)}...\n\n`;
+      const plainFree = richHtmlToPlainText(note.freeContent);
+      if (plainFree) {
+        text += `📖 *APUNTES:*\n${plainFree.slice(0, 500)}${plainFree.length > 500 ? "..." : ""}\n\n`;
       }
     }
 

@@ -15,6 +15,7 @@ import {
   combineNoteFieldsForLinks,
   parseTagsJson,
 } from "@/lib/note-links";
+import { isHtmlContent, richHtmlToPlainText, sanitizeRichHtml } from "@/lib/rich-text";
 import {
   applySpacedRepetitionResult,
   getTodayIsoDate,
@@ -804,9 +805,10 @@ async function executeMcpTool(
         where: { id: String(args.subjectId), userId: auth.userId },
       });
       if (!subject) throw new Error("Materia no encontrada para este estudiante.");
-      const freeContent = args.freeContent ? String(args.freeContent) : "";
+      const rawFree = args.freeContent ? String(args.freeContent) : "";
+      const freeContent = isHtmlContent(rawFree) ? sanitizeRichHtml(rawFree) : rawFree;
       const explicitTags = Array.isArray(args.tags) ? args.tags.map(String) : [];
-      const tagsJson = buildMergedTagsJson(explicitTags, freeContent);
+      const tagsJson = buildMergedTagsJson(explicitTags, richHtmlToPlainText(freeContent));
       return prisma.notePage.create({
         data: {
           subjectId: subject.id,
@@ -826,7 +828,8 @@ async function executeMcpTool(
       if (!existing || existing.subject.userId !== auth.userId) {
         throw new Error("Apunte no encontrado para este estudiante.");
       }
-      const nextFree = args.freeContent !== undefined ? String(args.freeContent) : existing.freeContent;
+      const rawNextFree = args.freeContent !== undefined ? String(args.freeContent) : existing.freeContent;
+      const nextFree = isHtmlContent(rawNextFree) ? sanitizeRichHtml(rawNextFree) : rawNextFree;
       const nextCues = args.cornellCues !== undefined ? String(args.cornellCues) : existing.cornellCues;
       const nextSummary = args.cornellSummary !== undefined ? String(args.cornellSummary) : existing.cornellSummary;
       const nextSimple = args.feynmanSimple !== undefined ? String(args.feynmanSimple) : existing.feynmanSimple;

@@ -1,6 +1,7 @@
 /**
  * Utilidades puras para enlaces entre apuntes ([[Título]]) y etiquetas libres (#etiqueta).
  */
+import { richHtmlToPlainText } from "./rich-text";
 
 export function extractWikiLinks(text: string): string[] {
   if (!text) return [];
@@ -48,7 +49,7 @@ export function combineNoteFieldsForLinks(note: {
   feynmanExample?: string | null;
 }): string {
   return [
-    note.freeContent || "",
+    richHtmlToPlainText(note.freeContent || ""),
     note.cornellCues || "",
     note.cornellSummary || "",
     note.feynmanSimple || "",
