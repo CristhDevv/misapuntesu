@@ -19,7 +19,7 @@ export default async function NoteDetailPage({
   }
 
   return (
-    <div className="apple-card p-5 sm:p-7 rounded-3xl border border-black/5 bg-white shadow-xs max-w-4xl mx-auto">
+    <div className="apple-card p-5 sm:p-8 rounded-3xl border border-black/5 bg-white shadow-xs w-full min-h-[calc(100dvh-3rem)]">
       <AdaptiveNotebookView note={note} isSplitView={false} />
     </div>
   );

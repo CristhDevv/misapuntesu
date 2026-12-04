@@ -22,6 +22,8 @@ import {
   Link2,
   Hash,
   X,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import {
   extractHashtags,
@@ -589,10 +591,20 @@ export function AdaptiveNotebookView({
   const [newAttachUrl, setNewAttachUrl] = useState("");
   const [isAddingAttach, setIsAddingAttach] = useState(false);
 
-  // Modal Compartir y Eliminar
+  // Modal Compartir, Eliminar y Modo Enfoque
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [isConfirmDeleteNoteOpen, setIsConfirmDeleteNoteOpen] = useState(false);
   const [isDeletingNote, setIsDeletingNote] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
+
+  useEffect(() => {
+    const handleFocusChanged = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      setIsFocusMode(Boolean(custom.detail));
+    };
+    window.addEventListener("misapuntesu:focus-mode-changed", handleFocusChanged);
+    return () => window.removeEventListener("misapuntesu:focus-mode-changed", handleFocusChanged);
+  }, []);
 
   const handleConfirmDeleteNote = async () => {
     if (isDeletingNote) return;
@@ -856,6 +868,32 @@ export function AdaptiveNotebookView({
             <Brain className="w-3.5 h-3.5" />
             <span>{recallMode !== "idle" ? "Salir de prueba" : "Probarme"}</span>
           </button>
+
+          {/* Botón Modo Enfoque (solo en vista completa) */}
+          {!isSplitView && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("misapuntesu:toggle-focus-mode"))}
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all shadow-2xs active:scale-95 ${
+                isFocusMode
+                  ? "bg-[#1C1C1E] text-white border-[#1C1C1E]"
+                  : "bg-white hover:bg-black/5 border-black/10 text-[#1C1C1E]"
+              }`}
+              title={isFocusMode ? "Mostrar barra lateral (Esc)" : "Expandir hoja al 100% (Modo Enfoque)"}
+            >
+              {isFocusMode ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Salir enfoque</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 text-[#007AFF]" />
+                  <span>Enfoque</span>
+                </>
+              )}
+            </button>
+          )}
 
           {/* Botón Pasar el Apunte (Compartir) */}
           <button
@@ -1186,11 +1224,11 @@ export function AdaptiveNotebookView({
             {!isConceptTemplate ? (
               <>
                 <textarea
-                  rows={14}
+                  rows={18}
                   value={freeContent}
                   onChange={(e) => handleNoteTextChange("freeContent", e)}
                   placeholder={`Escribe tus apuntes libres de la clase aquí...\n\nUsa [[ para enlazar otro apunte y #etiqueta para clasificar:\n- Concepto importante\n- Fórmula o definición`}
-                  className="w-full text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 font-sans"
+                  className="w-full min-h-[420px] sm:min-h-[520px] text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 font-sans"
                 />
                 {renderWikiAutocomplete("freeContent")}
               </>

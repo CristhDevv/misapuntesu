@@ -60,6 +60,7 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
   const isBookReader = Boolean(
     pathname && ((pathname.startsWith("/books/") && pathname !== "/books") || pathname.startsWith("/live"))
   );
+  const isNoteEditor = Boolean(pathname && pathname.includes("/notes/"));
   const isPublicView =
     pathname === "/login" ||
     pathname === "/register" ||
@@ -68,6 +69,37 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
   const [searchOpen, setSearchOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [noteFocusMode, setNoteFocusMode] = useState(false);
+
+  // Sincronizar Modo Enfoque en editor de apuntes
+  useEffect(() => {
+    if (!isNoteEditor) {
+      setNoteFocusMode(false);
+      return;
+    }
+    const handleToggleFocus = () => {
+      setNoteFocusMode((prev) => {
+        const next = !prev;
+        window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: next }));
+        return next;
+      });
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNoteFocusMode((prev) => {
+          if (!prev) return false;
+          window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: false }));
+          return false;
+        });
+      }
+    };
+    window.addEventListener("misapuntesu:toggle-focus-mode", handleToggleFocus);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      window.removeEventListener("misapuntesu:toggle-focus-mode", handleToggleFocus);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [isNoteEditor]);
 
   // Global Shortcuts: Cmd+K (Spotlight) & Cmd+J (Copiloto)
   useEffect(() => {
@@ -104,7 +136,7 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       } bg-[#F2F2F7] flex flex-row text-[#1C1C1E] antialiased`}
     >
       {/* 1. Desktop Sidebar (iPadOS / macOS style) */}
-      {!isBookReader && (
+      {!isBookReader && !(isNoteEditor && noteFocusMode) && (
         <DesktopSidebar
           onOpenSearch={() => setSearchOpen(true)}
           onOpenCopilot={() => setCopilotOpen(true)}
@@ -162,6 +194,8 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
           className={
             isBookReader
               ? "flex-1 w-full h-[100dvh] max-h-[100dvh] overflow-hidden p-0 max-w-none"
+              : isNoteEditor
+              ? "flex-1 w-full max-w-none p-3 sm:p-5 md:p-6 pb-28 md:pb-8"
               : "flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-12"
           }
         >

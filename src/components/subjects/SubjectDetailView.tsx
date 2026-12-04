@@ -52,7 +52,6 @@ import {
   deleteErrorLogAction,
   deleteNotePageAction,
 } from "@/server/actions";
-import { AdaptiveNotebookView } from "../notes/AdaptiveNotebookView";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { QuickErrorModal } from "../errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "../tasks/TaskDetailModal";
@@ -163,7 +162,7 @@ interface SubjectDetailProps {
   initialNoteId?: string;
 }
 
-export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps) {
+export function SubjectDetailView({ subject }: SubjectDetailProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -207,11 +206,6 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
 
   // Filtro de semáforo de dominio para apuntes
   const [masteryFilter, setMasteryFilter] = useState<"ALL" | MasteryLevelKey>("ALL");
-
-  // Apunte seleccionado en Split View (Desktop)
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(
-    initialNoteId || searchParams.get("noteId") || subject.notes[0]?.id || null
-  );
 
   // Modal Crear Apunte Rápido
   const [isCreatingNote, setIsCreatingNote] = useState(false);
@@ -262,8 +256,7 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
       if (res.success && res.data) {
         setNewNoteTitle("");
         setIsCreatingNote(false);
-        setSelectedNoteId(res.data.id);
-        router.refresh();
+        router.push(`/subjects/${subject.id}/notes/${res.data.id}`);
       }
     });
   };
@@ -344,7 +337,6 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
     return n.masteryLevel === masteryFilter;
   });
 
-  const activeNote = subject.notes.find((n) => n.id === selectedNoteId);
   const deliverableTasks = subject.tasks.filter((t) => isDeliverableTaskType(t.type));
   const examTasks = subject.tasks.filter((t) => isExamTaskType(t.type));
 
@@ -606,114 +598,84 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
             })}
           </div>
 
-          {/* DESKTOP SPLIT VIEW / MÓVIL LISTA */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-            {/* Columna Izquierda: Lista de Apuntes (w-80 aprox / col-span-4) */}
-            <div className="md:col-span-4 space-y-2.5">
-              {filteredNotes.length === 0 ? (
-                <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5">
-                  <FileText className="w-8 h-8 text-[#8E8E93] mx-auto opacity-40 mb-2" />
-                  <p className="font-semibold text-[#1C1C1E]">Sin apuntes en esta categoría</p>
-                  <button
-                    onClick={() => setIsCreatingNote(true)}
-                    className="mt-3 text-xs font-semibold text-[#007AFF] hover:underline"
+          {/* CUADRÍCULA COMPLETA DE APUNTES */}
+          {filteredNotes.length === 0 ? (
+            <div className="apple-card p-10 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 bg-white">
+              <FileText className="w-9 h-9 text-[#8E8E93] mx-auto opacity-40 mb-2" />
+              <p className="font-semibold text-sm text-[#1C1C1E]">Sin apuntes en esta categoría</p>
+              <button
+                type="button"
+                onClick={() => setIsCreatingNote(true)}
+                className="mt-3 text-xs font-semibold text-[#007AFF] hover:underline"
+              >
+                + Crear primer apunte
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {filteredNotes.map((note) => {
+                const mastery =
+                  MASTERY_LEVELS[note.masteryLevel as MasteryLevelKey] || MASTERY_LEVELS.YELLOW_MEDIUM;
+
+                return (
+                  <div
+                    key={note.id}
+                    onClick={() => router.push(`/subjects/${subject.id}/notes/${note.id}`)}
+                    className="apple-card p-4 sm:p-5 rounded-2xl border border-black/5 bg-white hover:border-[#007AFF]/40 hover:shadow-md transition-all cursor-pointer group active:scale-[0.99] flex flex-col justify-between gap-3"
                   >
-                    + Crear primer apunte
-                  </button>
-                </div>
-              ) : (
-                filteredNotes.map((note) => {
-                  const isSelected = selectedNoteId === note.id;
-                  const mastery =
-                    MASTERY_LEVELS[note.masteryLevel as MasteryLevelKey] || MASTERY_LEVELS.YELLOW_MEDIUM;
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${mastery.bg} ${mastery.text} ${mastery.border}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${mastery.dot}`} />
+                          <span>{mastery.shortLabel}</span>
+                        </span>
 
-                  return (
-                    <div
-                      key={note.id}
-                      onClick={() => setSelectedNoteId(note.id)}
-                      className={`apple-card p-4 rounded-2xl border transition-all cursor-pointer group active:scale-[0.99] ${
-                        isSelected
-                          ? "border-[#007AFF] bg-white shadow-sm ring-1 ring-[#007AFF]/20"
-                          : "border-black/5 bg-white hover:border-black/15"
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${mastery.bg} ${mastery.text} ${mastery.border}`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${mastery.dot}`} />
-                            <span>{mastery.shortLabel}</span>
-                          </span>
-
-                          <span className="text-[10px] text-[#8E8E93] uppercase font-semibold">
-                            {note.studyMethod === "CORNELL"
-                              ? "🗂️ Cornell"
-                              : note.studyMethod === "FEYNMAN"
-                              ? "🧠 Feynman"
-                              : note.studyMethod === "ACTIVE_RECALL"
-                              ? "⚡ Active Recall"
-                              : "📝 Libre"}
-                          </span>
-                        </div>
-
-                        <h4 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#007AFF] transition-colors leading-snug line-clamp-2">
-                          {note.title}
-                        </h4>
-
-                        {/* Botón: Abrir a página completa y Eliminar */}
-                        <div className="pt-2 border-t border-black/5 flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNoteToDelete({ id: note.id, title: note.title });
-                            }}
-                            className="p-1.5 rounded-xl text-[#8E8E93] hover:text-red-500 hover:bg-red-50 transition-colors"
-                            title="Eliminar apunte"
-                            aria-label={`Eliminar ${note.title}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          <Link
-                            href={`/subjects/${subject.id}/notes/${note.id}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
-                          >
-                            <span>Abrir apunte</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </Link>
-                        </div>
+                        <span className="text-[10px] text-[#8E8E93] uppercase font-semibold">
+                          {note.studyMethod === "CORNELL"
+                            ? "🗂️ Cornell"
+                            : note.studyMethod === "FEYNMAN"
+                            ? "🧠 Feynman"
+                            : note.studyMethod === "ACTIVE_RECALL"
+                            ? "⚡ Active Recall"
+                            : "📝 Libre"}
+                        </span>
                       </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
 
-            {/* Columna Derecha (Desktop): El Lienzo del Cuaderno Adaptativo */}
-            <div className="hidden md:block md:col-span-8">
-              {activeNote ? (
-                <div className="apple-card p-6 rounded-3xl border border-black/5 bg-white shadow-xs">
-                  <AdaptiveNotebookView
-                    key={activeNote.id}
-                    note={{ ...activeNote, subject }}
-                    isSplitView={true}
-                    allUserNotes={subject.allUserNotes}
-                  />
-                </div>
-              ) : (
-                <div className="apple-card p-12 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 flex flex-col items-center justify-center min-h-[400px]">
-                  <Sparkles className="w-10 h-10 text-[#007AFF] mb-3 opacity-60" />
-                  <p className="font-bold text-base text-[#1C1C1E]">Selecciona un apunte</p>
-                  <p className="max-w-xs mt-1">
-                    Haz clic en cualquier apunte de la izquierda para abrir el Cuaderno Adaptativo.
-                  </p>
-                </div>
-              )}
+                      <h4 className="text-sm sm:text-base font-bold text-[#1C1C1E] group-hover:text-[#007AFF] transition-colors leading-snug line-clamp-2">
+                        {note.title}
+                      </h4>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-black/5 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setNoteToDelete({ id: note.id, title: note.title });
+                        }}
+                        className="p-1.5 rounded-xl text-[#8E8E93] hover:text-red-500 hover:bg-red-50 transition-colors"
+                        title="Eliminar apunte"
+                        aria-label={`Eliminar ${note.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+
+                      <Link
+                        href={`/subjects/${subject.id}/notes/${note.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-xs font-semibold text-[#007AFF] hover:underline flex items-center gap-1"
+                      >
+                        <span>Abrir apunte</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -1507,10 +1469,6 @@ export function SubjectDetailView({ subject, initialNoteId }: SubjectDetailProps
               try {
                 localStorage.removeItem(`note_draft_${targetId}`);
               } catch {}
-              if (selectedNoteId === targetId) {
-                const nextNote = subject.notes.find((n) => n.id !== targetId);
-                setSelectedNoteId(nextNote?.id || null);
-              }
               setNoteToDelete(null);
               router.refresh();
             }
