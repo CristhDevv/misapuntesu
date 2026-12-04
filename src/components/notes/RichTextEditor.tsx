@@ -46,7 +46,11 @@ import {
   Unlink,
   ChevronDown,
 } from "lucide-react";
-import { plainTextOrMarkdownToHtml, sanitizeRichHtml } from "@/lib/rich-text";
+import {
+  normalizeInlineLatexSymbols,
+  plainTextOrMarkdownToHtml,
+  sanitizeRichHtml,
+} from "@/lib/rich-text";
 
 // Extensión de tamaño de fuente sobre TextStyle
 const FontSizeExtension = Extension.create({
@@ -228,6 +232,8 @@ export function RichTextEditor({
       attributes: {
         class: `tiptap-editor-content ${minHeightClass} focus:outline-none`,
       },
+      transformPastedText: (text) => normalizeInlineLatexSymbols(text),
+      transformPastedHTML: (html) => normalizeInlineLatexSymbols(html),
     },
     onUpdate: ({ editor: ed }) => {
       const cleanHtml = sanitizeRichHtml(ed.getHTML());

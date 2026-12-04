@@ -177,11 +177,53 @@ export function isHtmlContent(value: string): boolean {
   );
 }
 
+const LATEX_SYMBOL_MAP: Record<string, string> = {
+  rightarrow: "→",
+  to: "→",
+  leftarrow: "←",
+  leftrightarrow: "↔",
+  Rightarrow: "⇒",
+  implies: "⇒",
+  Leftarrow: "⇐",
+  Leftrightarrow: "⇔",
+  iff: "⇔",
+  approx: "≈",
+  neq: "≠",
+  leq: "≤",
+  geq: "≥",
+  times: "×",
+  div: "÷",
+  pm: "±",
+  cdot: "·",
+  infty: "∞",
+  in: "∈",
+  notin: "∉",
+  subset: "⊂",
+  subseteq: "⊆",
+  forall: "∀",
+  exists: "∃",
+  land: "∧",
+  lor: "∨",
+  neg: "¬",
+  therefore: "∴",
+};
+
+export function normalizeInlineLatexSymbols(text: string): string {
+  if (!text || !text.includes("\\")) return text;
+  let out = text.replace(/\$\s*\\([a-zA-Z]+)\s*\$/g, (full, cmd: string) => {
+    return LATEX_SYMBOL_MAP[cmd] ?? full;
+  });
+  out = out.replace(/\\([a-zA-Z]+)\b/g, (full, cmd: string) => {
+    return LATEX_SYMBOL_MAP[cmd] ?? full;
+  });
+  return out;
+}
+
 export function sanitizeRichHtml(html: string): string {
   if (!html || !html.trim()) return "";
 
   // 1. Eliminar comentarios HTML y etiquetas peligrosas junto con su contenido
-  let cleaned = html.replace(/<!--[\s\S]*?-->/g, "");
+  let cleaned = normalizeInlineLatexSymbols(html).replace(/<!--[\s\S]*?-->/g, "");
   for (const dangerous of STRIP_WITH_CONTENT_TAGS) {
     const blockRe = new RegExp(`<${dangerous}\\b[^>]*>[\\s\\S]*?<\\/${dangerous}>`, "gi");
     const selfRe = new RegExp(`<${dangerous}\\b[^>]*\\/?>`, "gi");
@@ -229,7 +271,7 @@ export function plainTextOrMarkdownToHtml(raw: string): string {
     return sanitizeRichHtml(raw);
   }
 
-  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  const lines = normalizeInlineLatexSymbols(raw).replace(/\r\n/g, "\n").split("\n");
   const blocks: string[] = [];
   let inUl = false;
   let inOl = false;
