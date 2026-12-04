@@ -20,12 +20,12 @@ import {
   updateAISettingsAction,
   markNotificationReadAction,
   clearAllNotificationsAction,
-  createCourseBookAction,
-  updateCourseBookCustomizationAction,
-  createBookPageAction,
-  updateBookPageBlocksAction,
-  togglePageBookmarkAction,
-  deleteCourseBookAction,
+  createLibraryBookAction,
+  updateLibraryBookAction,
+  updateReadingProgressAction,
+  createBookHighlightAction,
+  createBookBookmarkAction,
+  deleteLibraryBookAction,
 } from "../../src/server/actions";
 import {
   getTodayOverview,
@@ -33,11 +33,10 @@ import {
   getGradesOverview,
   getAINotificationsQuery,
   getAISettingsQuery,
-  getCourseBookById,
-  getCourseBooksList,
+  getLibraryBookById,
+  getLibraryBooksList,
 } from "../../src/server/queries";
 import { getGeminiConfig } from "../../src/lib/gemini";
-import type { NotionBlock } from "../../src/lib/validations";
 
 test("QA Suite - 1. Schedule Hybrid Blocks (Universidad, Hábitos y Recursos Externos)", async () => {
   // 1. Crear Materia Base
@@ -294,89 +293,68 @@ test("QA Suite - 4. Grades & Parciales Calculator Edge Cases", async () => {
   }
 });
 
-test("QA Suite - 5. CourseBooks & Notion Block Engine Full Lifecycle", async () => {
-  // 1. Crear libro con todas las propiedades de personalización visual Apple HIG
-  const createRes = await createCourseBookAction({
+test("QA Suite - 5. LibraryBooks & Universal Reader Full Lifecycle", async () => {
+  const createRes = await createLibraryBookAction({
     title: "Manual de Arquitectura Cloud",
-    subtitle: "Microservicios, Kubernetes y Resiliencia",
-    description: "Guía de referencia para diseñar aplicaciones de alta disponibilidad.",
-    category: "Ingeniería de Software",
-    coverGradient: "from-blue-600 via-indigo-600 to-purple-700",
-    coverIcon: "☁️",
-    coverStyle: "technical",
-    paperTexture: "dotted",
-    fontFamily: "mono",
-    fontSize: "base",
-    lineHeight: "relaxed",
-    pageLayout: "single",
-    pageMargins: "normal",
+    author: "F. Beltrán",
+    format: "EPUB",
+    fileName: "arquitectura-cloud.epub",
+    fileSizeBytes: 2_450_000,
+    storageMode: "LOCAL_INDEXEDDB",
+    totalPages: 120,
   });
   assert.equal(createRes.success, true);
   if (!createRes.success) return;
   const bookId = createRes.data.id;
 
   try {
-    // 2. Verificar que se creó con su primera página por defecto
-    const bookData = await getCourseBookById(bookId);
+    const bookData = await getLibraryBookById(bookId);
     assert.ok(bookData);
-    assert.equal(bookData.pages.length, 1);
-    const firstPage = bookData.pages[0];
+    assert.equal(bookData.format, "EPUB");
 
-    // 3. Crear una batería de bloques Notion de todos los tipos soportados
-    const testBlocks: NotionBlock[] = [
-      { id: "b1", type: "h1", content: "Arquitectura Hexagonal" },
-      { id: "b2", type: "h2", content: "Principios de Diseño" },
-      { id: "b3", type: "paragraph", content: "Desacopla el núcleo del negocio de los adaptadores externos." },
-      { id: "b4", type: "bullet", content: "Puertos de entrada (Drivers)" },
-      { id: "b5", type: "bullet", content: "Puertos de salida (Driven)" },
-      { id: "b6", type: "numbered", content: "Paso 1: Definir los casos de uso" },
-      { id: "b7", type: "todo", content: "Implementar suite de pruebas unitarias", checked: true },
-      { id: "b8", type: "quote", content: "La arquitectura es sobre la intención, no sobre frameworks." },
-      { id: "b9", type: "code", content: "interface OrderRepository { save(order: Order): Promise<void>; }", language: "typescript" },
-      { id: "b10", type: "callout", content: "Atención: No acoplar entidades de dominio con Prisma.", calloutIcon: "💡", calloutColor: "#007AFF" },
-      { id: "b11", type: "divider", content: "" },
-    ];
-
-    // 4. Guardar bloques en la hoja
-    const saveBlocksRes = await updateBookPageBlocksAction(firstPage.id, {
-      title: "Capítulo 1: Hexagonal",
-      blocks: testBlocks,
+    const progressRes = await updateReadingProgressAction(bookId, {
+      currentPage: 24,
+      progressPercent: 20,
+      lastLocation: "epubcfi(/6/4!/4/2/1:0)",
+      readingSecondsDelta: 120,
     });
-    assert.equal(saveBlocksRes.success, true);
+    assert.equal(progressRes.success, true);
 
-    // 5. Crear una segunda página
-    const secondPageRes = await createBookPageAction(bookId, 1);
-    assert.equal(secondPageRes.success, true);
-
-    // 6. Probar marcador (bookmark) en la primera página
-    const bookmarkRes = await togglePageBookmarkAction(firstPage.id);
-    assert.equal(bookmarkRes.success, true);
-    if (bookmarkRes.success) {
-      assert.equal(bookmarkRes.data.isBookmarked, true);
-    }
-
-    // 7. Modificar personalización visual del libro
-    const updateCustomRes = await updateCourseBookCustomizationAction(bookId, {
-      paperTexture: "sepia",
-      fontSize: "lg",
-      lineHeight: "loose",
-      pageMargins: "wide",
+    const hlRes = await createBookHighlightAction({
+      bookId,
+      color: "yellow",
+      quote: "La arquitectura es sobre la intención, no sobre frameworks.",
+      note: "Idea clave",
+      location: "epubcfi(/6/4!/4/2/1:0)",
+      pageNumber: 24,
     });
-    assert.equal(updateCustomRes.success, true);
+    assert.equal(hlRes.success, true);
 
-    // 8. Re-consultar libro y verificar persistencia
-    const updatedBook = await getCourseBookById(bookId);
+    const bmRes = await createBookBookmarkAction({
+      bookId,
+      label: "Capítulo 2",
+      location: "epubcfi(/6/4!/4/2/1:0)",
+      pageNumber: 24,
+    });
+    assert.equal(bmRes.success, true);
+
+    const updateRes = await updateLibraryBookAction(bookId, {
+      isFavorite: true,
+      collectionName: "Arquitectura",
+    });
+    assert.equal(updateRes.success, true);
+
+    const updatedBook = await getLibraryBookById(bookId);
     assert.ok(updatedBook);
-    assert.equal(updatedBook.paperTexture, "sepia");
-    assert.equal(updatedBook.pages.length, 2);
-    assert.equal(updatedBook.pages[0].isBookmarked, true);
+    assert.equal(updatedBook.isFavorite, true);
+    assert.equal(updatedBook.status, "READING");
+    assert.equal(updatedBook.highlights.length, 1);
+    assert.equal(updatedBook.bookmarks.length, 1);
 
-    // 9. Verificar lista general de libros
-    const booksList = await getCourseBooksList();
+    const booksList = await getLibraryBooksList();
     assert.ok(booksList.some((b) => b.id === bookId));
   } finally {
-    // 10. Eliminar en cascada
-    const delRes = await deleteCourseBookAction(bookId);
+    const delRes = await deleteLibraryBookAction(bookId);
     assert.equal(delRes.success, true);
   }
 });

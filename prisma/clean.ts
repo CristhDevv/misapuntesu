@@ -4,8 +4,10 @@ const prisma = new PrismaClient();
 
 async function clean() {
   console.log("Limpiando todas las tablas universitarias, hábitos/IA y libros/cursos...");
-  await prisma.courseBookPage.deleteMany();
-  await prisma.courseBook.deleteMany();
+  await prisma.bookReadingSession.deleteMany();
+  await prisma.bookBookmark.deleteMany();
+  await prisma.bookHighlight.deleteMany();
+  await prisma.libraryBook.deleteMany();
   await prisma.habitLog.deleteMany();
   await prisma.aINotification.deleteMany();
   await prisma.aISettings.deleteMany();

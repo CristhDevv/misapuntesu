@@ -8,7 +8,8 @@ import {
   searchSpotlight,
   getScheduleWeekly,
   getGradesOverview,
-  getCourseBooksList,
+  getLibraryBooksList,
+  getBookHighlightsList,
 } from "@/server/queries";
 import {
   buildMergedTagsJson,
@@ -233,10 +234,55 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
-    name: "list_books",
-    description: "Lista los libros y cursos propios del estudiante.",
+    name: "list_library_books",
+    description: "Lista los libros de la biblioteca digital del estudiante con su progreso y formato.",
     scope: "read",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_book_highlights",
+    description: "Lista los subrayados y notas de un libro específico del estudiante.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: { bookId: { type: "string" } },
+      required: ["bookId"],
+    },
+  },
+  {
+    name: "add_book_highlight",
+    description: "Agrega un subrayado con nota opcional a un libro del estudiante.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bookId: { type: "string" },
+        quote: { type: "string" },
+        note: { type: "string" },
+        color: { type: "string", enum: ["yellow", "green", "blue", "pink", "purple"] },
+        location: { type: "string" },
+        chapterLabel: { type: "string" },
+        pageNumber: { type: "number" },
+      },
+      required: ["bookId", "quote"],
+    },
+  },
+  {
+    name: "update_reading_progress",
+    description: "Actualiza el progreso de lectura (página, porcentaje y ubicación) de un libro del estudiante.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bookId: { type: "string" },
+        currentPage: { type: "number" },
+        totalPages: { type: "number" },
+        progressPercent: { type: "number" },
+        lastLocation: { type: "string" },
+        readingSecondsDelta: { type: "number" },
+      },
+      required: ["bookId"],
+    },
   },
   {
     name: "create_subject",
@@ -570,8 +616,72 @@ async function executeMcpTool(
       return getScheduleWeekly(auth.userId);
     case "get_grades_overview":
       return getGradesOverview(auth.userId);
-    case "list_books":
-      return getCourseBooksList(auth.userId);
+    case "list_library_books":
+      return getLibraryBooksList(auth.userId);
+    case "get_book_highlights":
+      return getBookHighlightsList(String(args.bookId), auth.userId);
+    case "add_book_highlight": {
+      const bookId = String(args.bookId);
+      const book = await prisma.libraryBook.findUnique({
+        where: { id: bookId },
+        select: { id: true, userId: true },
+      });
+      if (!book || book.userId !== auth.userId) {
+        throw new Error("Libro no encontrado o sin acceso.");
+      }
+      const allowedColors = ["yellow", "green", "blue", "pink", "purple"];
+      const color =
+        args.color && allowedColors.includes(String(args.color))
+          ? String(args.color)
+          : "yellow";
+      return prisma.bookHighlight.create({
+        data: {
+          bookId,
+          userId: auth.userId,
+          quote: String(args.quote || "").trim(),
+          note: args.note ? String(args.note).trim() : null,
+          color,
+          location: args.location ? String(args.location) : "mcp-highlight",
+          chapterLabel: args.chapterLabel ? String(args.chapterLabel) : null,
+          pageNumber: args.pageNumber !== undefined ? Number(args.pageNumber) : null,
+        },
+      });
+    }
+    case "update_reading_progress": {
+      const bookId = String(args.bookId);
+      const book = await prisma.libraryBook.findUnique({
+        where: { id: bookId },
+        select: { id: true, userId: true, status: true, progressPercent: true },
+      });
+      if (!book || book.userId !== auth.userId) {
+        throw new Error("Libro no encontrado o sin acceso.");
+      }
+      const progressPercent =
+        args.progressPercent !== undefined
+          ? Math.min(100, Math.max(0, Number(args.progressPercent)))
+          : book.progressPercent;
+      const nextStatus =
+        progressPercent >= 99
+          ? "FINISHED"
+          : progressPercent > 0 && book.status === "UNREAD"
+          ? "READING"
+          : book.status;
+
+      return prisma.libraryBook.update({
+        where: { id: bookId },
+        data: {
+          ...(args.currentPage !== undefined ? { currentPage: Number(args.currentPage) } : {}),
+          ...(args.totalPages !== undefined ? { totalPages: Number(args.totalPages) } : {}),
+          ...(args.progressPercent !== undefined ? { progressPercent } : {}),
+          ...(args.lastLocation !== undefined ? { lastLocation: String(args.lastLocation) } : {}),
+          ...(args.readingSecondsDelta && Number(args.readingSecondsDelta) > 0
+            ? { readingSeconds: { increment: Number(args.readingSecondsDelta) } }
+            : {}),
+          status: nextStatus,
+          lastOpenedAt: new Date(),
+        },
+      });
+    }
 
     case "list_error_logs": {
       const subjectId = args.subjectId ? String(args.subjectId) : undefined;

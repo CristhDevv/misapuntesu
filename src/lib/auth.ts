@@ -134,7 +134,6 @@ export async function claimOrphanAcademicDataForFirstUser(userId: string): Promi
   await prisma.$transaction([
     prisma.subject.updateMany({ where: { userId: null }, data: { userId } }),
     prisma.scheduleBlock.updateMany({ where: { userId: null }, data: { userId } }),
-    prisma.courseBook.updateMany({ where: { userId: null }, data: { userId } }),
     prisma.aINotification.updateMany({ where: { userId: null }, data: { userId } }),
   ]);
 

@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { getCourseBooksList, getNoteById } from "@/server/queries";
+import { getNoteById } from "@/server/queries";
 import { LiveClassView } from "@/components/live/LiveClassView";
 
 export default async function LiveClassNotePage({
@@ -12,10 +12,7 @@ export default async function LiveClassNotePage({
   if (!user) redirect("/login");
 
   const { noteId } = await params;
-  const [note, books] = await Promise.all([
-    getNoteById(noteId, user.id),
-    getCourseBooksList(user.id),
-  ]);
+  const note = await getNoteById(noteId, user.id);
 
   if (!note) {
     notFound();
@@ -36,12 +33,6 @@ export default async function LiveClassNotePage({
           color: note.subject.color,
         },
       }}
-      books={books.map((b) => ({
-        id: b.id,
-        title: b.title,
-        coverIcon: b.coverIcon,
-        subjectId: b.subjectId,
-      }))}
     />
   );
 }

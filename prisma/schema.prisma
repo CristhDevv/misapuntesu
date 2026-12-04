@@ -22,11 +22,14 @@ model User {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
-  sessions        UserSession[]
-  subjects        Subject[]
-  scheduleBlocks  ScheduleBlock[]
-  courseBooks     CourseBook[]
-  aiNotifications AINotification[]
+  sessions             UserSession[]
+  subjects             Subject[]
+  scheduleBlocks       ScheduleBlock[]
+  libraryBooks         LibraryBook[]
+  bookHighlights       BookHighlight[]
+  bookBookmarks        BookBookmark[]
+  bookReadingSessions  BookReadingSession[]
+  aiNotifications      AINotification[]
   aiSettings      AISettings?
   errorLogs       ErrorLog[]
   mcpApiKeys      McpApiKey[]
@@ -68,7 +71,7 @@ model Subject {
   notes        NotePage[]
   tasks        TaskAssignment[]
   grades       GradeItem[]
-  courseBooks  CourseBook[]
+  libraryBooks LibraryBook[]
   errorLogs    ErrorLog[]
   flashcards   Flashcard[]
   sessions     ClassSession[]
@@ -243,57 +246,97 @@ model AISettings {
   @@map("ai_settings")
 }
 
-// 9. Cursos y Libros Propios con Experiencia 3D y Edición por Bloques Notion
-model CourseBook {
-  id            String           @id @default(cuid())
-  userId        String?
-  user          User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title         String           // Título del libro/curso
-  subtitle      String?          // Subtítulo editorial
-  description   String?          // Resumen o sinopsis del curso
-  category      String           @default("General") // ej. "Desarrollo", "Redes", "Diseño", "Universidad"
-  subjectId     String?          // Vinculación opcional con una materia
-  subject       Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+// 9. Biblioteca Personal de Libros Digitales (Apple Books / Lector Universal)
+model LibraryBook {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId       String?
+  subject         Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title           String
+  author          String?
+  format          String    // PDF | EPUB | MOBI | AZW3 | FB2 | CBZ | DOCX | MD | TXT | HTML
+  fileName        String
+  fileSizeBytes   Int
+  fileHash        String?
+  storagePath     String?   // Ruta en Supabase Storage: {userId}/{bookId}/{fileName}
+  storageMode     String    @default("SUPABASE_CLOUD") // SUPABASE_CLOUD | LOCAL_INDEXEDDB
+  coverDataUrl    String?   // Miniatura ligera en base64/dataURL o null
+  status          String    @default("UNREAD") // UNREAD | READING | FINISHED
+  isFavorite      Boolean   @default(false)
+  collectionName  String?
+  lastLocation    String?   // CFI, página, porcentaje o scroll position
+  currentPage     Int       @default(1)
+  totalPages      Int?
+  progressPercent Float     @default(0)
+  readingSeconds  Int       @default(0)
+  prefsJson       String    @default("{}")
+  lastOpenedAt    DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  // Personalización Estética Apple Books
-  coverColor    String           @default("#007AFF") // Color principal de cubierta
-  coverGradient String           @default("from-blue-600 via-indigo-600 to-purple-700") // Gradiente
-  coverIcon     String           @default("📖") // Emoji o icono de portada
-  coverStyle    String           @default("editorial") // "minimal", "editorial", "technical", "leather"
-  paperTexture  String           @default("blank") // "blank", "sepia", "dotted", "grid", "lined", "dark"
-  fontFamily    String           @default("sans") // "sans", "serif", "mono"
-  fontSize      String           @default("base") // "sm", "base", "lg", "xl"
-  lineHeight    String           @default("relaxed") // "compact", "relaxed", "loose"
-  pageLayout    String           @default("spread") // "single", "spread" (doble hoja)
-  pageMargins   String           @default("normal") // "narrow", "normal", "wide"
-
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-
-  pages         CourseBookPage[]
+  highlights      BookHighlight[]
+  bookmarks       BookBookmark[]
+  readingSessions BookReadingSession[]
 
   @@index([userId])
   @@index([subjectId])
-  @@index([category])
-  @@map("course_books")
+  @@index([status])
+  @@index([lastOpenedAt])
+  @@map("library_books")
 }
 
-// 10. Hojas Numeradas del Libro con Bloques Tipo Notion
-model CourseBookPage {
-  id           String     @id @default(cuid())
+// 10. Subrayados y Notas sobre Libros
+model BookHighlight {
+  id           String      @id @default(cuid())
   bookId       String
-  book         CourseBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  pageNumber   Int        // 1, 2, 3...
-  title        String?    // Título opcional de la hoja/capítulo
-  isBookmarked Boolean    @default(false)
-  blocksJson   String     @default("[]") // Lista ordenada de bloques Notion en JSON
+  book         LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  color        String      @default("yellow") // yellow | green | blue | pink | purple
+  quote        String
+  note         String?
+  location     String      // CFI, JSON de coords normalizadas PDF, o offset textual
+  chapterLabel String?
+  pageNumber   Int?
+  createdAt    DateTime    @default(now())
 
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-
-  @@index([bookId, pageNumber])
   @@index([bookId])
-  @@map("course_book_pages")
+  @@index([userId])
+  @@map("book_highlights")
+}
+
+// 10.1 Marcadores de Página en Libros
+model BookBookmark {
+  id         String      @id @default(cuid())
+  bookId     String
+  book       LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label      String
+  location   String
+  pageNumber Int?
+  createdAt  DateTime    @default(now())
+
+  @@index([bookId])
+  @@index([userId])
+  @@map("book_bookmarks")
+}
+
+// 10.2 Sesiones de Lectura (Estadísticas de tiempo y páginas)
+model BookReadingSession {
+  id              String      @id @default(cuid())
+  bookId          String
+  book            LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  durationSeconds Int         @default(0)
+  pagesRead       Int         @default(0)
+  startedAt       DateTime    @default(now())
+
+  @@index([bookId])
+  @@index([userId])
+  @@map("book_reading_sessions")
 }
 
 // 11. Bitácora "Mis Errores" por Materia y Apunte

@@ -7,13 +7,10 @@ import {
   updateNotePageAction,
 } from "../../src/server/actions";
 
-test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Cornell + Libro", async () => {
+test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Cornell", async () => {
   const suffix = Date.now().toString();
   const subject = await prisma.subject.create({
     data: { name: `Sistemas Operativos ${suffix}`, emoji: "💻" },
-  });
-  const book = await prisma.courseBook.create({
-    data: { title: `Guía SO ${suffix}`, subjectId: subject.id },
   });
 
   try {
@@ -31,11 +28,9 @@ test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Corne
     const upd = await updateNotePageAction(noteId, { freeContent: sampleNotes });
     assert.equal(upd.success, true);
 
-    const orgRes = await organizeLiveClassAction(noteId, book.id);
+    const orgRes = await organizeLiveClassAction(noteId);
     assert.equal(orgRes.success, true);
     if (!orgRes.success) return;
-
-    assert.equal(orgRes.data.exportedBookId, book.id);
 
     const updatedNote = await prisma.notePage.findUnique({ where: { id: noteId } });
     assert.ok(updatedNote);
@@ -45,11 +40,7 @@ test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Corne
 
     const flashcards = JSON.parse(updatedNote.flashcardsJson);
     assert.ok(Array.isArray(flashcards) && flashcards.length === 0);
-
-    const bookPages = await prisma.courseBookPage.findMany({ where: { bookId: book.id } });
-    assert.ok(bookPages.length >= 1);
   } finally {
-    await prisma.courseBook.delete({ where: { id: book.id } }).catch(() => {});
     await prisma.subject.delete({ where: { id: subject.id } }).catch(() => {});
   }
 });

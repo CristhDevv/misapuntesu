@@ -34,17 +34,17 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
     books?: Array<{
       id: string;
       title: string;
-      subtitle?: string | null;
-      category: string;
-      coverIcon: string;
-      coverColor: string;
+      author?: string | null;
+      format: string;
+      progressPercent: number;
     }>;
-    bookPages?: Array<{
+    bookHighlights?: Array<{
       id: string;
       bookId: string;
-      pageNumber: number;
-      title?: string | null;
-      book: { id: string; title: string; coverIcon: string; coverColor: string };
+      quote: string;
+      color: string;
+      pageNumber?: number | null;
+      book: { id: string; title: string; format: string; author?: string | null };
     }>;
     errorLogs?: Array<{
       id: string;
@@ -68,7 +68,7 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
     notes: [],
     tasks: [],
     books: [],
-    bookPages: [],
+    bookHighlights: [],
     errorLogs: [],
     sessions: [],
   });
@@ -110,7 +110,7 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
     results.notes.length +
     results.tasks.length +
     (results.books?.length || 0) +
-    (results.bookPages?.length || 0) +
+    (results.bookHighlights?.length || 0) +
     (results.errorLogs?.length || 0) +
     (results.sessions?.length || 0);
 
@@ -283,18 +283,15 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
                   className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-black/5 transition-colors group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-base shadow-2xs"
-                      style={{ backgroundColor: `${b.coverColor}15` }}
-                    >
-                      {b.coverIcon || "📖"}
+                    <div className="w-8 h-8 rounded-xl bg-[#007AFF]/10 flex items-center justify-center shrink-0 text-[10px] font-bold text-[#007AFF]">
+                      {b.format}
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-sm font-semibold text-[#1C1C1E] truncate group-hover:text-[#007AFF] transition-colors">
                         {b.title}
                       </h4>
                       <p className="text-xs text-[#8E8E93] truncate">
-                        {b.category} {b.subtitle ? `· ${b.subtitle}` : ""}
+                        {b.author || "Sin autor"} · {Math.round(b.progressPercent || 0)}%
                       </p>
                     </div>
                   </div>
@@ -304,29 +301,29 @@ export function SpotlightSearchModal({ isOpen, onClose }: SpotlightSearchModalPr
             </div>
           )}
 
-          {/* 5. Páginas de Libros */}
-          {results.bookPages && results.bookPages.length > 0 && (
+          {/* 5. Subrayados de Libros */}
+          {results.bookHighlights && results.bookHighlights.length > 0 && (
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-[#8E8E93] uppercase tracking-wider px-2">
-                Hojas de Cursos
+                Subrayados en Libros
               </span>
-              {results.bookPages.map((p) => (
+              {results.bookHighlights.map((h) => (
                 <Link
-                  key={p.id}
-                  href={`/books/${p.book.id}?page=${p.pageNumber}`}
+                  key={h.id}
+                  href={`/books/${h.book.id}`}
                   onClick={onClose}
                   className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-black/5 transition-colors group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-purple-50 flex items-center justify-center shrink-0">
-                      <Book className="w-4 h-4 text-purple-600" />
+                    <div className="w-8 h-8 rounded-xl bg-amber-50 flex items-center justify-center shrink-0">
+                      <Book className="w-4 h-4 text-amber-600" />
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-sm font-semibold text-[#1C1C1E] truncate group-hover:text-[#007AFF] transition-colors">
-                        Página {p.pageNumber}: {p.title || "Sin título"}
+                        &ldquo;{h.quote}&rdquo;
                       </h4>
                       <p className="text-xs text-[#8E8E93] truncate">
-                        {p.book.coverIcon} {p.book.title}
+                        {h.book.title}{h.pageNumber ? ` · Pág. ${h.pageNumber}` : ""}
                       </p>
                     </div>
                   </div>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/prisma";
 import { loginSchema, registerSchema } from "../../src/lib/validations";
 import { hashPassword, verifyPassword } from "../../src/lib/auth";
-import { getSubjectsList, getCourseBooksList } from "../../src/server/queries";
+import { getSubjectsList, getLibraryBooksList } from "../../src/server/queries";
 
 test("Unit - Auth: hashPassword y verifyPassword (scrypt)", () => {
   const hash = hashPassword("MiClaveSegura123");
@@ -51,14 +51,21 @@ test("Integration/Unit - Auth: aislamiento de materias y libros por usuario", as
     const subA = await prisma.subject.create({
       data: { userId: userA.id, name: `Materia A ${suffix}` },
     });
-    const bookB = await prisma.courseBook.create({
-      data: { userId: userB.id, title: `Libro B ${suffix}` },
+    const bookB = await prisma.libraryBook.create({
+      data: {
+        userId: userB.id,
+        title: `Libro B ${suffix}`,
+        format: "PDF",
+        fileName: "libro-b.pdf",
+        fileSizeBytes: 1024,
+        storageMode: "LOCAL_INDEXEDDB",
+      },
     });
 
     const subjectsOfA = await getSubjectsList(userA.id);
     const subjectsOfB = await getSubjectsList(userB.id);
-    const booksOfA = await getCourseBooksList(userA.id);
-    const booksOfB = await getCourseBooksList(userB.id);
+    const booksOfA = await getLibraryBooksList(userA.id);
+    const booksOfB = await getLibraryBooksList(userB.id);
 
     assert.ok(subjectsOfA.some((s) => s.id === subA.id));
     assert.equal(subjectsOfB.some((s) => s.id === subA.id), false);

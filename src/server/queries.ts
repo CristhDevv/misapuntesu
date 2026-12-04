@@ -662,7 +662,7 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
       notes: [],
       tasks: [],
       books: [],
-      bookPages: [],
+      bookHighlights: [],
       errorLogs: [],
       sessions: [],
     };
@@ -671,11 +671,10 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
   const userScope = userId ? { userId } : {};
   const subjectRelationScope = userId ? { subject: { userId } } : {};
-  const bookRelationScope = userId ? { book: { userId } } : {};
 
   const tagClean = clean.replace(/^#+/, "");
 
-  const [subjects, notes, tasks, books, bookPages, errorLogs, sessions] = await Promise.all([
+  const [subjects, notes, tasks, books, bookHighlights, errorLogs, sessions] = await Promise.all([
     prisma.subject.findMany({
       where: {
         ...userScope,
@@ -723,31 +722,37 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
       },
     }),
 
-    prisma.courseBook.findMany({
+    prisma.libraryBook.findMany({
       where: {
         ...userScope,
         OR: [
-          { title: { contains: clean } },
-          { subtitle: { contains: clean } },
-          { description: { contains: clean } },
-          { category: { contains: clean } },
+          { title: { contains: clean, mode: "insensitive" } },
+          { author: { contains: clean, mode: "insensitive" } },
+          { collectionName: { contains: clean, mode: "insensitive" } },
+          { fileName: { contains: clean, mode: "insensitive" } },
         ],
       },
-      take: 4,
+      take: 5,
+      include: {
+        subject: {
+          select: { id: true, name: true, emoji: true, color: true },
+        },
+      },
     }),
 
-    prisma.courseBookPage.findMany({
+    prisma.bookHighlight.findMany({
       where: {
-        ...bookRelationScope,
+        ...userScope,
         OR: [
-          { title: { contains: clean } },
-          { blocksJson: { contains: clean } },
+          { quote: { contains: clean, mode: "insensitive" } },
+          { note: { contains: clean, mode: "insensitive" } },
+          { chapterLabel: { contains: clean, mode: "insensitive" } },
         ],
       },
-      take: 4,
+      take: 5,
       include: {
         book: {
-          select: { id: true, title: true, coverIcon: true, coverColor: true },
+          select: { id: true, title: true, format: true, author: true },
         },
       },
     }),
@@ -794,7 +799,7 @@ export async function searchSpotlight(query: string, explicitUserId?: string) {
     }),
   ]);
 
-  return { subjects, notes, tasks, books, bookPages, errorLogs, sessions };
+  return { subjects, notes, tasks, books, bookHighlights, errorLogs, sessions };
 }
 
 // ============================================================================
@@ -829,20 +834,20 @@ export async function getAINotificationsQuery(explicitUserId?: string) {
 }
 
 // ============================================================================
-// 7. MIS CURSOS / BIBLIOTECA DE LIBROS (COURSEBOOKS)
+// 7. BIBLIOTECA PERSONAL DE LIBROS (LIBRARY BOOKS)
 // ============================================================================
 
-export async function getCourseBooksList(explicitUserId?: string) {
+export async function getLibraryBooksList(explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
-  const books = await prisma.courseBook.findMany({
+  const books = await prisma.libraryBook.findMany({
     where: userId ? { userId } : {},
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ lastOpenedAt: "desc" }, { updatedAt: "desc" }],
     include: {
       subject: {
         select: { id: true, name: true, emoji: true, color: true },
       },
       _count: {
-        select: { pages: true },
+        select: { highlights: true, bookmarks: true },
       },
     },
   });
@@ -850,19 +855,23 @@ export async function getCourseBooksList(explicitUserId?: string) {
   return books;
 }
 
-export async function getCourseBookById(bookId: string, explicitUserId?: string) {
+export async function getLibraryBookById(bookId: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
-  const book = await prisma.courseBook.findUnique({
+  const book = await prisma.libraryBook.findUnique({
     where: { id: bookId },
     include: {
       subject: {
         select: { id: true, name: true, emoji: true, color: true },
       },
-      pages: {
-        orderBy: { pageNumber: "asc" },
+      highlights: {
+        orderBy: { createdAt: "desc" },
       },
-      _count: {
-        select: { pages: true },
+      bookmarks: {
+        orderBy: { createdAt: "desc" },
+      },
+      readingSessions: {
+        orderBy: { startedAt: "desc" },
+        take: 20,
       },
     },
   });
@@ -871,6 +880,21 @@ export async function getCourseBookById(bookId: string, explicitUserId?: string)
   if (userId && book.userId !== userId) return null;
 
   return book;
+}
+
+export async function getBookHighlightsList(bookId: string, explicitUserId?: string) {
+  const userId = await resolveScopeUserId(explicitUserId);
+  const book = await prisma.libraryBook.findUnique({
+    where: { id: bookId },
+    select: { id: true, userId: true },
+  });
+  if (!book) return [];
+  if (userId && book.userId !== userId) return [];
+
+  return prisma.bookHighlight.findMany({
+    where: { bookId },
+    orderBy: { createdAt: "desc" },
+  });
 }
 
 // ============================================================================

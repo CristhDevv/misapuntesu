@@ -20,12 +20,14 @@ import {
   gradeItemSchema,
   updateGradeItemSchema,
   aiSettingsSchema,
-  courseBookSchema,
-  updateCourseBookCustomizationSchema,
-  updateBookPageSchema,
+  libraryBookCreateSchema,
+  libraryBookUpdateSchema,
+  readingProgressSchema,
+  bookHighlightCreateSchema,
+  bookBookmarkCreateSchema,
+  BOOK_HIGHLIGHT_COLORS,
   loginSchema,
   registerSchema,
-  NotionBlock,
 } from "@/lib/validations";
 import {
   getCurrentUser,
@@ -946,64 +948,79 @@ export async function clearAllNotificationsAction(): Promise<ActionResponse<bool
 }
 
 // ============================================================================
-// 8. MIS CURSOS / BIBLIOTECA DE LIBROS (COURSEBOOKS)
+// 8. BIBLIOTECA PERSONAL DE LIBROS (LIBRARY BOOKS)
 // ============================================================================
 
-export async function createCourseBookAction(
-  rawInput: unknown
-): Promise<ActionResponse<{ id: string; title: string }>> {
-  try {
-    const validated = courseBookSchema.parse(rawInput);
-    const user = await getCurrentUser();
+async function resolveActionUserId(explicitUserId?: string): Promise<string | null> {
+  if (explicitUserId) return explicitUserId;
+  const user = await getCurrentUser();
+  if (user) return user.id;
+  const firstUser = await prisma.user.findFirst({ select: { id: true } });
+  return firstUser?.id ?? null;
+}
 
-    const book = await prisma.courseBook.create({
-      data: {
-        userId: user?.id ?? null,
-        title: validated.title,
-        subtitle: validated.subtitle || null,
-        description: validated.description || null,
-        category: validated.category || "General",
-        subjectId: validated.subjectId || null,
-        coverColor: validated.coverColor || "#007AFF",
-        coverGradient: validated.coverGradient || "from-blue-600 via-indigo-600 to-purple-700",
-        coverIcon: validated.coverIcon || "📖",
-        coverStyle: validated.coverStyle || "editorial",
-        paperTexture: validated.paperTexture || "blank",
-        fontFamily: validated.fontFamily || "sans",
-        fontSize: validated.fontSize || "base",
-        lineHeight: validated.lineHeight || "relaxed",
-        pageLayout: validated.pageLayout || "spread",
-        pageMargins: validated.pageMargins || "normal",
-        pages: {
-          create: {
-            pageNumber: 1,
-            title: "Capítulo 1: Introducción",
-            blocksJson: JSON.stringify([
-              {
-                id: "b_" + Date.now() + "_1",
-                type: "h1",
-                content: validated.title,
-              },
-              {
-                id: "b_" + Date.now() + "_2",
-                type: "paragraph",
-                content:
-                  validated.description ||
-                  "Bienvenido a este libro. Puedes editar el contenido bloque por bloque con formato enriquecido y hojear las páginas con animación 3D.",
-              },
-              {
-                id: "b_" + Date.now() + "_3",
-                type: "callout",
-                content:
-                  "Tip Pro: Escribe / para insertar encabezados, listas, código o notas destacadas. En pantallas grandes puedes cambiar a modo libro abierto a 2 páginas.",
-                calloutIcon: "💡",
-                calloutColor: "blue",
-              },
-            ]),
-          },
-        },
+async function deleteSupabaseStorageObject(storagePath: string): Promise<void> {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey || !storagePath) return;
+
+  try {
+    const encodedPath = storagePath
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    await fetch(`${supabaseUrl}/storage/v1/object/books/${encodedPath}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
       },
-      select: { id: true, title: true },
+    });
+  } catch {
+    // No bloquear el borrado en BD si el archivo ya no existe en Storage
+  }
+}
+
+export async function createLibraryBookAction(
+  rawInput: unknown,
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string; title: string; format: string }>> {
+  try {
+    const validated = libraryBookCreateSchema.parse(rawInput);
+    const userId = await resolveActionUserId(explicitUserId);
+    if (!userId) {
+      return { success: false, error: "Debes iniciar sesión para importar libros." };
+    }
+
+    if (validated.subjectId) {
+      const subject = await prisma.subject.findUnique({
+        where: { id: validated.subjectId },
+        select: { id: true, userId: true },
+      });
+      if (!subject || (subject.userId && subject.userId !== userId)) {
+        return { success: false, error: "Materia no encontrada o sin acceso." };
+      }
+    }
+
+    const book = await prisma.libraryBook.create({
+      data: {
+        ...(validated.id ? { id: validated.id } : {}),
+        userId,
+        subjectId: validated.subjectId || null,
+        title: validated.title,
+        author: validated.author || null,
+        format: validated.format,
+        fileName: validated.fileName,
+        fileSizeBytes: validated.fileSizeBytes,
+        fileHash: validated.fileHash || null,
+        storagePath: validated.storagePath || null,
+        storageMode: validated.storageMode,
+        coverDataUrl: validated.coverDataUrl || null,
+        collectionName: validated.collectionName || null,
+        totalPages: validated.totalPages ?? null,
+        status: "UNREAD",
+      },
+      select: { id: true, title: true, format: true },
     });
 
     safeRevalidate("/books");
@@ -1013,31 +1030,64 @@ export async function createCourseBookAction(
   }
 }
 
-export async function updateCourseBookCustomizationAction(
+export async function updateLibraryBookAction(
   bookId: string,
-  rawInput: unknown
-): Promise<ActionResponse<boolean>> {
+  rawInput: unknown,
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string }>> {
   try {
-    const validated = updateCourseBookCustomizationSchema.parse(rawInput);
-
-    await prisma.courseBook.update({
+    const validated = libraryBookUpdateSchema.parse(rawInput);
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.libraryBook.findUnique({
       where: { id: bookId },
-      data: validated,
+      select: { id: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    await prisma.libraryBook.update({
+      where: { id: bookId },
+      data: {
+        ...(validated.title !== undefined ? { title: validated.title } : {}),
+        ...(validated.author !== undefined ? { author: validated.author } : {}),
+        ...(validated.subjectId !== undefined ? { subjectId: validated.subjectId || null } : {}),
+        ...(validated.status !== undefined ? { status: validated.status } : {}),
+        ...(validated.isFavorite !== undefined ? { isFavorite: validated.isFavorite } : {}),
+        ...(validated.collectionName !== undefined
+          ? { collectionName: validated.collectionName }
+          : {}),
+        ...(validated.coverDataUrl !== undefined ? { coverDataUrl: validated.coverDataUrl } : {}),
+      },
     });
 
     safeRevalidate("/books");
     safeRevalidate(`/books/${bookId}`);
-    return { success: true, data: true };
+    return { success: true, data: { id: bookId } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }
 }
 
-export async function deleteCourseBookAction(
-  bookId: string
+export async function deleteLibraryBookAction(
+  bookId: string,
+  explicitUserId?: string
 ): Promise<ActionResponse<{ id: string }>> {
   try {
-    await prisma.courseBook.delete({
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.libraryBook.findUnique({
+      where: { id: bookId },
+      select: { id: true, userId: true, storagePath: true, storageMode: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    if (existing.storageMode === "SUPABASE_CLOUD" && existing.storagePath) {
+      await deleteSupabaseStorageObject(existing.storagePath);
+    }
+
+    await prisma.libraryBook.delete({
       where: { id: bookId },
     });
 
@@ -1048,236 +1098,433 @@ export async function deleteCourseBookAction(
   }
 }
 
-export async function createBookPageAction(
+export async function updateReadingProgressAction(
   bookId: string,
-  insertAfterPageNumber?: number
-): Promise<ActionResponse<{ id: string; pageNumber: number }>> {
+  rawInput: unknown,
+  explicitUserId?: string
+): Promise<
+  ActionResponse<{
+    id: string;
+    progressPercent: number;
+    currentPage: number;
+    status: string;
+  }>
+> {
   try {
-    const existingPages = await prisma.courseBookPage.findMany({
-      where: { bookId },
-      orderBy: { pageNumber: "asc" },
-      select: { id: true, pageNumber: true },
-    });
-
-    let targetPageNumber = 1;
-
-    if (insertAfterPageNumber !== undefined && insertAfterPageNumber > 0) {
-      targetPageNumber = insertAfterPageNumber + 1;
-      // Desplazar páginas posteriores
-      for (const p of existingPages) {
-        if (p.pageNumber >= targetPageNumber) {
-          await prisma.courseBookPage.update({
-            where: { id: p.id },
-            data: { pageNumber: p.pageNumber + 1 },
-          });
-        }
-      }
-    } else {
-      const maxPage = existingPages.reduce((max, p) => Math.max(max, p.pageNumber), 0);
-      targetPageNumber = maxPage + 1;
-    }
-
-    const defaultBlocks: NotionBlock[] = [
-      {
-        id: "b_" + Date.now() + "_1",
-        type: "h2",
-        content: `Página ${targetPageNumber}`,
-      },
-      {
-        id: "b_" + Date.now() + "_2",
-        type: "paragraph",
-        content: "",
-      },
-    ];
-
-    const newPage = await prisma.courseBookPage.create({
-      data: {
-        bookId,
-        pageNumber: targetPageNumber,
-        title: `Página ${targetPageNumber}`,
-        blocksJson: JSON.stringify(defaultBlocks),
-      },
-      select: { id: true, pageNumber: true },
-    });
-
-    // Tocar fecha de actualización del libro
-    await prisma.courseBook.update({
+    const validated = readingProgressSchema.parse(rawInput);
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.libraryBook.findUnique({
       where: { id: bookId },
-      data: { updatedAt: new Date() },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        progressPercent: true,
+        currentPage: true,
+      },
     });
-
-    safeRevalidate(`/books/${bookId}`);
-    return { success: true, data: newPage };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function updateBookPageBlocksAction(
-  pageId: string,
-  rawInput: unknown
-): Promise<ActionResponse<boolean>> {
-  try {
-    const validated = updateBookPageSchema.parse(rawInput);
-
-    const dataToUpdate: Record<string, unknown> = {};
-
-    if (validated.title !== undefined) {
-      dataToUpdate.title = validated.title;
-    }
-    if (validated.isBookmarked !== undefined) {
-      dataToUpdate.isBookmarked = validated.isBookmarked;
-    }
-    if (validated.blocks !== undefined) {
-      dataToUpdate.blocksJson = JSON.stringify(validated.blocks);
-    } else if (validated.blocksJson !== undefined) {
-      dataToUpdate.blocksJson = validated.blocksJson;
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
     }
 
-    const updated = await prisma.courseBookPage.update({
-      where: { id: pageId },
-      data: dataToUpdate,
-      select: { bookId: true },
-    });
+    const nextProgress =
+      validated.progressPercent !== undefined
+        ? Math.min(100, Math.max(0, validated.progressPercent))
+        : existing.progressPercent;
 
-    await prisma.courseBook.update({
-      where: { id: updated.bookId },
-      data: { updatedAt: new Date() },
-    });
-
-    // Guardado silencioso sin revalidación de ruta para no reiniciar el árbol ni robar foco al escribir
-    return { success: true, data: true };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function togglePageBookmarkAction(
-  pageId: string
-): Promise<ActionResponse<{ isBookmarked: boolean }>> {
-  try {
-    const page = await prisma.courseBookPage.findUnique({
-      where: { id: pageId },
-      select: { isBookmarked: true, bookId: true },
-    });
-    if (!page) throw new Error("Página no encontrada");
-
-    const newStatus = !page.isBookmarked;
-    await prisma.courseBookPage.update({
-      where: { id: pageId },
-      data: { isBookmarked: newStatus },
-    });
-
-    safeRevalidate(`/books/${page.bookId}`);
-    return { success: true, data: { isBookmarked: newStatus } };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function deleteBookPageAction(
-  pageId: string
-): Promise<ActionResponse<boolean>> {
-  try {
-    const page = await prisma.courseBookPage.findUnique({
-      where: { id: pageId },
-      select: { bookId: true },
-    });
-    if (!page) throw new Error("Página no encontrada");
-
-    const totalPages = await prisma.courseBookPage.count({
-      where: { bookId: page.bookId },
-    });
-
-    if (totalPages <= 1) {
-      throw new Error("El libro debe contener al menos una página.");
+    let nextStatus = validated.status || existing.status;
+    if (!validated.status) {
+      if (nextProgress >= 99) {
+        nextStatus = "FINISHED";
+      } else if (nextProgress > 0 && existing.status === "UNREAD") {
+        nextStatus = "READING";
+      }
     }
 
-    await prisma.courseBookPage.delete({
-      where: { id: pageId },
+    const updated = await prisma.libraryBook.update({
+      where: { id: bookId },
+      data: {
+        ...(validated.lastLocation !== undefined ? { lastLocation: validated.lastLocation } : {}),
+        ...(validated.currentPage !== undefined ? { currentPage: validated.currentPage } : {}),
+        ...(validated.totalPages !== undefined ? { totalPages: validated.totalPages } : {}),
+        ...(validated.progressPercent !== undefined ? { progressPercent: nextProgress } : {}),
+        ...(validated.prefsJson !== undefined ? { prefsJson: validated.prefsJson } : {}),
+        ...(validated.readingSecondsDelta && validated.readingSecondsDelta > 0
+          ? { readingSeconds: { increment: validated.readingSecondsDelta } }
+          : {}),
+        status: nextStatus,
+        lastOpenedAt: new Date(),
+      },
+      select: {
+        id: true,
+        progressPercent: true,
+        currentPage: true,
+        status: true,
+      },
     });
 
-    // Reordenar páginas restantes (1..N)
-    const remaining = await prisma.courseBookPage.findMany({
-      where: { bookId: page.bookId },
-      orderBy: { pageNumber: "asc" },
-      select: { id: true },
-    });
-
-    for (let i = 0; i < remaining.length; i++) {
-      await prisma.courseBookPage.update({
-        where: { id: remaining[i].id },
-        data: { pageNumber: i + 1 },
-      });
-    }
-
-    safeRevalidate(`/books/${page.bookId}`);
-    return { success: true, data: true };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function generateCourseBookStructureAIAction(
-  bookId: string,
-  topic: string
-): Promise<ActionResponse<{ pagesCreated: number }>> {
-  try {
-    const book = await prisma.courseBook.findUnique({ where: { id: bookId } });
-    if (!book) throw new Error("Libro no encontrado");
-
-    let outline: Array<{ title: string; summary: string }> = [];
-
-    try {
-      const { generateContentResilient } = await import("@/lib/gemini");
-      const prompt = `
-Actúa como un autor editorial y profesor universitario estructurando un libro o curso titulado "${book.title}".
-Tema o enfoque específico: "${topic || book.description || book.title}".
-
-Genera exactamente 5 capítulos/páginas estructuradas para el libro.
-Responde ÚNICAMENTE en JSON válido con este formato:
-[
-  { "title": "Capítulo 1: ...", "summary": "Explicación breve de lo que se cubre..." }
-]
-`;
-      const resText = (await generateContentResilient(prompt)).trim();
-      const cleaned = resText.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
-      outline = JSON.parse(cleaned);
-    } catch {
-      // Fallback limpio sin IA
-      outline = [
-        { title: "Módulo 1: Fundamentos y Conceptos Clave", summary: "Introducción y bases teóricas de " + (topic || book.title) },
-        { title: "Módulo 2: Arquitectura y Componentes", summary: "Estructura principal y funcionamiento" },
-        { title: "Módulo 3: Práctica y Casos de Uso", summary: "Ejemplos aplicados paso a paso" },
-        { title: "Módulo 4: Errores Comunes y Buenas Prácticas", summary: "Optimización y prevención de fallos" },
-        { title: "Módulo 5: Proyecto Final y Conclusiones", summary: "Consolidación de todo lo aprendido" },
-      ];
-    }
-
-    const currentPagesCount = await prisma.courseBookPage.count({ where: { bookId } });
-
-    for (let i = 0; i < outline.length; i++) {
-      const pageNum = currentPagesCount + i + 1;
-      const item = outline[i];
-      const blocks: NotionBlock[] = [
-        { id: "b_" + Date.now() + "_" + i + "_1", type: "h1", content: item.title },
-        { id: "b_" + Date.now() + "_" + i + "_2", type: "paragraph", content: item.summary },
-        { id: "b_" + Date.now() + "_" + i + "_3", type: "callout", content: "Objetivo de aprendizaje: Dominar los principios de esta sección.", calloutIcon: "🎯", calloutColor: "purple" },
-        { id: "b_" + Date.now() + "_" + i + "_4", type: "paragraph", content: "" },
-      ];
-
-      await prisma.courseBookPage.create({
+    if (
+      (validated.readingSecondsDelta && validated.readingSecondsDelta > 0) ||
+      (validated.pagesReadDelta && validated.pagesReadDelta > 0)
+    ) {
+      await prisma.bookReadingSession.create({
         data: {
           bookId,
-          pageNumber: pageNum,
-          title: item.title,
-          blocksJson: JSON.stringify(blocks),
+          userId: existing.userId,
+          durationSeconds: validated.readingSecondsDelta ?? 0,
+          pagesRead: validated.pagesReadDelta ?? 0,
         },
       });
     }
 
-    safeRevalidate(`/books/${bookId}`);
-    return { success: true, data: { pagesCreated: outline.length } };
+    safeRevalidate("/books");
+    return { success: true, data: updated };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function getBookHighlightsAction(
+  bookId: string
+): Promise<
+  Array<{
+    id: string;
+    color: string;
+    quote: string;
+    note: string | null;
+    chapterLabel: string | null;
+    pageNumber: number | null;
+  }>
+> {
+  const userId = await resolveActionUserId();
+  const book = await prisma.libraryBook.findUnique({
+    where: { id: bookId },
+    select: { id: true, userId: true },
+  });
+  if (!book || (userId && book.userId !== userId)) return [];
+  return prisma.bookHighlight.findMany({
+    where: { bookId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      color: true,
+      quote: true,
+      note: true,
+      chapterLabel: true,
+      pageNumber: true,
+    },
+  });
+}
+
+export async function createBookHighlightAction(
+  rawInput: unknown,
+  explicitUserId?: string
+): Promise<
+  ActionResponse<{
+    id: string;
+    bookId: string;
+    color: string;
+    quote: string;
+    note: string | null;
+    location: string;
+    chapterLabel: string | null;
+    pageNumber: number | null;
+    createdAt: Date;
+  }>
+> {
+  try {
+    const validated = bookHighlightCreateSchema.parse(rawInput);
+    const userId = await resolveActionUserId(explicitUserId);
+    const book = await prisma.libraryBook.findUnique({
+      where: { id: validated.bookId },
+      select: { id: true, userId: true },
+    });
+    if (!book || (userId && book.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    const highlight = await prisma.bookHighlight.create({
+      data: {
+        bookId: validated.bookId,
+        userId: book.userId,
+        color: validated.color,
+        quote: validated.quote,
+        note: validated.note || null,
+        location: validated.location,
+        chapterLabel: validated.chapterLabel || null,
+        pageNumber: validated.pageNumber ?? null,
+      },
+    });
+
+    safeRevalidate(`/books/${validated.bookId}`);
+    return { success: true, data: highlight };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function updateBookHighlightAction(
+  highlightId: string,
+  data: { note?: string | null; color?: string },
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.bookHighlight.findUnique({
+      where: { id: highlightId },
+      select: { id: true, bookId: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Subrayado no encontrado." };
+    }
+
+    const safeColor =
+      data.color && (BOOK_HIGHLIGHT_COLORS as readonly string[]).includes(data.color)
+        ? data.color
+        : undefined;
+
+    await prisma.bookHighlight.update({
+      where: { id: highlightId },
+      data: {
+        ...(data.note !== undefined ? { note: data.note } : {}),
+        ...(safeColor ? { color: safeColor } : {}),
+      },
+    });
+
+    safeRevalidate(`/books/${existing.bookId}`);
+    return { success: true, data: { id: highlightId } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteBookHighlightAction(
+  highlightId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.bookHighlight.findUnique({
+      where: { id: highlightId },
+      select: { id: true, bookId: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Subrayado no encontrado." };
+    }
+
+    await prisma.bookHighlight.delete({ where: { id: highlightId } });
+    safeRevalidate(`/books/${existing.bookId}`);
+    return { success: true, data: { id: highlightId } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function createBookBookmarkAction(
+  rawInput: unknown,
+  explicitUserId?: string
+): Promise<
+  ActionResponse<{
+    id: string;
+    bookId: string;
+    label: string;
+    location: string;
+    pageNumber: number | null;
+    createdAt: Date;
+  }>
+> {
+  try {
+    const validated = bookBookmarkCreateSchema.parse(rawInput);
+    const userId = await resolveActionUserId(explicitUserId);
+    const book = await prisma.libraryBook.findUnique({
+      where: { id: validated.bookId },
+      select: { id: true, userId: true },
+    });
+    if (!book || (userId && book.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    const bookmark = await prisma.bookBookmark.create({
+      data: {
+        bookId: validated.bookId,
+        userId: book.userId,
+        label: validated.label,
+        location: validated.location,
+        pageNumber: validated.pageNumber ?? null,
+      },
+    });
+
+    safeRevalidate(`/books/${validated.bookId}`);
+    return { success: true, data: bookmark };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteBookBookmarkAction(
+  bookmarkId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.bookBookmark.findUnique({
+      where: { id: bookmarkId },
+      select: { id: true, bookId: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false, error: "Marcador no encontrado." };
+    }
+
+    await prisma.bookBookmark.delete({ where: { id: bookmarkId } });
+    safeRevalidate(`/books/${existing.bookId}`);
+    return { success: true, data: { id: bookmarkId } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function sendQuoteToNoteAction(
+  bookId: string,
+  quote: string,
+  options?: {
+    targetNoteId?: string;
+    newNoteTitle?: string;
+    subjectId?: string;
+    pageNumber?: number | null;
+    chapterLabel?: string | null;
+  },
+  explicitUserId?: string
+): Promise<ActionResponse<{ noteId: string; subjectId: string }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const book = await prisma.libraryBook.findUnique({
+      where: { id: bookId },
+      select: { id: true, userId: true, title: true, subjectId: true },
+    });
+    if (!book || (userId && book.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    const locText = [
+      options?.chapterLabel ? options.chapterLabel : null,
+      options?.pageNumber ? `Pág. ${options.pageNumber}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    const quoteHtml = `<blockquote><p>${quote.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p></blockquote><p><em>— ${book.title}${locText ? ` (${locText})` : ""}</em></p>`;
+
+    if (options?.targetNoteId) {
+      const note = await prisma.notePage.findUnique({
+        where: { id: options.targetNoteId },
+        include: { subject: { select: { id: true, userId: true } } },
+      });
+      if (!note || (userId && note.subject.userId && note.subject.userId !== userId)) {
+        return { success: false, error: "Apunte destino no encontrado." };
+      }
+      const nextContent = note.freeContent
+        ? `${note.freeContent}\n${quoteHtml}`
+        : quoteHtml;
+      await prisma.notePage.update({
+        where: { id: note.id },
+        data: { freeContent: nextContent },
+      });
+      safeRevalidate(`/subjects/${note.subjectId}`);
+      safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
+      return { success: true, data: { noteId: note.id, subjectId: note.subjectId } };
+    }
+
+    const targetSubjectId = options?.subjectId || book.subjectId;
+    if (!targetSubjectId) {
+      return {
+        success: false,
+        error: "Vincula el libro a una materia o selecciona un apunte destino.",
+      };
+    }
+
+    const created = await prisma.notePage.create({
+      data: {
+        subjectId: targetSubjectId,
+        title: options?.newNoteTitle?.trim() || `Citas de ${book.title}`,
+        studyMethod: "FREE",
+        freeContent: quoteHtml,
+      },
+      select: { id: true, subjectId: true },
+    });
+
+    safeRevalidate(`/subjects/${created.subjectId}`);
+    return { success: true, data: { noteId: created.id, subjectId: created.subjectId } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function createFlashcardFromBookAction(
+  bookId: string,
+  quote: string,
+  answerOrExplanation?: string,
+  subjectIdOverride?: string,
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string; subjectId: string }>> {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const book = await prisma.libraryBook.findUnique({
+      where: { id: bookId },
+      select: { id: true, userId: true, title: true, subjectId: true },
+    });
+    if (!book || (userId && book.userId !== userId)) {
+      return { success: false, error: "Libro no encontrado." };
+    }
+
+    const targetSubjectId = subjectIdOverride || book.subjectId;
+    if (!targetSubjectId) {
+      return {
+        success: false,
+        error: "Vincula este libro a una materia para crear tarjetas de estudio.",
+      };
+    }
+
+    const card = await prisma.flashcard.create({
+      data: {
+        userId: book.userId,
+        subjectId: targetSubjectId,
+        topic: book.title.slice(0, 80),
+        question: `¿Qué explica o significa este fragmento de "${book.title}"?\n\n"${quote.slice(0, 320)}"`,
+        answer: answerOrExplanation?.trim() || quote,
+        proximaFechaRepaso: getTodayIsoDate(),
+        intervaloEnDias: 1,
+      },
+      select: { id: true, subjectId: true },
+    });
+
+    safeRevalidate(`/subjects/${targetSubjectId}`);
+    return { success: true, data: card };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function askGeminiAboutSelectionAction(
+  bookTitle: string,
+  selectedText: string,
+  question?: string,
+  bookAuthor?: string | null
+): Promise<ActionResponse<{ answer: string }>> {
+  try {
+    const { generateContentResilient } = await import("@/lib/gemini");
+    const prompt = `Eres un tutor universitario claro y conciso. El estudiante está leyendo el libro "${bookTitle}"${bookAuthor ? ` de ${bookAuthor}` : ""}.
+
+Fragmento seleccionado:
+"""
+${selectedText.slice(0, 2500)}
+"""
+
+${question?.trim() ? `Pregunta del estudiante: ${question.trim()}` : "Explica este fragmento de forma clara, didáctica y universitaria en español, destacando la idea principal."}
+
+Responde en español, de forma directa, estructurada y fácil de entender.`;
+
+    const answer = await generateContentResilient(prompt);
+    return { success: true, data: { answer } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }
@@ -1329,15 +1576,13 @@ export async function startLiveClassAction(
 }
 
 export async function organizeLiveClassAction(
-  noteId: string,
-  targetBookId?: string
+  noteId: string
 ): Promise<
   ActionResponse<{
     noteId: string;
     subjectId: string;
     flashcardsCount: number;
     usedAI: boolean;
-    exportedBookId?: string;
   }>
 > {
   try {
@@ -1370,51 +1615,6 @@ export async function organizeLiveClassAction(
       },
     });
 
-    let exportedBookId: string | undefined;
-    if (targetBookId) {
-      const book = await prisma.courseBook.findUnique({
-        where: { id: targetBookId },
-        select: { id: true, userId: true },
-      });
-
-      if (book && (!user || !book.userId || book.userId === user.id)) {
-        const currentCount = await prisma.courseBookPage.count({ where: { bookId: book.id } });
-        const ts = Date.now();
-        const bodyLines = organized.cleanNotes
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean);
-
-        const blocks: NotionBlock[] = [
-          { id: `b_${ts}_h1`, type: "h1", content: note.title },
-          {
-            id: `b_${ts}_sum`,
-            type: "callout",
-            content: organized.cornellSummary,
-            calloutIcon: "✨",
-            calloutColor: "blue",
-          },
-          ...bodyLines.slice(0, 18).map((line, i) => ({
-            id: `b_${ts}_l_${i}`,
-            type: (line.startsWith("- ") || line.startsWith("* ") ? "bullet" : "paragraph") as NotionBlock["type"],
-            content: line.replace(/^[-*]\s+/, ""),
-          })),
-        ];
-
-        await prisma.courseBookPage.create({
-          data: {
-            bookId: book.id,
-            pageNumber: currentCount + 1,
-            title: note.title,
-            blocksJson: JSON.stringify(blocks),
-          },
-        });
-
-        exportedBookId = book.id;
-        safeRevalidate(`/books/${book.id}`);
-      }
-    }
-
     safeRevalidate(`/subjects/${note.subjectId}`);
     safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
 
@@ -1425,7 +1625,6 @@ export async function organizeLiveClassAction(
         subjectId: note.subjectId,
         flashcardsCount: organized.flashcards.length,
         usedAI: organized.usedAI,
-        exportedBookId,
       },
     };
   } catch (err: unknown) {

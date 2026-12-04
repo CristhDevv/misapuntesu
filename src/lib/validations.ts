@@ -222,110 +222,86 @@ export const aiSettingsSchema = z.object({
 });
 
 // ============================================================================
-// CONSTANTES Y ESQUEMAS: MIS CURSOS / BIBLIOTECA DE LIBROS (COURSEBOOKS)
+// ============================================================================
+// CONSTANTES Y ESQUEMAS: BIBLIOTECA DE LIBROS (LIBRARY BOOKS)
 // ============================================================================
 
-export const BOOK_CATEGORIES = [
-  "General",
-  "Desarrollo de Software",
-  "Redes e Infraestructura",
-  "Diseño & UI/UX",
-  "Negocios & Startups",
-  "Ciencias & Matemáticas",
-  "Universidad & Carrera",
-  "Idiomas & Humanidades",
+export const BOOK_FORMATS = [
+  "PDF",
+  "EPUB",
+  "MOBI",
+  "AZW3",
+  "FB2",
+  "CBZ",
+  "DOCX",
+  "MD",
+  "TXT",
+  "HTML",
 ] as const;
 
-export const BOOK_COVER_STYLES = [
-  { id: "editorial", label: "Editorial", desc: "Elegante con banda de título tipográfico" },
-  { id: "minimal", label: "Minimalista", desc: "Superficie limpia y tipografía elegante" },
-  { id: "technical", label: "Técnico", desc: "Cuadrícula técnica y metadatos modernos" },
-  { id: "leather", label: "Clásico", desc: "Textura con relieve y lomo tradicional" },
-] as const;
+export type BookFormat = (typeof BOOK_FORMATS)[number];
 
-export const BOOK_PAPER_TEXTURES = [
-  { id: "blank", label: "Blanco Puro", desc: "Lienzo limpio moderno", bg: "bg-white text-[#1C1C1E]" },
-  { id: "sepia", label: "Crema Editorial", desc: "Tono cálido descansador para la vista", bg: "bg-[#FBF0D9] text-[#2C2416]" },
-  { id: "dotted", label: "Punteado (Bullet)", desc: "Guías sutiles para apuntes y diagramas", bg: "bg-white text-[#1C1C1E] bg-[radial-gradient(#d1d5db_1px,transparent_1px)] [background-size:16px_16px]" },
-  { id: "grid", label: "Cuadriculado", desc: "Hoja técnica matemática", bg: "bg-white text-[#1C1C1E] bg-[linear-gradient(to_right,#f3f4f6_1px,transparent_1px),linear-gradient(to_bottom,#f3f4f6_1px,transparent_1px)] [background-size:20px_20px]" },
-  { id: "lined", label: "Rayado Clásico", desc: "Líneas de cuaderno escolar", bg: "bg-white text-[#1C1C1E] bg-[linear-gradient(to_bottom,#e5e7eb_1px,transparent_1px)] [background-size:100%_28px]" },
-  { id: "dark", label: "Oscuro OLED", desc: "Modo nocturno de alta inmersión", bg: "bg-[#18181B] text-[#F4F4F5]" },
-] as const;
+export const BOOK_STATUSES = ["UNREAD", "READING", "FINISHED"] as const;
+export type BookStatus = (typeof BOOK_STATUSES)[number];
 
-export const BOOK_COVER_GRADIENTS = [
-  { id: "from-blue-600 via-indigo-600 to-purple-700", name: "Azul Real", preview: "from-blue-600 via-indigo-600 to-purple-700" },
-  { id: "from-emerald-600 via-teal-600 to-cyan-700", name: "Esmeralda", preview: "from-emerald-600 via-teal-600 to-cyan-700" },
-  { id: "from-amber-500 via-orange-600 to-red-600", name: "Puesta de Sol", preview: "from-amber-500 via-orange-600 to-red-600" },
-  { id: "from-pink-500 via-rose-600 to-purple-700", name: "Frambuesa", preview: "from-pink-500 via-rose-600 to-purple-700" },
-  { id: "from-zinc-800 via-neutral-900 to-black", name: "Negro Obsidiana", preview: "from-zinc-800 via-neutral-900 to-black" },
-  { id: "from-indigo-800 via-violet-900 to-slate-950", name: "Medianoche", preview: "from-indigo-800 via-violet-900 to-slate-950" },
-] as const;
+export const BOOK_HIGHLIGHT_COLORS = ["yellow", "green", "blue", "pink", "purple"] as const;
+export type BookHighlightColor = (typeof BOOK_HIGHLIGHT_COLORS)[number];
 
-export const NOTION_BLOCK_TYPES = [
-  { type: "paragraph", label: "Texto", icon: "Type", shortcut: "/p", desc: "Empieza a escribir texto enriquecido con formato" },
-  { type: "h1", label: "Título Grande (H1)", icon: "Heading1", shortcut: "/h1", desc: "Encabezado principal de sección" },
-  { type: "h2", label: "Título Mediano (H2)", icon: "Heading2", shortcut: "/h2", desc: "Subtítulo de sección" },
-  { type: "h3", label: "Título Pequeño (H3)", icon: "Heading3", shortcut: "/h3", desc: "Apartado o punto específico" },
-  { type: "todo", label: "Lista de Tareas", icon: "CheckSquare", shortcut: "/todo", desc: "Checklist interactivo con casillas animadas" },
-  { type: "bullet", label: "Lista con Viñetas", icon: "List", shortcut: "/bullet", desc: "Lista simple de puntos clave" },
-  { type: "numbered", label: "Lista Numerada", icon: "ListOrdered", shortcut: "/num", desc: "Paso a paso ordenado secuencial" },
-  { type: "callout", label: "Destacado (Callout)", icon: "AlertCircle", shortcut: "/callout", desc: "Cuadro de énfasis con emoji y fondo suave" },
-  { type: "quote", label: "Cita Editorial", icon: "Quote", shortcut: "/quote", desc: "Frase memorable o referencia teórica" },
-  { type: "code", label: "Bloque de Código", icon: "Code", shortcut: "/code", desc: "Snippet técnico con selector de lenguaje" },
-  { type: "divider", label: "Separador Divisor", icon: "Minus", shortcut: "/div", desc: "Línea visual para separar temas" },
-] as const;
+export const BOOK_STORAGE_MODES = ["SUPABASE_CLOUD", "LOCAL_INDEXEDDB"] as const;
+export type BookStorageMode = (typeof BOOK_STORAGE_MODES)[number];
 
-export const notionBlockSchema = z.object({
-  id: z.string(),
-  type: z.enum([
-    "h1",
-    "h2",
-    "h3",
-    "paragraph",
-    "todo",
-    "bullet",
-    "numbered",
-    "callout",
-    "quote",
-    "code",
-    "divider",
-  ]),
-  content: z.string().default(""),
-  checked: z.boolean().optional(),
-  language: z.string().optional(),
-  calloutIcon: z.string().optional(),
-  calloutColor: z.string().optional(),
-  textColor: z.string().optional(),
-  bgColor: z.string().optional(),
+export const libraryBookCreateSchema = z.object({
+  id: z.string().trim().min(1).max(64).optional(),
+  title: z.string().trim().min(1, "El título del libro es obligatorio").max(200),
+  author: z.string().trim().max(160).optional().nullable(),
+  format: z.enum(BOOK_FORMATS),
+  fileName: z.string().trim().min(1).max(260),
+  fileSizeBytes: z.number().int().min(1),
+  fileHash: z.string().trim().max(128).optional().nullable(),
+  storagePath: z.string().trim().max(500).optional().nullable(),
+  storageMode: z.enum(BOOK_STORAGE_MODES).default("SUPABASE_CLOUD"),
+  coverDataUrl: z.string().max(400_000).optional().nullable(),
+  subjectId: z.string().trim().optional().nullable(),
+  collectionName: z.string().trim().max(80).optional().nullable(),
+  totalPages: z.number().int().min(1).optional().nullable(),
 });
 
-export type NotionBlock = z.infer<typeof notionBlockSchema>;
-
-export const courseBookSchema = z.object({
-  title: z.string().trim().min(1, "El título del libro/curso es obligatorio").max(140),
-  subtitle: z.string().trim().max(180).optional().nullable(),
-  description: z.string().trim().max(1000).optional().nullable(),
-  category: z.string().default("General"),
-  subjectId: z.string().optional().nullable(),
-  coverColor: z.string().default("#007AFF"),
-  coverGradient: z.string().default("from-blue-600 via-indigo-600 to-purple-700"),
-  coverIcon: z.string().default("📖"),
-  coverStyle: z.enum(["minimal", "editorial", "technical", "leather"]).default("editorial"),
-  paperTexture: z.enum(["blank", "sepia", "dotted", "grid", "lined", "dark"]).default("blank"),
-  fontFamily: z.enum(["sans", "serif", "mono"]).default("sans"),
-  fontSize: z.enum(["sm", "base", "lg", "xl"]).default("base"),
-  lineHeight: z.enum(["compact", "relaxed", "loose"]).default("relaxed"),
-  pageLayout: z.enum(["single", "spread"]).default("spread"),
-  pageMargins: z.enum(["narrow", "normal", "wide"]).default("normal"),
+export const libraryBookUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  author: z.string().trim().max(160).optional().nullable(),
+  subjectId: z.string().trim().optional().nullable(),
+  status: z.enum(BOOK_STATUSES).optional(),
+  isFavorite: z.boolean().optional(),
+  collectionName: z.string().trim().max(80).optional().nullable(),
+  coverDataUrl: z.string().max(400_000).optional().nullable(),
 });
 
-export const updateCourseBookCustomizationSchema = courseBookSchema.partial();
+export const readingProgressSchema = z.object({
+  lastLocation: z.string().max(2000).optional().nullable(),
+  currentPage: z.number().int().min(1).optional(),
+  totalPages: z.number().int().min(1).optional().nullable(),
+  progressPercent: z.number().min(0).max(100).optional(),
+  readingSecondsDelta: z.number().int().min(0).max(86400).optional(),
+  pagesReadDelta: z.number().int().min(0).max(5000).optional(),
+  prefsJson: z.string().max(4000).optional(),
+  status: z.enum(BOOK_STATUSES).optional(),
+});
 
-export const updateBookPageSchema = z.object({
-  title: z.string().optional().nullable(),
-  blocks: z.array(notionBlockSchema).optional(),
-  blocksJson: z.string().optional(),
-  isBookmarked: z.boolean().optional(),
+export const bookHighlightCreateSchema = z.object({
+  bookId: z.string().min(1),
+  color: z.enum(BOOK_HIGHLIGHT_COLORS).default("yellow"),
+  quote: z.string().trim().min(1, "El texto subrayado es obligatorio").max(10000),
+  note: z.string().trim().max(4000).optional().nullable(),
+  location: z.string().min(1).max(2000),
+  chapterLabel: z.string().trim().max(200).optional().nullable(),
+  pageNumber: z.number().int().min(1).optional().nullable(),
+});
+
+export const bookBookmarkCreateSchema = z.object({
+  bookId: z.string().min(1),
+  label: z.string().trim().min(1).max(200),
+  location: z.string().min(1).max(2000),
+  pageNumber: z.number().int().min(1).optional().nullable(),
 });
 
 // ============================================================================

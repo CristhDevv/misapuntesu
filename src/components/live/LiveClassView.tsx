@@ -62,12 +62,6 @@ interface LiveClassViewProps {
       color: string;
     };
   };
-  books: Array<{
-    id: string;
-    title: string;
-    coverIcon: string;
-    subjectId: string | null;
-  }>;
 }
 
 const TAG_META: Record<
@@ -151,7 +145,7 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function LiveClassView({ note, books }: LiveClassViewProps) {
+export function LiveClassView({ note }: LiveClassViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -193,10 +187,6 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
 
   // Modal finalizar y organizar
   const [showFinishModal, setShowFinishModal] = useState(false);
-  const [selectedBookId, setSelectedBookId] = useState<string>(() => {
-    const linked = books.find((b) => b.subjectId === note.subjectId);
-    return linked?.id || "";
-  });
   const [isOrganizing, setIsOrganizing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
 
@@ -450,7 +440,7 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
         attachmentsJson: JSON.stringify(slides),
       });
 
-      const res = await organizeLiveClassAction(note.id, selectedBookId || undefined);
+      const res = await organizeLiveClassAction(note.id);
       if (!res.success) {
         setFinishError(res.error);
         setIsOrganizing(false);
@@ -463,11 +453,7 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
         // Ignore
       }
 
-      if (res.data.exportedBookId) {
-        router.push(`/books/${res.data.exportedBookId}`);
-      } else {
-        router.push(`/subjects/${res.data.subjectId}?noteId=${res.data.noteId}`);
-      }
+      router.push(`/subjects/${res.data.subjectId}?noteId=${res.data.noteId}`);
       router.refresh();
     } catch {
       setFinishError("No se pudo organizar la clase. Intenta de nuevo.");
@@ -921,27 +907,6 @@ export function LiveClassView({ note, books }: LiveClassViewProps) {
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {books.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#3A3A3C] flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#007AFF]" />
-                  <span>¿Enviar también como hoja nueva a un Libro? (opcional)</span>
-                </label>
-                <select
-                  value={selectedBookId}
-                  onChange={(e) => setSelectedBookId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-2xl bg-[#F2F2F7] text-xs font-medium outline-none"
-                >
-                  <option value="">Solo guardar en Apuntes de la materia</option>
-                  {books.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.coverIcon} {b.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             {finishError && (
               <p className="text-xs font-medium text-[#D70015] bg-[#FF3B30]/10 px-3 py-2 rounded-xl">
