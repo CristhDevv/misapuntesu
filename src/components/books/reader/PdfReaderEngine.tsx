@@ -465,6 +465,13 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
       },
     }));
 
+    useEffect(() => {
+      if (currentPage !== prevPageRef.current) {
+        setPageDirection(currentPage > prevPageRef.current ? "next" : "prev");
+        prevPageRef.current = currentPage;
+      }
+    }, [currentPage]);
+
     const theme = THEME_STYLES[prefs.theme];
 
     if (error) {
@@ -484,13 +491,6 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
     }
 
     // Virtualización ±2 páginas en modo scroll
-    useEffect(() => {
-      if (currentPage !== prevPageRef.current) {
-        setPageDirection(currentPage > prevPageRef.current ? "next" : "prev");
-        prevPageRef.current = currentPage;
-      }
-    }, [currentPage]);
-
     const visiblePages: number[] = [];
     if (prefs.layout === "scroll") {
       const start = Math.max(1, currentPage - 2);
