@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent, Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -183,7 +183,7 @@ export function RichTextEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
-    shouldRerenderOnTransaction: true,
+    shouldRerenderOnTransaction: false,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
@@ -295,6 +295,11 @@ export function RichTextEditor({
     const next = Math.min(6, Math.max(0, current + delta));
     editor.chain().focus().updateAttributes(typeName, { indent: next }).run();
   };
+
+  // El estado reactivo de la barra vive en ToolbarStateSync para que <EditorContent>
+  // nunca se re-renderice durante una selección rápida con el mouse.
+  const [toolbarTick, setToolbarTick] = useState(0);
+  void toolbarTick;
 
   const currentHeadingValue = editor.isActive("heading", { level: 1 })
     ? "h1"
@@ -1034,6 +1039,48 @@ export function RichTextEditor({
 
       {/* Área Editable */}
       <EditorContent editor={editor} />
+      <ToolbarStateBridge editor={editor} onSync={() => setToolbarTick((t) => (t + 1) % 10000)} />
     </div>
   );
+}
+
+function ToolbarStateBridge({ editor, onSync }: { editor: Editor; onSync: () => void }) {
+  const snapshot = useEditorState({
+    editor,
+    selector: (ctx) => ({
+      bold: ctx.editor.isActive("bold"),
+      italic: ctx.editor.isActive("italic"),
+      underline: ctx.editor.isActive("underline"),
+      strike: ctx.editor.isActive("strike"),
+      h1: ctx.editor.isActive("heading", { level: 1 }),
+      h2: ctx.editor.isActive("heading", { level: 2 }),
+      h3: ctx.editor.isActive("heading", { level: 3 }),
+      fontFamily: String(ctx.editor.getAttributes("textStyle").fontFamily || ""),
+      fontSize: String(ctx.editor.getAttributes("textStyle").fontSize || ""),
+      color: String(ctx.editor.getAttributes("textStyle").color || ""),
+      highlight: ctx.editor.isActive("highlight"),
+      alignLeft: ctx.editor.isActive({ textAlign: "left" }),
+      alignCenter: ctx.editor.isActive({ textAlign: "center" }),
+      alignRight: ctx.editor.isActive({ textAlign: "right" }),
+      alignJustify: ctx.editor.isActive({ textAlign: "justify" }),
+      bulletList: ctx.editor.isActive("bulletList"),
+      orderedList: ctx.editor.isActive("orderedList"),
+      blockquote: ctx.editor.isActive("blockquote"),
+      link: ctx.editor.isActive("link"),
+      table: ctx.editor.isActive("table"),
+      canUndo: ctx.editor.can().undo(),
+      canRedo: ctx.editor.can().redo(),
+    }),
+  });
+
+  const serialized = JSON.stringify(snapshot);
+  const prevRef = useRef(serialized);
+  useEffect(() => {
+    if (prevRef.current !== serialized) {
+      prevRef.current = serialized;
+      onSync();
+    }
+  }, [serialized, onSync]);
+
+  return null;
 }

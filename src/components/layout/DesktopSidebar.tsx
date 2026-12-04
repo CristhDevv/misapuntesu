@@ -14,6 +14,7 @@ import {
   Library,
   LogOut,
   AudioLines,
+  PanelLeftClose,
 } from "lucide-react";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
 import { getSidebarSubjectsAction, logoutUserAction } from "@/server/actions";
@@ -22,6 +23,7 @@ interface DesktopSidebarProps {
   onOpenSearch: () => void;
   onOpenCopilot?: () => void;
   onOpenAISettings?: () => void;
+  onCollapse?: () => void;
   subjects?: Array<{ id: string; name: string; emoji: string; color: string }>;
   user?: {
     id: string;
@@ -36,6 +38,7 @@ export function DesktopSidebar({
   onOpenSearch,
   onOpenCopilot,
   onOpenAISettings,
+  onCollapse,
   subjects: initialSubjects = [],
   user = null,
 }: DesktopSidebarProps) {
@@ -109,6 +112,18 @@ export function DesktopSidebar({
               <p className="text-[10px] text-[#8E8E93] font-medium uppercase tracking-wider">Adaptativo</p>
             </div>
           </Link>
+
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              className="p-1.5 rounded-xl text-[#8E8E93] hover:text-[#1C1C1E] hover:bg-black/5 transition-colors"
+              title="Ocultar menú lateral (Ctrl+\)"
+              aria-label="Ocultar menú lateral"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Pomodoro Focus Pill */}

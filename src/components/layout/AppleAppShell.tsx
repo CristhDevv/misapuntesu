@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Sparkles, LogOut } from "lucide-react";
+import { Search, Sparkles, LogOut, PanelLeftOpen } from "lucide-react";
 import { logoutUserAction } from "@/server/actions";
 import { BottomTabBar } from "./BottomTabBar";
 import { DesktopSidebar } from "./DesktopSidebar";
@@ -69,25 +69,45 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
   const [searchOpen, setSearchOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
-  const [noteFocusMode, setNoteFocusMode] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Sincronizar Modo Enfoque en editor de apuntes
+  const updateSidebarCollapsed = (next: boolean) => {
+    setSidebarCollapsed(next);
+    try {
+      localStorage.setItem("misapuntesu_sidebar_collapsed", next ? "1" : "0");
+    } catch {}
+    window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: next }));
+  };
+
+  // Restaurar estado del sidebar y sincronizar Modo Enfoque + atajo Ctrl+\
   useEffect(() => {
-    if (!isNoteEditor) {
-      setNoteFocusMode(false);
-      return;
-    }
+    try {
+      const saved = localStorage.getItem("misapuntesu_sidebar_collapsed");
+      if (saved === "1") {
+        setSidebarCollapsed(true);
+        window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: true }));
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
     const handleToggleFocus = () => {
-      setNoteFocusMode((prev) => {
+      setSidebarCollapsed((prev) => {
         const next = !prev;
+        try {
+          localStorage.setItem("misapuntesu_sidebar_collapsed", next ? "1" : "0");
+        } catch {}
         window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: next }));
         return next;
       });
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setNoteFocusMode((prev) => {
+      if (e.key === "Escape" && isNoteEditor) {
+        setSidebarCollapsed((prev) => {
           if (!prev) return false;
+          try {
+            localStorage.setItem("misapuntesu_sidebar_collapsed", "0");
+          } catch {}
           window.dispatchEvent(new CustomEvent("misapuntesu:focus-mode-changed", { detail: false }));
           return false;
         });
@@ -101,7 +121,7 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
     };
   }, [isNoteEditor]);
 
-  // Global Shortcuts: Cmd+K (Spotlight) & Cmd+J (Copiloto)
+  // Global Shortcuts: Cmd+K (Spotlight), Cmd+J (Copiloto) & Ctrl+\ (Sidebar)
   useEffect(() => {
     if (isPublicView) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -111,6 +131,9 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
         setCopilotOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("misapuntesu:toggle-focus-mode"));
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -136,14 +159,28 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       } bg-[#F2F2F7] flex flex-row text-[#1C1C1E] antialiased`}
     >
       {/* 1. Desktop Sidebar (iPadOS / macOS style) */}
-      {!isBookReader && !(isNoteEditor && noteFocusMode) && (
+      {!isBookReader && !sidebarCollapsed && (
         <DesktopSidebar
           onOpenSearch={() => setSearchOpen(true)}
           onOpenCopilot={() => setCopilotOpen(true)}
           onOpenAISettings={() => setAiSettingsOpen(true)}
+          onCollapse={() => updateSidebarCollapsed(true)}
           subjects={subjects}
           user={user}
         />
+      )}
+
+      {/* Botón flotante para volver a mostrar el sidebar en Desktop */}
+      {!isBookReader && sidebarCollapsed && (
+        <button
+          type="button"
+          onClick={() => updateSidebarCollapsed(false)}
+          className="hidden md:inline-flex fixed top-3 left-3 z-30 items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/90 backdrop-blur-xl border border-black/10 shadow-sm text-xs font-semibold text-[#1C1C1E] hover:bg-white transition-all active:scale-95"
+          title="Mostrar menú lateral (Ctrl+\)"
+          aria-label="Mostrar menú lateral"
+        >
+          <PanelLeftOpen className="w-4 h-4 text-[#007AFF]" />
+        </button>
       )}
 
       {/* 2. Main Content Area */}
@@ -195,8 +232,8 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
             isBookReader
               ? "flex-1 w-full h-[100dvh] max-h-[100dvh] overflow-hidden p-0 max-w-none"
               : isNoteEditor
-              ? "flex-1 w-full max-w-none p-3 sm:p-5 md:p-6 pb-28 md:pb-8"
-              : "flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-12"
+              ? `flex-1 w-full max-w-none p-3 sm:p-5 md:p-6 pb-28 md:pb-8 ${sidebarCollapsed ? "md:pl-14" : ""}`
+              : `flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-12 ${sidebarCollapsed ? "md:pl-14" : ""}`
           }
         >
           {children}
