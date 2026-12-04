@@ -181,6 +181,7 @@ export function RichTextEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
+    shouldRerenderOnTransaction: true,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
@@ -353,14 +354,19 @@ export function RichTextEditor({
         : "text-[#3A3A3C] hover:bg-black/5 hover:text-[#1C1C1E]"
     }`;
 
+  const keepSelection = (e: React.MouseEvent) => {
+    e.preventDefault();
+  };
+
   return (
     <div className="space-y-3">
       {/* Barra de herramientas estilo Apple + Docs/Notion */}
-      <div className="sticky top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-1.5 shadow-xs space-y-1.5">
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+      <div className="sticky top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-2 shadow-xs space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {/* Deshacer / Rehacer */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().undo().run()}
             disabled={!editor.can().undo()}
             className={`${toolBtn(false)} disabled:opacity-35`}
@@ -371,6 +377,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().redo().run()}
             disabled={!editor.can().redo()}
             className={`${toolBtn(false)} disabled:opacity-35`}
@@ -427,7 +434,12 @@ export function RichTextEditor({
             title="Tamaño de fuente"
             value={FONT_SIZES.includes(currentFontSize) ? currentFontSize : "15px"}
             onChange={(e) => {
-              editor.chain().focus().setMark("textStyle", { fontSize: e.target.value }).run();
+              const currentAttrs = editor.getAttributes("textStyle");
+              editor
+                .chain()
+                .focus()
+                .setMark("textStyle", { ...currentAttrs, fontSize: e.target.value })
+                .run();
             }}
             className="h-[30px] px-1.5 rounded-lg bg-white border border-black/10 text-xs font-medium text-[#1C1C1E] focus:outline-hidden shrink-0"
           >
@@ -443,37 +455,45 @@ export function RichTextEditor({
           {/* Negrita, Cursiva, Subrayado, Tachado */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleBold().run()}
             className={toolBtn(editor.isActive("bold"))}
             title="Negrita (Ctrl+B)"
             aria-label="Negrita"
+            aria-pressed={editor.isActive("bold")}
           >
             <Bold className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleItalic().run()}
             className={toolBtn(editor.isActive("italic"))}
             title="Cursiva (Ctrl+I)"
             aria-label="Cursiva"
+            aria-pressed={editor.isActive("italic")}
           >
             <Italic className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleUnderline().run()}
             className={toolBtn(editor.isActive("underline"))}
             title="Subrayado (Ctrl+U)"
             aria-label="Subrayado"
+            aria-pressed={editor.isActive("underline")}
           >
             <UnderlineIcon className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleStrike().run()}
             className={toolBtn(editor.isActive("strike"))}
             title="Tachado (Ctrl+Shift+S)"
             aria-label="Tachado"
+            aria-pressed={editor.isActive("strike")}
           >
             <Strikethrough className="w-3.5 h-3.5" />
           </button>
@@ -483,6 +503,7 @@ export function RichTextEditor({
           {/* Color de texto y Resaltado */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => setActivePopover(activePopover === "color" ? null : "color")}
             className={toolBtn(activePopover === "color" || Boolean(editor.getAttributes("textStyle").color))}
             title="Color de texto"
@@ -492,6 +513,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => setActivePopover(activePopover === "highlight" ? null : "highlight")}
             className={toolBtn(activePopover === "highlight" || editor.isActive("highlight"))}
             title="Color de resaltado"
@@ -505,6 +527,7 @@ export function RichTextEditor({
           {/* Alineación */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().setTextAlign("left").run()}
             className={toolBtn(editor.isActive({ textAlign: "left" }))}
             title="Alinear a la izquierda"
@@ -514,6 +537,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().setTextAlign("center").run()}
             className={toolBtn(editor.isActive({ textAlign: "center" }))}
             title="Centrar"
@@ -523,6 +547,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().setTextAlign("right").run()}
             className={toolBtn(editor.isActive({ textAlign: "right" }))}
             title="Alinear a la derecha"
@@ -532,6 +557,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().setTextAlign("justify").run()}
             className={toolBtn(editor.isActive({ textAlign: "justify" }))}
             title="Justificar"
@@ -545,6 +571,7 @@ export function RichTextEditor({
           {/* Listas y Sangría */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
             className={toolBtn(editor.isActive("bulletList"))}
             title="Lista con viñetas"
@@ -554,6 +581,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
             className={toolBtn(editor.isActive("orderedList"))}
             title="Lista numerada"
@@ -563,6 +591,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => adjustIndent(-1)}
             className={toolBtn(false)}
             title="Disminuir sangría"
@@ -572,6 +601,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => adjustIndent(1)}
             className={toolBtn(false)}
             title="Aumentar sangría"
@@ -585,6 +615,7 @@ export function RichTextEditor({
           {/* Cita, Separador, Enlace, Imagen, Tabla, Limpiar formato */}
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
             className={toolBtn(editor.isActive("blockquote"))}
             title="Bloque de cita"
@@ -594,6 +625,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().setHorizontalRule().run()}
             className={toolBtn(false)}
             title="Separador horizontal"
@@ -603,6 +635,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => {
               setLinkUrl(String(editor.getAttributes("link").href || ""));
               setActivePopover(activePopover === "link" ? null : "link");
@@ -615,6 +648,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => setActivePopover(activePopover === "image" ? null : "image")}
             className={toolBtn(activePopover === "image")}
             title="Insertar imagen"
@@ -624,6 +658,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() =>
               editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
             }
@@ -635,6 +670,7 @@ export function RichTextEditor({
           </button>
           <button
             type="button"
+            onMouseDown={keepSelection}
             onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
             className={toolBtn(false)}
             title="Limpiar formato"

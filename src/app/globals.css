@@ -67,12 +67,32 @@ button, a, input, select, textarea {
   outline: none;
   color: #1C1C1E;
   font-size: 0.9375rem;
+  font-weight: 400;
   line-height: 1.65;
   word-break: break-word;
 }
 
+.tiptap-editor-content strong,
+.tiptap-editor-content b {
+  font-weight: 700;
+}
+
+.tiptap-editor-content em,
+.tiptap-editor-content i {
+  font-style: italic;
+}
+
+.tiptap-editor-content u {
+  text-decoration: underline;
+}
+
+.tiptap-editor-content s {
+  text-decoration: line-through;
+}
+
 .tiptap-editor-content p {
   margin: 0.35rem 0;
+  font-weight: 400;
 }
 
 .tiptap-editor-content h1 {
