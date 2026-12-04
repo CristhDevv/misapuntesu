@@ -1,3 +1,11 @@
+declare module "foliate-js/overlayer.js" {
+  export class Overlayer {
+    static highlight(rects: DOMRectList | DOMRect[], options?: { color?: string }): SVGElement;
+    static underline(rects: DOMRectList | DOMRect[], options?: { color?: string }): SVGElement;
+    static outline(rects: DOMRectList | DOMRect[], options?: { color?: string }): SVGElement;
+  }
+}
+
 declare module "foliate-js/view.js" {
   export interface FoliateTOCItem {
     label: string;

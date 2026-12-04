@@ -8,6 +8,7 @@ import {
   ReaderLineHeight,
   ReaderMargins,
   ReaderLayout,
+  ReaderPageTransition,
   THEME_STYLES,
 } from "./types";
 
@@ -107,6 +108,49 @@ export function ReaderAppearancePopover({
                 </button>
               ))}
             </div>
+
+            {prefs.layout !== "scroll" && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8E8E93]">
+                    Paso de página
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChange({ pageSound: !prefs.pageSound })}
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors ${
+                      prefs.pageSound
+                        ? "bg-[#007AFF]/10 text-[#007AFF] border-[#007AFF]/30"
+                        : "bg-[#F2F2F7] text-[#8E8E93] border-transparent"
+                    }`}
+                  >
+                    {prefs.pageSound ? "🔊 Sonido hoja" : "🔇 Silencio"}
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 bg-[#F2F2F7] p-1 rounded-2xl">
+                  {(
+                    [
+                      { id: "flip", label: "Libro 3D" },
+                      { id: "slide", label: "Deslizar" },
+                      { id: "none", label: "Directo" },
+                    ] as Array<{ id: ReaderPageTransition; label: string }>
+                  ).map((tr) => (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      onClick={() => onChange({ pageTransition: tr.id })}
+                      className={`min-h-[34px] rounded-xl text-xs font-semibold transition-all ${
+                        (prefs.pageTransition || "flip") === tr.id
+                          ? "bg-white text-[#1C1C1E] shadow-2xs"
+                          : "text-[#8E8E93]"
+                      }`}
+                    >
+                      {tr.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

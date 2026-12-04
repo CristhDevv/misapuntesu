@@ -4,6 +4,7 @@ export type ReaderLineHeight = "compact" | "normal" | "relaxed";
 export type ReaderMargins = "narrow" | "normal" | "wide";
 export type ReaderAlign = "left" | "justify";
 export type ReaderLayout = "single" | "spread" | "scroll";
+export type ReaderPageTransition = "flip" | "slide" | "none";
 
 export interface ReaderPrefs {
   theme: ReaderTheme;
@@ -13,6 +14,8 @@ export interface ReaderPrefs {
   margins: ReaderMargins;
   textAlign: ReaderAlign;
   layout: ReaderLayout;
+  pageTransition: ReaderPageTransition;
+  pageSound: boolean;
   pdfZoom: number; // 0.5 .. 3.0
   pdfFitMode: "custom" | "width" | "page";
   pdfRotation: number; // 0 | 90 | 180 | 270
@@ -27,6 +30,8 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   margins: "normal",
   textAlign: "left",
   layout: "single",
+  pageTransition: "flip",
+  pageSound: false,
   pdfZoom: 1.15,
   pdfFitMode: "width",
   pdfRotation: 0,

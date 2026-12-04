@@ -122,9 +122,14 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [selection, setSelection] = useState<SelectionPayload | null>(null);
+  const [editingHighlight, setEditingHighlight] = useState<{
+    item: HighlightItem;
+    rect: { top: number; left: number };
+  } | null>(null);
   const [showTts, setShowTts] = useState(false);
   const [ttsText, setTtsText] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Modales Gemini y Enviar a Apuntes
   const [geminiOpen, setGeminiOpen] = useState(false);
@@ -267,6 +272,47 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
     []
   );
 
+  const playPageTurnSound = useCallback(() => {
+    if (!prefs.pageSound || typeof window === "undefined") return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const duration = 0.085;
+      const bufferSize = Math.floor(ctx.sampleRate * duration);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        const env = Math.sin((i / bufferSize) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * 0.14 * env;
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1800;
+      filter.Q.value = 1.1;
+      source.connect(filter);
+      filter.connect(ctx.destination);
+      source.start();
+      source.onended = () => ctx.close().catch(() => {});
+    } catch {
+      // Ignore Web Audio failures
+    }
+  }, [prefs.pageSound]);
+
+  const handlePrevPage = useCallback(() => {
+    playPageTurnSound();
+    engineRef.current?.prevPage();
+  }, [playPageTurnSound]);
+
+  const handleNextPage = useCallback(() => {
+    playPageTurnSound();
+    engineRef.current?.nextPage();
+  }, [playPageTurnSound]);
+
   const handleHighlight = async (color: string, note?: string) => {
     if (!selection) return;
     const res = await createBookHighlightAction({
@@ -290,6 +336,37 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
     }
     setSelection(null);
     window.getSelection()?.removeAllRanges();
+  };
+
+  const handleUpdateHighlight = async (
+    id: string,
+    patch: { color?: string; note?: string | null }
+  ) => {
+    const res = await updateBookHighlightAction(id, patch);
+    if (res.success) {
+      setHighlights((prev) =>
+        prev.map((h) =>
+          h.id === id
+            ? {
+                ...h,
+                color: patch.color ?? h.color,
+                note: patch.note !== undefined ? patch.note : h.note,
+              }
+            : h
+        )
+      );
+      showToast("Subrayado actualizado");
+    }
+    setEditingHighlight(null);
+  };
+
+  const handleDeleteHighlight = async (id: string) => {
+    const res = await deleteBookHighlightAction(id);
+    if (res.success) {
+      setHighlights((prev) => prev.filter((h) => h.id !== id));
+      showToast("Subrayado eliminado");
+    }
+    setEditingHighlight(null);
   };
 
   const handleAddBookmark = async () => {
@@ -568,51 +645,100 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
             Volver a Libros
           </Link>
         </div>
-      ) : isPdf ? (
-        <DynamicPdfEngine
-          ref={engineRef}
-          blob={blob}
-          prefs={prefs}
-          initialPage={book.currentPage || 1}
-          highlights={highlights}
-          onPrefsChange={handlePrefsChange}
-          onProgressChange={handleProgressChange}
-          onTocLoaded={setToc}
-          onThumbnailsUpdate={setThumbnails}
-          onTextSelect={setSelection}
-        />
-      ) : isFoliate ? (
-        <DynamicFoliateEngine
-          ref={engineRef}
-          blob={blob}
-          fileName={book.fileName}
-          format={book.format}
-          prefs={prefs}
-          initialLocation={book.lastLocation}
-          highlights={highlights}
-          onProgressChange={handleProgressChange}
-          onTocLoaded={setToc}
-          onTextSelect={setSelection}
-        />
       ) : (
-        <DynamicDocumentEngine
-          ref={engineRef}
-          blob={blob}
-          format={book.format}
-          prefs={prefs}
-          initialLocation={book.lastLocation}
-          highlights={highlights}
-          onProgressChange={handleProgressChange}
-          onTocLoaded={setToc}
-          onTextSelect={setSelection}
-        />
+        <div
+          className="flex-1 min-h-0 flex flex-col relative"
+          onTouchStart={(e) => {
+            if (e.touches.length === 1) {
+              touchStartRef.current = {
+                x: e.touches[0].clientX,
+                y: e.touches[0].clientY,
+              };
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (!touchStartRef.current || prefs.layout === "scroll") return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            const dx = t.clientX - touchStartRef.current.x;
+            const dy = t.clientY - touchStartRef.current.y;
+            touchStartRef.current = null;
+            const activeSel = window.getSelection()?.toString().trim();
+            if (activeSel) return;
+            if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              if (dx < 0) handleNextPage();
+              else handlePrevPage();
+            }
+          }}
+        >
+          {isPdf ? (
+            <DynamicPdfEngine
+              ref={engineRef}
+              blob={blob}
+              prefs={prefs}
+              initialPage={book.currentPage || 1}
+              highlights={highlights}
+              onPrefsChange={handlePrefsChange}
+              onProgressChange={handleProgressChange}
+              onTocLoaded={setToc}
+              onThumbnailsUpdate={setThumbnails}
+              onTextSelect={(sel) => {
+                if (sel) setEditingHighlight(null);
+                setSelection(sel);
+              }}
+              onHighlightClick={(item, rect) => {
+                setSelection(null);
+                setEditingHighlight({ item, rect });
+              }}
+            />
+          ) : isFoliate ? (
+            <DynamicFoliateEngine
+              ref={engineRef}
+              blob={blob}
+              fileName={book.fileName}
+              format={book.format}
+              prefs={prefs}
+              initialLocation={book.lastLocation}
+              highlights={highlights}
+              onProgressChange={handleProgressChange}
+              onTocLoaded={setToc}
+              onTextSelect={(sel) => {
+                if (sel) setEditingHighlight(null);
+                setSelection(sel);
+              }}
+              onHighlightClick={(item, rect) => {
+                setSelection(null);
+                setEditingHighlight({ item, rect });
+              }}
+            />
+          ) : (
+            <DynamicDocumentEngine
+              ref={engineRef}
+              blob={blob}
+              format={book.format}
+              prefs={prefs}
+              initialLocation={book.lastLocation}
+              highlights={highlights}
+              onProgressChange={handleProgressChange}
+              onTocLoaded={setToc}
+              onTextSelect={(sel) => {
+                if (sel) setEditingHighlight(null);
+                setSelection(sel);
+              }}
+              onHighlightClick={(item, rect) => {
+                setSelection(null);
+                setEditingHighlight({ item, rect });
+              }}
+            />
+          )}
+        </div>
       )}
 
       {/* Barra inferior de progreso */}
       <footer className="h-14 px-4 sm:px-6 flex items-center justify-between gap-4 border-t border-black/10 bg-white/80 backdrop-blur-xl text-[#1C1C1E] shrink-0">
         <button
           type="button"
-          onClick={() => engineRef.current?.prevPage()}
+          onClick={handlePrevPage}
           className="min-w-[40px] min-h-[40px] rounded-2xl flex items-center justify-center hover:bg-black/5"
           aria-label="Página anterior"
         >
@@ -696,8 +822,14 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
 
       <SelectionActionBar
         selection={selection}
-        onClose={() => setSelection(null)}
+        editingHighlight={editingHighlight}
+        onClose={() => {
+          setSelection(null);
+          setEditingHighlight(null);
+        }}
         onHighlight={handleHighlight}
+        onUpdateHighlight={handleUpdateHighlight}
+        onDeleteHighlight={handleDeleteHighlight}
         onSendToNote={() => {
           if (!selection) return;
           setNoteQuote(selection.quote);

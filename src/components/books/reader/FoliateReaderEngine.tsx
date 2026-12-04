@@ -28,6 +28,7 @@ interface FoliateReaderEngineProps {
   }) => void;
   onTocLoaded: (toc: TOCItem[]) => void;
   onTextSelect: (sel: SelectionPayload | null) => void;
+  onHighlightClick?: (item: HighlightItem, rect: { top: number; left: number }) => void;
 }
 
 function buildFoliateCss(prefs: ReaderPrefs): string {
@@ -65,11 +66,14 @@ export const FoliateReaderEngine = forwardRef<
     onProgressChange,
     onTocLoaded,
     onTextSelect,
+    onHighlightClick,
   },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewElement | null>(null);
+  const highlightsRef = useRef<HighlightItem[]>(highlights);
+  highlightsRef.current = highlights;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -82,6 +86,7 @@ export const FoliateReaderEngine = forwardRef<
         setLoading(true);
         setError(null);
         const { makeBook } = await import("foliate-js/view.js");
+        const { Overlayer } = await import("foliate-js/overlayer.js");
         const file = new File([blob], fileName, { type: blob.type });
         const book = await makeBook(file);
         if (cancelled || !hostRef.current) return;
@@ -130,7 +135,36 @@ export const FoliateReaderEngine = forwardRef<
           });
         });
 
-        // Escuchar carga de sección para inyectar estilos y detectar selección
+        // Pintado visual de subrayados en foliate-js
+        viewEl.addEventListener("draw-annotation", (e: Event) => {
+          const detail = (e as CustomEvent).detail as {
+            draw?: (func: unknown, opts?: { color?: string }) => void;
+            annotation?: { color?: string };
+          };
+          detail?.draw?.(Overlayer.highlight, {
+            color: detail.annotation?.color || "#FFD60A",
+          });
+        });
+
+        // Clic sobre un subrayado existente
+        viewEl.addEventListener("show-annotation", (e: Event) => {
+          const detail = (e as CustomEvent).detail as {
+            value?: string;
+            range?: Range;
+          };
+          if (!detail?.value || !onHighlightClick) return;
+          const found = highlightsRef.current.find((h) => h.location === detail.value);
+          if (!found) return;
+          const rangeRect = detail.range?.getBoundingClientRect();
+          const frameEl = viewEl?.shadowRoot?.querySelector("iframe");
+          const frame = frameEl?.getBoundingClientRect();
+          onHighlightClick(found, {
+            top: (frame?.top || 80) + (rangeRect?.top || 120),
+            left: (frame?.left || 120) + (rangeRect?.left || 200) + (rangeRect?.width || 0) / 2,
+          });
+        });
+
+        // Escuchar carga de sección para inyectar estilos y detectar selección (Shadow DOM + Touch)
         viewEl.addEventListener("load", (e: Event) => {
           const detail = (e as CustomEvent).detail as {
             doc?: Document;
@@ -140,7 +174,7 @@ export const FoliateReaderEngine = forwardRef<
           const doc = detail.doc;
           const secIndex = detail.index;
 
-          doc.addEventListener("mouseup", () => {
+          const emitSelection = () => {
             const sel = doc.getSelection();
             if (!sel || sel.isCollapsed) {
               onTextSelect(null);
@@ -151,7 +185,10 @@ export const FoliateReaderEngine = forwardRef<
             const range = sel.getRangeAt(0);
             const cfi = viewEl.getCFI(secIndex, range);
             const rect = range.getBoundingClientRect();
-            const frame = hostRef.current?.querySelector("iframe")?.getBoundingClientRect();
+            const frameEl =
+              (doc.defaultView?.frameElement as HTMLElement | null) ||
+              viewEl.shadowRoot?.querySelector("iframe");
+            const frame = frameEl?.getBoundingClientRect();
             onTextSelect({
               quote,
               location: cfi,
@@ -160,6 +197,16 @@ export const FoliateReaderEngine = forwardRef<
                 left: (frame?.left || 100) + rect.left + rect.width / 2,
               },
             });
+          };
+
+          doc.addEventListener("mouseup", emitSelection);
+          doc.addEventListener("touchend", () => setTimeout(emitSelection, 80));
+          doc.addEventListener("contextmenu", (ev) => {
+            const sel = doc.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim()) {
+              ev.preventDefault();
+              emitSelection();
+            }
           });
         });
 
@@ -198,6 +245,11 @@ export const FoliateReaderEngine = forwardRef<
     } else {
       viewEl.setAttribute("flow", "paginated");
       viewEl.setAttribute("max-column-count", prefs.layout === "spread" ? "2" : "1");
+    }
+    if ((prefs.pageTransition || "flip") === "none") {
+      viewEl.removeAttribute("animated");
+    } else {
+      viewEl.setAttribute("animated", "");
     }
   }, [prefs]);
 

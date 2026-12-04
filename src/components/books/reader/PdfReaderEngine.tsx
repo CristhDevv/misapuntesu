@@ -42,6 +42,7 @@ interface PdfReaderEngineProps {
   onTocLoaded: (toc: TOCItem[]) => void;
   onThumbnailsUpdate: (thumbs: Record<number, string>) => void;
   onTextSelect: (sel: SelectionPayload | null) => void;
+  onHighlightClick?: (item: HighlightItem, rect: { top: number; left: number }) => void;
 }
 
 function parsePdfHighlightLoc(loc: string): PdfHighlightLoc | null {
@@ -63,6 +64,7 @@ interface PdfPageCanvasProps {
   rotation: number;
   highlights: HighlightItem[];
   onSelect: (sel: SelectionPayload) => void;
+  onHighlightClick?: (item: HighlightItem, rect: { top: number; left: number }) => void;
   onThumbnail?: (pageNum: number, dataUrl: string) => void;
 }
 
@@ -73,6 +75,7 @@ function PdfPageCanvas({
   rotation,
   highlights,
   onSelect,
+  onHighlightClick,
   onThumbnail,
 }: PdfPageCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -167,7 +170,7 @@ function PdfPageCanvas({
     };
   }, [pdf, pageNumber, scale, rotation, onThumbnail]);
 
-  const handleMouseUp = () => {
+  const extractSelection = () => {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !containerRef.current) return;
     const text = sel.toString().trim();
@@ -198,6 +201,18 @@ function PdfPageCanvas({
     });
   };
 
+  const handleTouchEnd = () => {
+    setTimeout(extractSelection, 80);
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) {
+      e.preventDefault();
+      extractSelection();
+    }
+  };
+
   const pageHighlights = highlights
     .map((h) => ({ item: h, parsed: parsePdfHighlightLoc(h.location) }))
     .filter((x) => x.parsed && x.parsed.pageNumber === pageNumber);
@@ -205,18 +220,27 @@ function PdfPageCanvas({
   return (
     <div
       ref={containerRef}
-      onMouseUp={handleMouseUp}
+      onMouseUp={extractSelection}
+      onTouchEnd={handleTouchEnd}
+      onContextMenu={handleContextMenu}
       style={{ width: dims.width, height: dims.height }}
       className="relative bg-white shadow-lg rounded-lg overflow-hidden select-text mx-auto my-2"
     >
       <canvas ref={canvasRef} className="block" />
 
-      {/* Capa de subrayados normalizados */}
-      <div className="absolute inset-0 pointer-events-none">
+      {/* Capa de subrayados normalizados (interactivos) */}
+      <div className="absolute inset-0 pointer-events-none z-[3]">
         {pageHighlights.map(({ item, parsed }) =>
           parsed!.rects.map((r, idx) => (
             <div
               key={`${item.id}_${idx}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onHighlightClick) {
+                  const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  onHighlightClick(item, { top: box.top, left: box.left + box.width / 2 });
+                }
+              }}
               style={{
                 left: `${r.x * 100}%`,
                 top: `${r.y * 100}%`,
@@ -225,7 +249,8 @@ function PdfPageCanvas({
                 backgroundColor:
                   HIGHLIGHT_COLOR_HEX[item.color]?.bg || "rgba(255,214,10,0.38)",
               }}
-              className="absolute rounded-xs mix-blend-multiply"
+              className="absolute rounded-xs mix-blend-multiply pointer-events-auto cursor-pointer hover:opacity-80 transition-opacity"
+              title={item.note || "Clic para editar o quitar subrayado"}
             />
           ))
         )}
@@ -252,12 +277,15 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
       onTocLoaded,
       onThumbnailsUpdate,
       onTextSelect,
+      onHighlightClick,
     },
     ref
   ) {
     const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
     const [numPages, setNumPages] = useState(1);
     const [currentPage, setCurrentPage] = useState(Math.max(1, initialPage));
+    const [pageDirection, setPageDirection] = useState<"next" | "prev">("next");
+    const prevPageRef = useRef(Math.max(1, initialPage));
     const [computedScale, setComputedScale] = useState(prefs.pdfZoom || 1.15);
     const [error, setError] = useState<string | null>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
@@ -456,6 +484,13 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
     }
 
     // Virtualización ±2 páginas en modo scroll
+    useEffect(() => {
+      if (currentPage !== prevPageRef.current) {
+        setPageDirection(currentPage > prevPageRef.current ? "next" : "prev");
+        prevPageRef.current = currentPage;
+      }
+    }, [currentPage]);
+
     const visiblePages: number[] = [];
     if (prefs.layout === "scroll") {
       const start = Math.max(1, currentPage - 2);
@@ -563,23 +598,41 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
             }
           `}</style>
           <div
-            className={`flex ${
+            key={prefs.layout === "scroll" ? "scroll" : `page_${currentPage}_${prefs.layout}`}
+            className={`book-stage flex ${
               prefs.layout === "spread"
-                ? "flex-row flex-wrap items-start justify-center gap-4"
+                ? "flex-row flex-wrap items-start justify-center gap-0 relative"
                 : "flex-col items-center gap-4"
+            } ${
+              prefs.layout !== "scroll"
+                ? (prefs.pageTransition || "flip") === "flip"
+                  ? pageDirection === "next"
+                    ? "animate-book-flip-next"
+                    : "animate-book-flip-prev"
+                  : (prefs.pageTransition || "flip") === "slide"
+                  ? pageDirection === "next"
+                    ? "animate-book-slide-next"
+                    : "animate-book-slide-prev"
+                  : ""
+                : ""
             }`}
           >
-            {visiblePages.map((pageNum) => (
-              <PdfPageCanvas
-                key={pageNum}
-                pdf={pdf}
-                pageNumber={pageNum}
-                scale={computedScale}
-                rotation={prefs.pdfRotation}
-                highlights={highlights}
-                onSelect={onTextSelect}
-                onThumbnail={handleThumb}
-              />
+            {visiblePages.map((pageNum, idx) => (
+              <div key={pageNum} className="relative flex items-start">
+                {prefs.layout === "spread" && idx === 1 && (
+                  <div className="hidden md:block w-5 self-stretch my-2 book-spine-shadow pointer-events-none" />
+                )}
+                <PdfPageCanvas
+                  pdf={pdf}
+                  pageNumber={pageNum}
+                  scale={computedScale}
+                  rotation={prefs.pdfRotation}
+                  highlights={highlights}
+                  onSelect={onTextSelect}
+                  onHighlightClick={onHighlightClick}
+                  onThumbnail={handleThumb}
+                />
+              </div>
             ))}
           </div>
         </div>
