@@ -95,7 +95,7 @@ export function DeckFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={isEdit ? "Editar mazo" : "Nuevo mazo"}
@@ -104,8 +104,9 @@ export function DeckFormModal({
 
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-3xl border border-black/10 shadow-2xl p-5 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+        className="relative z-10 w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-5 sm:p-6 pb-[calc(env(safe-area-inset-bottom,12px)+16px)] sm:pb-6 space-y-4 animate-in fade-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200"
       >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-black/15 mx-auto -mt-1 mb-1" aria-hidden="true" />
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-[#1C1C1E]">
             {isEdit ? "Editar Mazo" : "Nuevo Mazo"}

@@ -174,6 +174,13 @@ export function TodayView({ data }: TodayViewProps) {
   // Bitácora rápida de errores y detalle de tarea
   const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
+  const [optimisticTasks, setOptimisticTasks] = useState<Record<string, boolean>>({});
+  const [optimisticHabits, setOptimisticHabits] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setOptimisticTasks({});
+    setOptimisticHabits({});
+  }, [data]);
 
   // Modal para agregar tarea rápida
   const [isAddingTask, setIsAddingTask] = useState(false);
@@ -202,16 +209,26 @@ export function TodayView({ data }: TodayViewProps) {
     }
   };
 
-  const handleToggleHabit = (blockId: string) => {
-    startTransition(async () => {
-      await toggleHabitCompletionAction(blockId);
+  const handleToggleHabit = async (blockId: string, currentDone: boolean) => {
+    setOptimisticHabits((prev) => ({ ...prev, [blockId]: !currentDone }));
+    const res = await toggleHabitCompletionAction(blockId);
+    if (!res?.success) {
+      setOptimisticHabits((prev) => ({ ...prev, [blockId]: currentDone }));
+      return;
+    }
+    startTransition(() => {
       router.refresh();
     });
   };
 
-  const handleToggleTask = (id: string, currentStatus: boolean) => {
-    startTransition(async () => {
-      await toggleTaskAction(id, !currentStatus);
+  const handleToggleTask = async (id: string, currentStatus: boolean) => {
+    setOptimisticTasks((prev) => ({ ...prev, [id]: !currentStatus }));
+    const res = await toggleTaskAction(id, !currentStatus);
+    if (!res?.success) {
+      setOptimisticTasks((prev) => ({ ...prev, [id]: currentStatus }));
+      return;
+    }
+    startTransition(() => {
       router.refresh();
     });
   };
@@ -456,27 +473,31 @@ export function TodayView({ data }: TodayViewProps) {
               <div className="flex flex-col sm:flex-row items-center gap-2 pt-2">
                 {isHabitOrExternal ? (
                   <>
-                    <button
-                      onClick={() => handleToggleHabit(active.id)}
-                      disabled={isPending}
-                      className={`w-full sm:flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl text-sm font-semibold transition-all active:scale-[0.98] ${
-                        active.isCompletedToday
-                          ? "bg-emerald-500 text-white shadow-xs"
-                          : "bg-orange-500 text-white hover:bg-orange-600 shadow-xs"
-                      }`}
-                    >
-                      {active.isCompletedToday ? (
-                        <>
-                          <Check className="w-4 h-4 stroke-[3]" />
-                          <span>¡Cumplido Hoy! 🎉</span>
-                        </>
-                      ) : (
-                        <>
-                          <Flame className="w-4 h-4" />
-                          <span>Completar Rutina de Hoy</span>
-                        </>
-                      )}
-                    </button>
+                    {(() => {
+                      const habitDone = optimisticHabits[active.id] ?? Boolean(active.isCompletedToday);
+                      return (
+                        <button
+                          onClick={() => handleToggleHabit(active.id, habitDone)}
+                          className={`w-full sm:flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl text-sm font-semibold transition-all active:scale-[0.98] ${
+                            habitDone
+                              ? "bg-emerald-500 text-white shadow-xs"
+                              : "bg-orange-500 text-white hover:bg-orange-600 shadow-xs"
+                          }`}
+                        >
+                          {habitDone ? (
+                            <>
+                              <Check className="w-4 h-4 stroke-[3]" />
+                              <span>¡Cumplido Hoy! 🎉</span>
+                            </>
+                          ) : (
+                            <>
+                              <Flame className="w-4 h-4" />
+                              <span>Completar Rutina de Hoy</span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })()}
 
                     {active.externalUrl && (
                       <a
@@ -601,6 +622,7 @@ export function TodayView({ data }: TodayViewProps) {
           data.upcomingTasks.filter((t) => isExamTaskType(t.type));
 
         const renderTaskCard = (task: TodayViewProps["data"]["upcomingTasks"][number]) => {
+          const isCompleted = optimisticTasks[task.id] ?? task.isCompleted;
           const countdown = getCountdownBadge(task.dueDate);
           const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
           let resourcesCount = 0;
@@ -618,13 +640,12 @@ export function TodayView({ data }: TodayViewProps) {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleToggleTask(task.id, task.isCompleted);
+                  handleToggleTask(task.id, isCompleted);
                 }}
-                disabled={isPending}
                 className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90"
-                title={task.isCompleted ? "Marcar como pendiente" : "Marcar como completada"}
+                title={isCompleted ? "Marcar como pendiente" : "Marcar como completada"}
               >
-                {task.isCompleted ? (
+                {isCompleted ? (
                   <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
                 ) : (
                   <Circle className="w-5 h-5" />
@@ -651,7 +672,7 @@ export function TodayView({ data }: TodayViewProps) {
 
                 <h4
                   className={`text-xs sm:text-sm font-semibold text-[#1C1C1E] leading-snug truncate group-hover:text-[#007AFF] transition-colors ${
-                    task.isCompleted ? "line-through text-[#8E8E93]" : ""
+                    isCompleted ? "line-through text-[#8E8E93]" : ""
                   }`}
                 >
                   {typeConfig.emoji} {task.title}
@@ -887,8 +908,9 @@ export function TodayView({ data }: TodayViewProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
+            className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-6 pb-[calc(env(safe-area-inset-bottom,12px)+16px)] sm:pb-6 space-y-4 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200"
           >
+            <div className="sm:hidden w-10 h-1 rounded-full bg-black/15 mx-auto -mt-2 mb-1" aria-hidden="true" />
             <div className="flex items-center justify-between border-b border-black/5 pb-3">
               <h3 className="text-base font-bold text-[#1C1C1E]">
                 Nueva Entrega o Parcial
@@ -1056,6 +1078,21 @@ export function TodayView({ data }: TodayViewProps) {
         onClose={() => setSelectedTask(null)}
         subjectNotes={data.subjectNotesOptions || []}
       />
+
+      {data.allSubjects.length > 0 && (
+        <button
+          type="button"
+          data-testid="mobile-fab-today"
+          aria-label="Nueva entrega o parcial"
+          onClick={() => {
+            setTaskType("HOMEWORK");
+            setIsAddingTask(true);
+          }}
+          className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,8px))] z-30 w-13 h-13 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white shadow-lg shadow-[#007AFF]/30 flex items-center justify-center active:scale-90 transition-transform"
+        >
+          <Plus className="w-6 h-6" />
+        </button>
+      )}
     </div>
   );
 }

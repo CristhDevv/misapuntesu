@@ -1189,3 +1189,25 @@ html.dark option {
   background-color: #1C1C1E;
   color: #F5F5F7;
 }
+
+/* ============================================================================
+   ERGONOMÍA TÁCTIL MÓVIL Y PREVENCIÓN DE AUTO-ZOOM EN iOS/ANDROID
+   ============================================================================ */
+
+button,
+a,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

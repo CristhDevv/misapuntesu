@@ -443,7 +443,7 @@ export function QuoteImageModal({
   return (
     <div
       data-testid="quote-image-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Tarjeta de cita para compartir"
@@ -453,7 +453,8 @@ export function QuoteImageModal({
         onClick={onClose}
       />
 
-      <div className="relative z-10 w-full max-w-lg bg-white rounded-3xl p-4 sm:p-5 shadow-2xl border border-black/5 text-[#1C1C1E] space-y-3.5 max-h-[92dvh] overflow-y-auto animate-in zoom-in-95 duration-150">
+      <div className="relative z-10 w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 pb-[calc(env(safe-area-inset-bottom,12px)+16px)] sm:pb-5 shadow-2xl border border-black/5 text-[#1C1C1E] space-y-3.5 max-h-[92dvh] overflow-y-auto animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200">
+        <div className="sm:hidden w-10 h-1 rounded-full bg-black/15 mx-auto -mt-1 mb-1" aria-hidden="true" />
         {/* Cabecera */}
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">

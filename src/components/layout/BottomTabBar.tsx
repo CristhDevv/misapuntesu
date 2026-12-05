@@ -67,6 +67,7 @@ export function BottomTabBar({
   ]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [draftIds, setDraftIds] = useState<MobileNavItemId[]>([
     ...DEFAULT_PINNED_MOBILE_TABS,
   ]);
@@ -86,6 +87,7 @@ export function BottomTabBar({
   useEffect(() => {
     setMoreOpen(false);
     setIsCustomizing(false);
+    setPendingHref(null);
   }, [pathname]);
 
   useEffect(() => {
@@ -136,13 +138,18 @@ export function BottomTabBar({
         <div className="flex items-center justify-around h-14 max-w-md mx-auto">
           {pinnedItems.map((tab) => {
             const Icon = ICON_BY_ID[tab.id];
-            const active = isMobileNavItemActive(tab.href, pathname);
+            const effectivePath = pendingHref || pathname;
+            const active = isMobileNavItemActive(tab.href, effectivePath);
             return (
               <Link
                 key={tab.id}
                 href={tab.href}
+                prefetch={true}
+                onClick={() => {
+                  if (tab.href !== pathname) setPendingHref(tab.href);
+                }}
                 data-testid={`mobile-tab-${tab.id}`}
-                className={`flex-1 flex flex-col items-center justify-center py-1 transition-all active:scale-95 ${
+                className={`flex-1 flex flex-col items-center justify-center py-1 transition-all active:scale-90 ${
                   active ? "text-[#007AFF]" : "text-[#8E8E93] hover:text-[#1C1C1E]"
                 }`}
               >
@@ -252,11 +259,16 @@ export function BottomTabBar({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {overflowItems.map((item) => {
                         const Icon = ICON_BY_ID[item.id];
-                        const active = isMobileNavItemActive(item.href, pathname);
+                        const active = isMobileNavItemActive(item.href, pendingHref || pathname);
                         return (
                           <Link
                             key={item.id}
                             href={item.href}
+                            prefetch={true}
+                            onClick={() => {
+                              setPendingHref(item.href);
+                              setMoreOpen(false);
+                            }}
                             data-testid={`more-link-${item.id}`}
                             className={`min-h-[64px] p-3.5 rounded-2xl border flex items-center gap-3 transition-all active:scale-[0.98] ${
                               active

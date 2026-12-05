@@ -406,7 +406,7 @@ export function RichTextEditor({
   };
 
   const toolBtn = (active: boolean) =>
-    `p-1.5 rounded-lg text-xs transition-all shrink-0 inline-flex items-center justify-center min-w-[30px] min-h-[30px] ${
+    `p-1.5 rounded-lg text-xs transition-all shrink-0 inline-flex items-center justify-center min-w-[34px] min-h-[38px] md:min-w-[30px] md:min-h-[30px] ${
       active
         ? "bg-[#007AFF] text-white shadow-2xs"
         : "text-[#3A3A3C] hover:bg-black/5 hover:text-[#1C1C1E]"
@@ -419,7 +419,7 @@ export function RichTextEditor({
   return (
     <div className="space-y-3">
       {/* Barra adaptable por grupos (0% scroll horizontal en escritorio y móvil) */}
-      <div className="sticky top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-2 shadow-xs space-y-1.5">
+      <div className="sticky top-[3.75rem] md:top-2 z-20 bg-[#F9F9FB]/95 backdrop-blur-xl border border-black/10 rounded-2xl p-2 shadow-xs space-y-1.5">
         {/* MÓVIL (< md): Fila esencial compacta + botón Más */}
         <div className="flex md:hidden items-center justify-between gap-1">
           <div className="flex items-center gap-0.5 min-w-0">

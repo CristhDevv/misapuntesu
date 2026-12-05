@@ -191,10 +191,18 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
   };
 
   const handleToggleFavorite = async (cardId: string) => {
+    const previous = cards.find((c) => c.id === cardId)?.isFavorite ?? false;
+    setCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, isFavorite: !previous } : c))
+    );
     const res = await toggleFlashcardFavoriteAction(cardId);
     if (res.success) {
       const updated = res.data as StudioFlashcard;
       setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } else {
+      setCards((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, isFavorite: previous } : c))
+      );
     }
   };
 
@@ -604,6 +612,19 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           {toast}
         </div>
       )}
+
+      <button
+        type="button"
+        data-testid="mobile-fab-flashcard"
+        aria-label="Nueva flashcard"
+        onClick={() => {
+          setEditingCard(null);
+          setCardModalOpen(true);
+        }}
+        className="md:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,8px))] z-30 w-13 h-13 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white shadow-lg shadow-[#007AFF]/30 flex items-center justify-center active:scale-90 transition-transform"
+      >
+        <Plus className="w-6 h-6" />
+      </button>
     </div>
   );
 }

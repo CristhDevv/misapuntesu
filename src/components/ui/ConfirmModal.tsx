@@ -39,7 +39,7 @@ export function ConfirmModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       {/* Telón de fondo con desenfoque suave (Frosted Glass) */}
       <div
         className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
@@ -48,8 +48,9 @@ export function ConfirmModal({
         }}
       />
 
-      {/* Tarjeta de Confirmación */}
-      <div className="relative w-full max-w-sm bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-black/5 z-10 animate-in zoom-in-95 duration-200 text-center">
+      {/* Tarjeta de Confirmación / Hoja inferior móvil */}
+      <div className="relative w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-6 sm:p-7 pb-[calc(env(safe-area-inset-bottom,12px)+20px)] sm:pb-7 shadow-2xl border border-black/5 z-10 animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200 text-center">
+        <div className="sm:hidden w-10 h-1 rounded-full bg-black/15 mx-auto -mt-2 mb-3" aria-hidden="true" />
         {/* Botón de cierre en esquina superior */}
         <button
           type="button"

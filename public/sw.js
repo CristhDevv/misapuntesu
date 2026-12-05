@@ -1,4 +1,4 @@
-const CACHE_NAME = "misapuntesu-static-v1";
+const CACHE_NAME = "misapuntesu-static-v2";
 const PRECACHE_ASSETS = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -39,8 +39,12 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Caché rápida para iconos y estáticos inmutables de Next.js
-  if (url.pathname.startsWith("/icons/") || url.pathname.startsWith("/_next/static/")) {
+  // Caché rápida para iconos, fondos artísticos y estáticos inmutables de Next.js
+  if (
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/quote-backgrounds/") ||
+    url.pathname.startsWith("/_next/static/")
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

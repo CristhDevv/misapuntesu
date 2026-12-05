@@ -1,6 +1,12 @@
 import crypto from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
+
+const memoizePerRequest =
+  typeof cache === "function"
+    ? cache
+    : <T extends () => Promise<AuthenticatedUser | null>>(fn: T) => fn;
 
 export const SESSION_COOKIE_NAME = "misapuntesu_session";
 const SESSION_TTL_DAYS = 30;
@@ -69,9 +75,10 @@ export async function createUserSession(userId: string): Promise<void> {
 
 /**
  * Obtiene el usuario autenticado actual a partir de la cookie de sesión.
+ * Deduplicado por petición HTTP mediante React.cache().
  * Retorna null si no hay sesión o si se invoca fuera de un request HTTP (ej. tests unitarios).
  */
-export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+async function fetchCurrentUser(): Promise<AuthenticatedUser | null> {
   try {
     const cookieStore = await cookies();
     const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -105,6 +112,8 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
     return null;
   }
 }
+
+export const getCurrentUser = memoizePerRequest(fetchCurrentUser);
 
 /**
  * Cierra la sesión actual eliminando el registro de DB y borrando la cookie.

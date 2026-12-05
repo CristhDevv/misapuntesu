@@ -2,16 +2,27 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { Search, Sparkles, PanelLeftOpen } from "lucide-react";
 import { logoutUserAction } from "@/server/actions";
 import { BottomTabBar } from "./BottomTabBar";
 import { DesktopSidebar } from "./DesktopSidebar";
-import { SpotlightSearchModal } from "./SpotlightSearchModal";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
-import { CopilotDrawer } from "../ai/CopilotDrawer";
-import { AISettingsModal } from "../ai/AISettingsModal";
 import { ThemeToggle } from "../theme/ThemeToggle";
+
+const SpotlightSearchModal = dynamic(
+  () => import("./SpotlightSearchModal").then((m) => m.SpotlightSearchModal),
+  { ssr: false }
+);
+const CopilotDrawer = dynamic(
+  () => import("../ai/CopilotDrawer").then((m) => m.CopilotDrawer),
+  { ssr: false }
+);
+const AISettingsModal = dynamic(
+  () => import("../ai/AISettingsModal").then((m) => m.AISettingsModal),
+  { ssr: false }
+);
 
 // Silenciar falsos positivos de extensiones del navegador y boundary de metadata en Turbopack
 if (typeof window !== "undefined") {
@@ -246,17 +257,23 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       )}
 
       {/* 4. Global Spotlight Search Modal */}
-      <SpotlightSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+      {searchOpen && (
+        <SpotlightSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+      )}
 
       {/* 5. Co-Piloto Flotante Gemini AI (Cmd+J / Drawer lateral) */}
-      <CopilotDrawer
-        isOpen={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-        onOpenSettings={() => setAiSettingsOpen(true)}
-      />
+      {copilotOpen && (
+        <CopilotDrawer
+          isOpen={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+          onOpenSettings={() => setAiSettingsOpen(true)}
+        />
+      )}
 
       {/* 6. Modal de Configuración Gemini AI & Notificaciones */}
-      <AISettingsModal isOpen={aiSettingsOpen} onClose={() => setAiSettingsOpen(false)} />
+      {aiSettingsOpen && (
+        <AISettingsModal isOpen={aiSettingsOpen} onClose={() => setAiSettingsOpen(false)} />
+      )}
     </div>
   );
 }

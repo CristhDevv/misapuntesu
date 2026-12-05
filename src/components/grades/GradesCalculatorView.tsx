@@ -259,6 +259,7 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="number"
+                                  inputMode="decimal"
                                   step="0.1"
                                   min="0"
                                   max="5.0"
@@ -366,6 +367,7 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     required
                     min="1"
                     max="100"
@@ -382,6 +384,7 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.1"
                     min="0"
                     max="5.0"
