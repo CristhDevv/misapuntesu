@@ -122,7 +122,10 @@ export function FlashcardFocusCarousel({
         <div className="fc-card-stage h-[360px] sm:h-[430px] w-full">
           <div
             data-pastel={theme.key}
-            onClick={() => setIsFlipped((f) => !f)}
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+              setIsFlipped((f) => !f);
+            }}
             role="button"
             tabIndex={0}
             aria-label={isFlipped ? "Voltear al frente" : "Voltear al reverso"}
@@ -130,7 +133,10 @@ export function FlashcardFocusCarousel({
           >
             {/* Frente */}
             <div
-              className={`fc-card-face rounded-3xl border-2 p-6 sm:p-8 flex flex-col justify-between ${surfaceClass}`}
+              aria-hidden={isFlipped}
+              className={`fc-card-face rounded-3xl border-2 p-6 sm:p-8 flex flex-col justify-between ${surfaceClass} ${
+                isFlipped ? "pointer-events-none z-0" : "pointer-events-auto z-10"
+              }`}
             >
               {bgImage && (
                 <>
@@ -201,6 +207,7 @@ export function FlashcardFocusCarousel({
                 {card.hint ? (
                   <button
                     type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowHint((h) => !h);
@@ -226,7 +233,10 @@ export function FlashcardFocusCarousel({
 
             {/* Reverso */}
             <div
-              className={`fc-card-face fc-card-face-back rounded-3xl border-2 p-6 sm:p-8 flex flex-col justify-between ${surfaceClass}`}
+              aria-hidden={!isFlipped}
+              className={`fc-card-face fc-card-face-back rounded-3xl border-2 p-6 sm:p-8 flex flex-col justify-between ${surfaceClass} ${
+                isFlipped ? "pointer-events-auto z-10" : "pointer-events-none z-0"
+              }`}
             >
               {bgImage && (
                 <>

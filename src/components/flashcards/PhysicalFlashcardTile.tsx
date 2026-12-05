@@ -102,8 +102,12 @@ export function PhysicalFlashcardTile({
       className="group/card fc-card-stage h-[270px] w-full select-none"
     >
       <div
-        onClick={() => setIsFlipped((prev) => !prev)}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+          setIsFlipped((prev) => !prev);
+        }}
         onKeyDown={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, input, select, textarea")) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             setIsFlipped((prev) => !prev);
@@ -121,7 +125,10 @@ export function PhysicalFlashcardTile({
       >
         {/* ==================== CARA FRONTAL ==================== */}
         <div
-          className={`fc-card-face rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-2.5 ${surfaceClass}`}
+          aria-hidden={isFlipped}
+          className={`fc-card-face rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-2.5 ${surfaceClass} ${
+            isFlipped ? "pointer-events-none z-0" : "pointer-events-auto z-10"
+          }`}
         >
           {bgImage && (
             <>
@@ -165,10 +172,36 @@ export function PhysicalFlashcardTile({
               )}
             </div>
 
-            <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="flex items-center gap-0.5 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
               <button
                 type="button"
-                onClick={() => onExpand(card)}
+                data-testid={`edit-card-front-${card.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(card);
+                }}
+                aria-label="Editar flashcard"
+                title="Editar flashcard"
+                className={`p-1.5 rounded-full transition-colors ${
+                  isDarkFace
+                    ? "text-white/75 hover:bg-white/15 hover:text-white"
+                    : "bg-white/70 text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExpand(card);
+                }}
                 aria-label="Ampliar tarjeta"
                 title="Ampliar tarjeta"
                 className={`p-1.5 rounded-full transition-colors ${
@@ -181,7 +214,11 @@ export function PhysicalFlashcardTile({
               </button>
               <button
                 type="button"
-                onClick={() => onToggleFavorite(card.id)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite(card.id);
+                }}
                 aria-label={card.isFavorite ? "Quitar de favoritas" : "Marcar favorita"}
                 className={`p-1.5 rounded-full transition-colors ${
                   card.isFavorite
@@ -234,6 +271,7 @@ export function PhysicalFlashcardTile({
               {card.hint ? (
                 <button
                   type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowHint((h) => !h);
@@ -282,7 +320,10 @@ export function PhysicalFlashcardTile({
 
         {/* ==================== CARA POSTERIOR (REVERSO) ==================== */}
         <div
-          className={`fc-card-face fc-card-face-back rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-2.5 ${surfaceClass}`}
+          aria-hidden={!isFlipped}
+          className={`fc-card-face fc-card-face-back rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-2.5 ${surfaceClass} ${
+            isFlipped ? "pointer-events-auto z-10" : "pointer-events-none z-0"
+          }`}
         >
           {bgImage && (
             <>
@@ -357,10 +398,15 @@ export function PhysicalFlashcardTile({
           <div
             className="relative z-10 flex items-center justify-between gap-2 pt-2 border-t border-black/10"
             onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
           >
             <button
               type="button"
-              onClick={() => onExpand(card)}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onExpand(card);
+              }}
               className={`min-h-[32px] px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 ${
                 isDarkFace
                   ? "bg-white/15 text-white hover:bg-white/25"
@@ -374,7 +420,12 @@ export function PhysicalFlashcardTile({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => onEdit(card)}
+                data-testid={`edit-card-back-${card.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(card);
+                }}
                 className={`p-2 rounded-xl transition-colors ${
                   isDarkFace
                     ? "text-white/80 hover:bg-white/15 hover:text-white"
@@ -387,7 +438,11 @@ export function PhysicalFlashcardTile({
               </button>
               <button
                 type="button"
-                onClick={() => onDuplicate(card.id)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDuplicate(card.id);
+                }}
                 className={`p-2 rounded-xl transition-colors ${
                   isDarkFace
                     ? "text-white/80 hover:bg-white/15 hover:text-white"
@@ -400,7 +455,11 @@ export function PhysicalFlashcardTile({
               </button>
               <button
                 type="button"
-                onClick={() => onDelete(card)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(card);
+                }}
                 className={`p-2 rounded-xl transition-colors ${
                   isDarkFace
                     ? "text-white/80 hover:bg-[#FF453A]/30 hover:text-white"
