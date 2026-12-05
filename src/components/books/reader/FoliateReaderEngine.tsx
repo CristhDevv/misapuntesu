@@ -74,6 +74,7 @@ export const FoliateReaderEngine = forwardRef<
   const viewRef = useRef<FoliateViewElement | null>(null);
   const highlightsRef = useRef<HighlightItem[]>(highlights);
   highlightsRef.current = highlights;
+  const syncedHighlightsRef = useRef<Map<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -253,19 +254,51 @@ export const FoliateReaderEngine = forwardRef<
     }
   }, [prefs]);
 
-  // Sincronizar subrayados guardados
+  // Sincronizar subrayados guardados (añadir, actualizar color y eliminar borrados)
   useEffect(() => {
     const viewEl = viewRef.current;
     if (!viewEl) return;
+
+    const prevMap = syncedHighlightsRef.current;
+    const nextMap = new Map<string, string>();
+    for (const h of highlights) {
+      if (h.location) nextMap.set(h.location, h.color);
+    }
+
+    for (const [loc] of prevMap.entries()) {
+      if (!nextMap.has(loc)) {
+        viewEl.deleteAnnotation?.({ value: loc }).catch(() => {});
+        viewEl.addAnnotation?.({ value: loc }, true).catch(() => {});
+      }
+    }
+
     for (const h of highlights) {
       if (!h.location) continue;
-      viewEl
-        .addAnnotation({
-          value: h.location,
-          color: HIGHLIGHT_COLOR_HEX[h.color]?.border || "#FFD60A",
-          note: h.note || undefined,
-        })
-        .catch(() => {});
+      const prevColor = prevMap.get(h.location);
+      if (prevColor !== h.color) {
+        if (prevColor !== undefined) {
+          viewEl.deleteAnnotation?.({ value: h.location }).catch(() => {});
+        }
+        viewEl
+          .addAnnotation({
+            value: h.location,
+            color: HIGHLIGHT_COLOR_HEX[h.color]?.border || "#FFD60A",
+            note: h.note || undefined,
+          })
+          .catch(() => {});
+      }
+    }
+
+    syncedHighlightsRef.current = nextMap;
+
+    // Limpiar selección nativa dentro de los iframes del Shadow DOM tras subrayar/borrar
+    try {
+      const contents = viewEl.renderer?.getContents?.() || [];
+      for (const c of contents) {
+        c.doc?.getSelection?.()?.removeAllRanges();
+      }
+    } catch {
+      // Ignore cross-frame selection errors
     }
   }, [highlights]);
 

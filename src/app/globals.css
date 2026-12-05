@@ -382,3 +382,90 @@ button, a, input, select, textarea {
     rgba(0, 0, 0, 0.11) 100%
   );
 }
+
+/* Physical Minimalist Library & 3D Book Volumes */
+.shelf-stage {
+  perspective: 1600px;
+}
+
+@keyframes shelfBookEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-shelf-book-enter {
+  animation: shelfBookEnter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.book-volume-3d {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 420ms ease,
+    opacity 280ms ease;
+}
+
+.group:hover .book-volume-3d,
+.book-volume-3d:hover {
+  transform: translateY(-12px) rotateY(-12deg) scale(1.03);
+}
+
+.book-volume-opening {
+  transform: translateY(-22px) rotateY(-28deg) scale(1.09) !important;
+  opacity: 0.55;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease !important;
+}
+
+.book-spine-3d {
+  transform-style: preserve-3d;
+  transform-origin: bottom center;
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 380ms ease;
+}
+
+.book-spine-3d:hover {
+  transform: translateY(-16px) translateZ(18px) rotateZ(-1.5deg);
+}
+
+.book-ribbon-sway {
+  transform-origin: top center;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .book-ribbon-sway {
+  transform: rotateZ(-6deg) translateY(2px);
+}
+
+.shelf-plank-gallery {
+  background: linear-gradient(180deg, #ffffff 0%, #f5f5f7 68%, #e4e4e9 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.95);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 18px 28px -14px rgba(0, 0, 0, 0.16),
+    0 4px 10px -4px rgba(0, 0, 0, 0.08);
+}
+
+.shelf-plank-oak {
+  background: linear-gradient(180deg, #ebd8bc 0%, #dfc49e 68%, #c7a679 100%);
+  border-top: 1px solid rgba(255, 248, 236, 0.75);
+  border-bottom: 1px solid rgba(98, 70, 35, 0.25);
+  box-shadow:
+    0 18px 28px -14px rgba(68, 45, 18, 0.24),
+    0 4px 10px -4px rgba(68, 45, 18, 0.14);
+}
+
+.shelf-plank-walnut {
+  background: linear-gradient(180deg, #74543d 0%, #5c402c 68%, #412b1c 100%);
+  border-top: 1px solid rgba(255, 230, 200, 0.22);
+  border-bottom: 1px solid rgba(20, 10, 4, 0.45);
+  box-shadow:
+    0 18px 30px -14px rgba(24, 14, 6, 0.34),
+    0 4px 12px -4px rgba(24, 14, 6, 0.22);
+}

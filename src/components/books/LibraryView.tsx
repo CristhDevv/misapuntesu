@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useTransition } from "react";
+import { useState, useMemo, useTransition, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,20 +9,29 @@ import {
   Search,
   LayoutGrid,
   List as ListIcon,
+  Library,
   Star,
-  MoreHorizontal,
   Trash2,
-  Download,
   Edit3,
   Clock,
-  Cloud,
-  HardDrive,
   Sparkles,
   Check,
   X,
 } from "lucide-react";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ImportBookModal } from "./ImportBookModal";
+import {
+  BookVolume3D,
+  BookSpine3D,
+  PhysicalShelfPlank,
+} from "./BookVolume3D";
+import {
+  chunkBooksIntoShelves,
+  groupBooksForShelves,
+  type LibraryViewMode,
+  type ShelfFinish,
+  type ShelfGroupBy,
+} from "@/lib/books/shelf-layout";
 import {
   deleteLibraryBookAction,
   updateLibraryBookAction,
@@ -105,7 +114,63 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [formatFilter, setFormatFilter] = useState<string>("ALL");
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [viewMode, setViewMode] = useState<LibraryViewMode>("shelf");
+  const [shelfFinish, setShelfFinish] = useState<ShelfFinish>("gallery");
+  const [groupBy, setGroupBy] = useState<ShelfGroupBy>("none");
+  const [perShelfCount, setPerShelfCount] = useState(5);
+  const [openingBookId, setOpeningBookId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedFinish = localStorage.getItem("misapuntesu_shelf_finish") as ShelfFinish | null;
+      if (savedFinish === "gallery" || savedFinish === "oak" || savedFinish === "walnut") {
+        setShelfFinish(savedFinish);
+      }
+      const savedView = localStorage.getItem("misapuntesu_library_view") as LibraryViewMode | null;
+      if (savedView === "shelf" || savedView === "spines" || savedView === "list") {
+        setViewMode(savedView);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+
+    const updateCols = () => {
+      const w = window.innerWidth;
+      if (w < 640) setPerShelfCount(2);
+      else if (w < 768) setPerShelfCount(3);
+      else if (w < 1024) setPerShelfCount(4);
+      else setPerShelfCount(5);
+    };
+    updateCols();
+    window.addEventListener("resize", updateCols);
+    return () => window.removeEventListener("resize", updateCols);
+  }, []);
+
+  const handleChangeShelfFinish = (finish: ShelfFinish) => {
+    setShelfFinish(finish);
+    try {
+      localStorage.setItem("misapuntesu_shelf_finish", finish);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleChangeViewMode = (mode: LibraryViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem("misapuntesu_library_view", mode);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleOpenBook = (book: LibraryBookItem) => {
+    if (openingBookId) return;
+    setOpeningBookId(book.id);
+    setTimeout(() => {
+      router.push(`/books/${book.id}`);
+    }, 230);
+  };
 
   // Importación
   const [showImportModal, setShowImportModal] = useState(false);
@@ -291,10 +356,10 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#1C1C1E]">
-              Libros
+              Mi Biblioteca
             </h1>
             <p className="text-xs text-[#8E8E93]">
-              Tu biblioteca universitaria universal · {books.length}{" "}
+              Estantería universitaria · {books.length}{" "}
               {books.length === 1 ? "libro" : "libros"}
             </p>
           </div>
@@ -469,28 +534,88 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
               ))}
             </select>
 
+            <select
+              value={groupBy}
+              onChange={(e) => setGroupBy(e.target.value as ShelfGroupBy)}
+              className="min-h-[40px] px-3 rounded-2xl bg-white border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
+              aria-label="Agrupar repisas"
+            >
+              <option value="none">Estantería continua</option>
+              <option value="subject">Repisas por materia</option>
+              <option value="status">Repisas por estado</option>
+              <option value="collection">Repisas por colección</option>
+            </select>
+
+            {viewMode !== "list" && (
+              <div
+                className="flex items-center gap-1.5 bg-white rounded-2xl px-2.5 py-1.5 border border-black/5"
+                title="Acabado de repisa"
+              >
+                {(
+                  [
+                    { id: "gallery", label: "Blanco Galería", swatch: "#FFFFFF" },
+                    { id: "oak", label: "Roble Claro", swatch: "#DFC49E" },
+                    { id: "walnut", label: "Nogal Cálido", swatch: "#5C402C" },
+                  ] as Array<{ id: ShelfFinish; label: string; swatch: string }>
+                ).map((fin) => (
+                  <button
+                    key={fin.id}
+                    type="button"
+                    data-testid={`shelf-finish-${fin.id}`}
+                    onClick={() => handleChangeShelfFinish(fin.id)}
+                    title={fin.label}
+                    aria-label={fin.label}
+                    className={`w-5 h-5 rounded-full border transition-transform ${
+                      shelfFinish === fin.id
+                        ? "ring-2 ring-[#007AFF] ring-offset-1 scale-110 border-black/25"
+                        : "border-black/15 hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: fin.swatch }}
+                  />
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center bg-white rounded-2xl p-1 border border-black/5">
               <button
                 type="button"
-                onClick={() => setViewMode("grid")}
+                data-testid="view-mode-shelf"
+                onClick={() => handleChangeViewMode("shelf")}
                 className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
-                  viewMode === "grid"
+                  viewMode === "shelf"
                     ? "bg-[#F2F2F7] text-[#1C1C1E]"
                     : "text-[#8E8E93]"
                 }`}
                 aria-label="Vista estantería"
+                title="Vista estantería"
               >
                 <LayoutGrid className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("list")}
+                data-testid="view-mode-spines"
+                onClick={() => handleChangeViewMode("spines")}
+                className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                  viewMode === "spines"
+                    ? "bg-[#F2F2F7] text-[#1C1C1E]"
+                    : "text-[#8E8E93]"
+                }`}
+                aria-label="Vista lomos"
+                title="Vista lomos"
+              >
+                <Library className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                data-testid="view-mode-list"
+                onClick={() => handleChangeViewMode("list")}
                 className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
                   viewMode === "list"
                     ? "bg-[#F2F2F7] text-[#1C1C1E]"
                     : "text-[#8E8E93]"
                 }`}
                 aria-label="Vista lista"
+                title="Vista lista"
               >
                 <ListIcon className="w-4 h-4" />
               </button>
@@ -525,156 +650,71 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
               </button>
             )}
           </div>
-        ) : viewMode === "grid" ? (
-          <section className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {filteredBooks.map((book) => (
-              <div
-                key={book.id}
-                className="group bg-white rounded-3xl p-3 border border-black/5 shadow-xs hover:shadow-md transition-all flex flex-col relative"
-              >
-                {/* Portada */}
-                <Link
-                  href={`/books/${book.id}`}
-                  className="aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-br from-[#007AFF] via-[#5856D6] to-[#AF52DE] relative mb-3 block"
-                >
-                  {book.coverDataUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={book.coverDataUrl}
-                      alt={book.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full p-3 flex flex-col justify-between text-white">
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-black/25 px-2 py-0.5 rounded-full self-start">
-                        {book.format}
+        ) : viewMode === "shelf" || viewMode === "spines" ? (
+          <section data-testid="physical-bookshelf" className="space-y-10">
+            {groupBooksForShelves(filteredBooks, groupBy).map((group) => {
+              const rowSize =
+                viewMode === "spines" ? perShelfCount * 3 : perShelfCount;
+              const rows = chunkBooksIntoShelves(group.books, rowSize);
+              return (
+                <div key={group.key} className="space-y-4">
+                  {groupBy !== "none" && (
+                    <div className="flex items-center gap-2 px-1">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-black/5 shadow-2xs text-xs font-semibold text-[#1C1C1E]">
+                        {group.emoji && <span>{group.emoji}</span>}
+                        <span>{group.label}</span>
+                        <span className="text-[#8E8E93] font-normal">
+                          ({group.books.length})
+                        </span>
                       </span>
-                      <div>
-                        <p className="text-xs font-bold line-clamp-3 leading-snug">
-                          {book.title}
-                        </p>
-                        {book.author && (
-                          <p className="text-[10px] opacity-80 truncate mt-1">
-                            {book.author}
-                          </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-8">
+                    {rows.map((rowBooks, rowIdx) => (
+                      <div key={`${group.key}_${rowIdx}`} className="relative">
+                        {viewMode === "shelf" ? (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-3 sm:px-6 items-end">
+                            {rowBooks.map((book, idx) => (
+                              <BookVolume3D
+                                key={book.id}
+                                book={book}
+                                isOpening={openingBookId === book.id}
+                                animIndex={rowIdx * rowSize + idx}
+                                openMenuId={openMenuId}
+                                setOpenMenuId={setOpenMenuId}
+                                onOpen={handleOpenBook}
+                                onToggleFavorite={handleToggleFavorite}
+                                onEdit={handleOpenEdit}
+                                onExportHighlights={handleExportHighlights}
+                                onDelete={setBookToDelete}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-4 sm:px-8 pt-16 overflow-x-auto">
+                            {rowBooks.map((book, idx) => (
+                              <BookSpine3D
+                                key={book.id}
+                                book={book}
+                                isOpening={openingBookId === book.id}
+                                animIndex={rowIdx * rowSize + idx}
+                                onOpen={handleOpenBook}
+                              />
+                            ))}
+                          </div>
                         )}
+
+                        <div className={viewMode === "shelf" ? "-mt-10 sm:-mt-10 relative z-10 pointer-events-none" : "relative z-10 pointer-events-none"}>
+                          <PhysicalShelfPlank finish={shelfFinish} />
+                        </div>
+                        {viewMode === "shelf" && <div className="h-10" />}
                       </div>
-                    </div>
-                  )}
-
-                  {/* Badge progreso */}
-                  {book.progressPercent > 0 && (
-                    <div className="absolute bottom-2 left-2 right-2 bg-black/60 backdrop-blur-sm rounded-full px-2 py-1">
-                      <div className="h-1 bg-white/30 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-white rounded-full"
-                          style={{ width: `${Math.min(100, book.progressPercent)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </Link>
-
-                {/* Info */}
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="flex items-start justify-between gap-1">
-                    <Link
-                      href={`/books/${book.id}`}
-                      className="text-sm font-semibold text-[#1C1C1E] line-clamp-2 hover:text-[#007AFF] transition-colors"
-                    >
-                      {book.title}
-                    </Link>
-                  </div>
-                  <p className="text-xs text-[#8E8E93] truncate">
-                    {book.author || book.format}
-                  </p>
-                  {book.subject && (
-                    <span className="inline-block text-[10px] font-medium text-[#3A3A3C] bg-[#F2F2F7] px-2 py-0.5 rounded-full truncate max-w-full">
-                      {book.subject.emoji} {book.subject.name}
-                    </span>
-                  )}
-                </div>
-
-                {/* Acciones inferiores */}
-                <div className="flex items-center justify-between pt-2 mt-2 border-t border-black/5">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFavorite(book)}
-                    className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
-                      book.isFavorite
-                        ? "text-[#FF9500]"
-                        : "text-[#8E8E93] hover:bg-black/5"
-                    }`}
-                    aria-label="Favorito"
-                  >
-                    <Star
-                      className="w-4 h-4"
-                      fill={book.isFavorite ? "currentColor" : "none"}
-                    />
-                  </button>
-
-                  <span
-                    className="text-[10px] text-[#8E8E93] inline-flex items-center gap-1"
-                    title={
-                      book.storageMode === "SUPABASE_CLOUD"
-                        ? "Sincronizado en nube"
-                        : "Solo en este dispositivo"
-                    }
-                  >
-                    {book.storageMode === "SUPABASE_CLOUD" ? (
-                      <Cloud className="w-3 h-3" />
-                    ) : (
-                      <HardDrive className="w-3 h-3" />
-                    )}
-                    {Math.round(book.progressPercent)}%
-                  </span>
-
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenMenuId(openMenuId === book.id ? null : book.id)
-                      }
-                      className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-[#8E8E93] hover:bg-black/5"
-                      aria-label="Más opciones"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
-                    {openMenuId === book.id && (
-                      <div className="absolute right-0 bottom-10 z-30 w-52 bg-white rounded-2xl shadow-xl border border-black/5 py-1.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(book)}
-                          className="w-full px-3.5 py-2.5 text-left flex items-center gap-2 hover:bg-[#F2F2F7] text-[#1C1C1E]"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Editar datos y materia</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleExportHighlights(book)}
-                          className="w-full px-3.5 py-2.5 text-left flex items-center gap-2 hover:bg-[#F2F2F7] text-[#1C1C1E]"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Exportar subrayados (.md)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setBookToDelete(book);
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left flex items-center gap-2 hover:bg-red-50 text-[#FF3B30]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Eliminar libro</span>
-                        </button>
-                      </div>
-                    )}
+                    ))}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         ) : (
           <section className="bg-white rounded-3xl border border-black/5 shadow-xs divide-y divide-black/5 overflow-hidden">

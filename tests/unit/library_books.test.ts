@@ -25,6 +25,11 @@ import {
   parseMeaningJson,
 } from "../../src/lib/books/quote-export";
 import {
+  getDeterministicBookStyle,
+  groupBooksForShelves,
+  chunkBooksIntoShelves,
+} from "../../src/lib/books/shelf-layout";
+import {
   getLibraryBooksList,
   getLibraryBookById,
   getBookHighlightsList,
@@ -349,4 +354,30 @@ test("Unit - Books Block B: formatHighlightsAsNoteHtml y parseMeaningJson", () =
   const fallback = parseMeaningJson("Definición en texto plano", "concepto");
   assert.equal(fallback.term, "concepto");
   assert.equal(fallback.definition, "Definición en texto plano");
+});
+
+test("Unit - Physical Library: getDeterministicBookStyle, groupBooksForShelves y chunkBooksIntoShelves", () => {
+  const s1 = getDeterministicBookStyle("id-1", "Cálculo I", 320, 2_000_000);
+  const s2 = getDeterministicBookStyle("id-1", "Cálculo I", 320, 2_000_000);
+  assert.equal(s1.spineHeightPx, s2.spineHeightPx);
+  assert.equal(s1.spineWidthPx, s2.spineWidthPx);
+  assert.ok(s1.spineHeightPx >= 198 && s1.spineHeightPx <= 233);
+  assert.ok(s1.spineWidthPx >= 38 && s1.spineWidthPx <= 56);
+
+  const sample = [
+    { id: "1", status: "READING", collectionName: "Semestre 1", subject: { id: "s1", name: "Mate", emoji: "📐" } },
+    { id: "2", status: "UNREAD", collectionName: null, subject: null },
+    { id: "3", status: "FINISHED", collectionName: "Semestre 1", subject: { id: "s1", name: "Mate", emoji: "📐" } },
+  ];
+  const bySubject = groupBooksForShelves(sample, "subject");
+  assert.equal(bySubject.length, 2);
+  assert.equal(bySubject[0].books.length, 2);
+
+  const byStatus = groupBooksForShelves(sample, "status");
+  assert.equal(byStatus.length, 3);
+
+  const chunks = chunkBooksIntoShelves(sample, 2);
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].length, 2);
+  assert.equal(chunks[1].length, 1);
 });

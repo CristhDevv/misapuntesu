@@ -145,7 +145,10 @@ export const DocumentReaderEngine = forwardRef<
     oldMarks.forEach((m) => {
       const parent = m.parentNode;
       if (!parent) return;
-      parent.replaceChild(document.createTextNode(m.textContent || ""), m);
+      while (m.firstChild) {
+        parent.insertBefore(m.firstChild, m);
+      }
+      parent.removeChild(m);
       parent.normalize();
     });
 
