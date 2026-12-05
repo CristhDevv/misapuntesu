@@ -23,6 +23,7 @@ import {
   Radio,
   AlertTriangle,
   ClipboardList,
+  Layers,
 } from "lucide-react";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
@@ -153,6 +154,10 @@ interface TodayViewProps {
       subject: { id: string; name: string; emoji: string; color: string };
       note: { id: string; title: string } | null;
     }>;
+    flashcardsSummary?: {
+      total: number;
+      dueToday: number;
+    };
   };
 }
 
@@ -513,6 +518,40 @@ export function TodayView({ data }: TodayViewProps) {
             🎉 ¡No tienes actividades pendientes en este momento! Aprovecha para repasar tus apuntes.
           </div>
         )}
+      </section>
+
+      {/* 3.5 Estudio de Flashcards (acceso directo móvil y escritorio) */}
+      <section className="space-y-2.5">
+        <Link
+          href="/flashcards"
+          className="bg-white rounded-3xl p-4 sm:p-5 border border-black/5 shadow-2xs flex items-center justify-between gap-4 hover:border-[#007AFF]/25 transition-all group"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#F5F3FF] border border-[#DDD6FE] text-[#6D28D9] flex items-center justify-center shrink-0">
+              <Layers className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#007AFF] transition-colors truncate">
+                {data.flashcardsSummary && data.flashcardsSummary.dueToday > 0
+                  ? `${data.flashcardsSummary.dueToday} ${
+                      data.flashcardsSummary.dueToday === 1
+                        ? "flashcard pendiente"
+                        : "flashcards pendientes"
+                    } por repasar hoy`
+                  : data.flashcardsSummary && data.flashcardsSummary.total > 0
+                  ? `Estudio de Flashcards · ${data.flashcardsSummary.total} tarjetas listas`
+                  : "Estudio de Flashcards"}
+              </p>
+              <p className="text-xs text-[#636366] truncate">
+                Repasa con tarjetas pastel, mazos opcionales y repaso espaciado.
+              </p>
+            </div>
+          </div>
+          <span className="min-h-[38px] px-4 rounded-2xl bg-[#007AFF]/10 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 group-hover:bg-[#007AFF] group-hover:text-white transition-colors">
+            <span>Abrir estudio</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
       </section>
 
       {/* 3.6 Repaso de errores antes del parcial */}

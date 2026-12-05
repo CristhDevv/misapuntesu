@@ -13,5 +13,6 @@ import "./phases_5_6_7.test";
 import "./task_details.test";
 import "./sessions_and_split.test";
 import "./mcp_schedule.test";
+import "./flashcards_studio.test";
 import "./rich_text.test";
 import "./qa_full_suite.test";

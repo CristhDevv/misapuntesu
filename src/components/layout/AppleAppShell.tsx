@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Sparkles, LogOut, PanelLeftOpen } from "lucide-react";
+import { Search, Sparkles, LogOut, PanelLeftOpen, Layers } from "lucide-react";
 import { logoutUserAction } from "@/server/actions";
 import { BottomTabBar } from "./BottomTabBar";
 import { DesktopSidebar } from "./DesktopSidebar";
@@ -199,6 +199,16 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
 
             <div className="flex items-center gap-1.5">
               <PomodoroWidget />
+              <Link
+                href="/flashcards"
+                className={`min-w-[36px] min-h-[36px] p-2 rounded-full hover:bg-black/5 inline-flex items-center justify-center transition-transform active:scale-90 ${
+                  pathname?.startsWith("/flashcards") ? "text-[#007AFF] bg-[#007AFF]/10" : "text-[#1C1C1E]"
+                }`}
+                title="Flashcards"
+                aria-label="Flashcards"
+              >
+                <Layers className="w-4.5 h-4.5" />
+              </Link>
               <button
                 onClick={() => setCopilotOpen(true)}
                 className="p-2 rounded-full text-indigo-600 hover:bg-black/5 transition-transform active:scale-90"

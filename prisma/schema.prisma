@@ -34,6 +34,8 @@ model User {
   errorLogs       ErrorLog[]
   mcpApiKeys      McpApiKey[]
   classSessions   ClassSession[]
+  flashcardDecks  FlashcardDeck[]
+  flashcardItems  FlashcardItem[]
 
   @@map("users")
 }
@@ -71,8 +73,10 @@ model Subject {
   tasks        TaskAssignment[]
   grades       GradeItem[]
   libraryBooks LibraryBook[]
-  errorLogs    ErrorLog[]
-  sessions     ClassSession[]
+  errorLogs      ErrorLog[]
+  sessions       ClassSession[]
+  flashcardDecks FlashcardDeck[]
+  flashcardItems FlashcardItem[]
 
   @@index([userId])
   @@map("subjects")
@@ -401,4 +405,55 @@ model ClassSession {
   @@index([subjectId, date])
   @@index([sourceNoteId])
   @@map("class_sessions")
+}
+
+// 15. Estudio Independiente de Flashcards (Mazos y Tarjetas con Colores Pastel y Materia Opcional)
+model FlashcardDeck {
+  id          String          @id @default(cuid())
+  userId      String?
+  user        User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId   String?
+  subject     Subject?        @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title       String
+  description String?
+  emoji       String          @default("🗂️")
+  color       String          @default("pearl") // pearl | sky | mint | lavender | peach | rose | lemon
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  cards       FlashcardItem[]
+
+  @@index([userId])
+  @@index([subjectId])
+  @@map("flashcard_decks")
+}
+
+model FlashcardItem {
+  id             String         @id @default(cuid())
+  userId         String?
+  user           User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deckId         String?
+  deck           FlashcardDeck? @relation(fields: [deckId], references: [id], onDelete: SetNull)
+  subjectId      String?
+  subject        Subject?       @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  front          String
+  back           String
+  hint           String?
+  color          String         @default("pearl")
+  tagsJson       String         @default("[]")
+  easeFactor     Float          @default(2.5)
+  intervalDays   Int            @default(0)
+  repetitions    Int            @default(0)
+  nextReviewDate String
+  lastReviewedAt DateTime?
+  mastered       Boolean        @default(false)
+  isFavorite     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([userId, nextReviewDate])
+  @@index([deckId])
+  @@index([subjectId])
+  @@index([color])
+  @@map("flashcard_items")
 }

@@ -17,6 +17,13 @@ import {
   parseTagsJson,
 } from "@/lib/note-links";
 import { isHtmlContent, richHtmlToPlainText, sanitizeRichHtml } from "@/lib/rich-text";
+import {
+  FLASHCARD_PASTEL_KEYS,
+  getLocalIsoDate,
+  isFlashcardDue,
+  isValidPastelKey,
+  serializeFlashcardTags,
+} from "@/lib/flashcards";
 
 interface McpToolDef {
   name: string;
@@ -619,6 +626,124 @@ const MCP_TOOLS: McpToolDef[] = [
       type: "object",
       properties: { blockId: { type: "string" } },
       required: ["blockId"],
+    },
+  },
+  {
+    name: "list_flashcard_decks",
+    description: "Lista los mazos de flashcards del estudiante (con materia opcional y conteo de tarjetas).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string", description: "Filtrar por ID de materia (opcional)" },
+      },
+    },
+  },
+  {
+    name: "create_flashcard_deck",
+    description: "Crea un nuevo mazo de flashcards con color pastel y asociación opcional a una materia.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        description: { type: "string" },
+        emoji: { type: "string" },
+        color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        subjectId: { type: ["string", "null"], description: "ID de materia opcional" },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "list_flashcards",
+    description: "Lista las flashcards del estudiante filtrando opcionalmente por materia, mazo, color pastel o pendientes de hoy.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        deckId: { type: "string" },
+        color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        dueOnly: { type: "boolean" },
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+      },
+    },
+  },
+  {
+    name: "create_flashcard",
+    description: "Crea una flashcard independiente con color pastel, pista opcional, etiquetas y asociación opcional a materia o mazo.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        front: { type: "string" },
+        back: { type: "string" },
+        hint: { type: "string" },
+        color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        subjectId: { type: ["string", "null"] },
+        deckId: { type: ["string", "null"] },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["front", "back"],
+    },
+  },
+  {
+    name: "create_flashcards_batch",
+    description: "Crea hasta 25 flashcards en lote con color pastel, materia y mazo opcionales.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: ["string", "null"] },
+        deckId: { type: ["string", "null"] },
+        defaultColor: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        cards: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              front: { type: "string" },
+              back: { type: "string" },
+              hint: { type: "string" },
+              color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+              tags: { type: "array", items: { type: "string" } },
+            },
+            required: ["front", "back"],
+          },
+        },
+      },
+      required: ["cards"],
+    },
+  },
+  {
+    name: "update_flashcard",
+    description: "Actualiza frente, reverso, pista, color pastel, materia, mazo o favorito de una flashcard.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cardId: { type: "string" },
+        front: { type: "string" },
+        back: { type: "string" },
+        hint: { type: ["string", "null"] },
+        color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        subjectId: { type: ["string", "null"] },
+        deckId: { type: ["string", "null"] },
+        tags: { type: "array", items: { type: "string" } },
+        isFavorite: { type: "boolean" },
+      },
+      required: ["cardId"],
+    },
+  },
+  {
+    name: "delete_flashcard",
+    description: "Elimina una flashcard del estudiante.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { cardId: { type: "string" } },
+      required: ["cardId"],
     },
   },
 ];
@@ -1467,6 +1592,245 @@ async function executeMcpTool(
         throw new Error("Bloque de horario no encontrado para este estudiante.");
       }
       await prisma.scheduleBlock.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "list_flashcard_decks": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      return prisma.flashcardDeck.findMany({
+        where: {
+          userId: auth.userId,
+          ...(subjectId ? { subjectId } : {}),
+        },
+        orderBy: { updatedAt: "desc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+          _count: { select: { cards: true } },
+        },
+      });
+    }
+
+    case "create_flashcard_deck": {
+      const title = String(args.title || "").trim();
+      if (!title) throw new Error("title es obligatorio.");
+
+      const subjectId = args.subjectId ? String(args.subjectId).trim() : null;
+      if (subjectId) {
+        const sub = await prisma.subject.findFirst({
+          where: { id: subjectId, userId: auth.userId },
+          select: { id: true },
+        });
+        if (!sub) throw new Error("Materia no encontrada para este estudiante.");
+      }
+
+      const color = isValidPastelKey(args.color) ? args.color : "pearl";
+      return prisma.flashcardDeck.create({
+        data: {
+          userId: auth.userId,
+          subjectId,
+          title,
+          description: args.description ? String(args.description).trim() : null,
+          emoji: args.emoji ? String(args.emoji).trim().slice(0, 8) : "🗂️",
+          color,
+        },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+          _count: { select: { cards: true } },
+        },
+      });
+    }
+
+    case "list_flashcards": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const deckId = args.deckId ? String(args.deckId) : undefined;
+      const color = isValidPastelKey(args.color) ? args.color : undefined;
+      const dueOnly = Boolean(args.dueOnly);
+      const limit = Math.min(100, Math.max(1, Number(args.limit) || 50));
+      const todayIso = getLocalIsoDate();
+
+      const cards = await prisma.flashcardItem.findMany({
+        where: {
+          userId: auth.userId,
+          ...(subjectId ? { subjectId } : {}),
+          ...(deckId ? { deckId } : {}),
+          ...(color ? { color } : {}),
+        },
+        orderBy: [{ nextReviewDate: "asc" }, { updatedAt: "desc" }],
+        take: limit,
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+          deck: { select: { id: true, title: true, emoji: true, color: true } },
+        },
+      });
+
+      return dueOnly ? cards.filter((c) => isFlashcardDue(c, todayIso)) : cards;
+    }
+
+    case "create_flashcard": {
+      const front = String(args.front || "").trim();
+      const back = String(args.back || "").trim();
+      if (!front || !back) throw new Error("front y back son obligatorios.");
+
+      const subjectId = args.subjectId ? String(args.subjectId).trim() : null;
+      if (subjectId) {
+        const sub = await prisma.subject.findFirst({
+          where: { id: subjectId, userId: auth.userId },
+          select: { id: true },
+        });
+        if (!sub) throw new Error("Materia no encontrada para este estudiante.");
+      }
+
+      const deckId = args.deckId ? String(args.deckId).trim() : null;
+      if (deckId) {
+        const deck = await prisma.flashcardDeck.findFirst({
+          where: { id: deckId, userId: auth.userId },
+          select: { id: true },
+        });
+        if (!deck) throw new Error("Mazo no encontrado para este estudiante.");
+      }
+
+      const color = isValidPastelKey(args.color) ? args.color : "pearl";
+      const tags = Array.isArray(args.tags) ? args.tags.map((t) => String(t)) : [];
+
+      return prisma.flashcardItem.create({
+        data: {
+          userId: auth.userId,
+          subjectId,
+          deckId,
+          front,
+          back,
+          hint: args.hint ? String(args.hint).trim() : null,
+          color,
+          tagsJson: serializeFlashcardTags(tags),
+          nextReviewDate: getLocalIsoDate(),
+        },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+          deck: { select: { id: true, title: true, emoji: true, color: true } },
+        },
+      });
+    }
+
+    case "create_flashcards_batch": {
+      const rawCards = Array.isArray(args.cards) ? args.cards.slice(0, 25) : [];
+      if (rawCards.length === 0) throw new Error("cards debe contener al menos una flashcard.");
+
+      const subjectId = args.subjectId ? String(args.subjectId).trim() : null;
+      if (subjectId) {
+        const sub = await prisma.subject.findFirst({
+          where: { id: subjectId, userId: auth.userId },
+          select: { id: true },
+        });
+        if (!sub) throw new Error("Materia no encontrada para este estudiante.");
+      }
+
+      const deckId = args.deckId ? String(args.deckId).trim() : null;
+      if (deckId) {
+        const deck = await prisma.flashcardDeck.findFirst({
+          where: { id: deckId, userId: auth.userId },
+          select: { id: true },
+        });
+        if (!deck) throw new Error("Mazo no encontrado para este estudiante.");
+      }
+
+      const defaultColor = isValidPastelKey(args.defaultColor) ? args.defaultColor : "pearl";
+      const todayIso = getLocalIsoDate();
+
+      const created = [];
+      for (const item of rawCards) {
+        const row = item as Record<string, unknown>;
+        const front = String(row.front || "").trim();
+        const back = String(row.back || "").trim();
+        if (!front || !back) continue;
+        const color = isValidPastelKey(row.color) ? row.color : defaultColor;
+        const tags = Array.isArray(row.tags) ? row.tags.map((t) => String(t)) : [];
+        const card = await prisma.flashcardItem.create({
+          data: {
+            userId: auth.userId,
+            subjectId,
+            deckId,
+            front,
+            back,
+            hint: row.hint ? String(row.hint).trim() : null,
+            color,
+            tagsJson: serializeFlashcardTags(tags),
+            nextReviewDate: todayIso,
+          },
+        });
+        created.push(card);
+      }
+      return { count: created.length, cards: created };
+    }
+
+    case "update_flashcard": {
+      const existing = await prisma.flashcardItem.findUnique({
+        where: { id: String(args.cardId) },
+        select: { id: true, userId: true },
+      });
+      if (!existing || existing.userId !== auth.userId) {
+        throw new Error("Flashcard no encontrada para este estudiante.");
+      }
+
+      let subjectIdUpdate: string | null | undefined = undefined;
+      if (args.subjectId !== undefined) {
+        if (args.subjectId === null || args.subjectId === "") {
+          subjectIdUpdate = null;
+        } else {
+          const sub = await prisma.subject.findFirst({
+            where: { id: String(args.subjectId), userId: auth.userId },
+            select: { id: true },
+          });
+          if (!sub) throw new Error("Materia no encontrada para este estudiante.");
+          subjectIdUpdate = sub.id;
+        }
+      }
+
+      let deckIdUpdate: string | null | undefined = undefined;
+      if (args.deckId !== undefined) {
+        if (args.deckId === null || args.deckId === "") {
+          deckIdUpdate = null;
+        } else {
+          const deck = await prisma.flashcardDeck.findFirst({
+            where: { id: String(args.deckId), userId: auth.userId },
+            select: { id: true },
+          });
+          if (!deck) throw new Error("Mazo no encontrado para este estudiante.");
+          deckIdUpdate = deck.id;
+        }
+      }
+
+      return prisma.flashcardItem.update({
+        where: { id: existing.id },
+        data: {
+          ...(args.front !== undefined ? { front: String(args.front).trim() } : {}),
+          ...(args.back !== undefined ? { back: String(args.back).trim() } : {}),
+          ...(args.hint !== undefined
+            ? { hint: args.hint === null ? null : String(args.hint).trim() || null }
+            : {}),
+          ...(args.color !== undefined && isValidPastelKey(args.color) ? { color: args.color } : {}),
+          ...(subjectIdUpdate !== undefined ? { subjectId: subjectIdUpdate } : {}),
+          ...(deckIdUpdate !== undefined ? { deckId: deckIdUpdate } : {}),
+          ...(Array.isArray(args.tags)
+            ? { tagsJson: serializeFlashcardTags(args.tags.map((t) => String(t))) }
+            : {}),
+          ...(args.isFavorite !== undefined ? { isFavorite: Boolean(args.isFavorite) } : {}),
+        },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+          deck: { select: { id: true, title: true, emoji: true, color: true } },
+        },
+      });
+    }
+
+    case "delete_flashcard": {
+      const existing = await prisma.flashcardItem.findUnique({
+        where: { id: String(args.cardId) },
+        select: { id: true, userId: true },
+      });
+      if (!existing || existing.userId !== auth.userId) {
+        throw new Error("Flashcard no encontrada para este estudiante.");
+      }
+      await prisma.flashcardItem.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

@@ -1,6 +1,11 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "./prisma";
 import { getCurrentUser } from "./auth";
+import {
+  FLASHCARD_PASTEL_KEYS,
+  FlashcardPastelKey,
+  isValidPastelKey,
+} from "./flashcards";
 
 function getLocalIsoDate(d = new Date()): string {
   const year = d.getFullYear();
@@ -709,6 +714,130 @@ Organiza estas notas sin inventar información ajena. Devuelve EXCLUSIVAMENTE un
       cornellSummary: String(parsed.cornellSummary || ""),
       usedAI: true,
     };
+  } catch {
+    return buildFallback();
+  }
+}
+
+export interface GeneratedStudyFlashcard {
+  front: string;
+  back: string;
+  hint?: string;
+  color: FlashcardPastelKey;
+  tags: string[];
+}
+
+export async function generateStudyFlashcardsAI(params: {
+  topic: string;
+  contextText?: string;
+  count?: number;
+  preferredColor?: FlashcardPastelKey | "auto";
+  subjectName?: string;
+}): Promise<{ cards: GeneratedStudyFlashcard[]; usedAI: boolean }> {
+  const count = Math.min(15, Math.max(2, Math.round(params.count || 6)));
+  const topic = params.topic.trim();
+  const contextText = (params.contextText || "").trim();
+  const preferredColor = params.preferredColor || "auto";
+
+  const pickColor = (candidate: unknown, index: number): FlashcardPastelKey => {
+    if (preferredColor !== "auto" && isValidPastelKey(preferredColor)) {
+      return preferredColor;
+    }
+    if (isValidPastelKey(candidate)) {
+      return candidate;
+    }
+    const rotate: FlashcardPastelKey[] = ["sky", "mint", "lavender", "peach", "rose", "lemon"];
+    return rotate[index % rotate.length];
+  };
+
+  const buildFallback = (): { cards: GeneratedStudyFlashcard[]; usedAI: boolean } => {
+    const sentences = contextText
+      .split(/\n+|[.;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 12);
+
+    const cards: GeneratedStudyFlashcard[] = [];
+    for (let i = 0; i < Math.min(count, Math.max(2, sentences.length || 2)); i++) {
+      const piece = sentences[i];
+      if (piece) {
+        cards.push({
+          front: `¿Qué debes recordar sobre "${topic}" (punto ${i + 1})?`,
+          back: piece,
+          hint: params.subjectName ? `Materia: ${params.subjectName}` : undefined,
+          color: pickColor(null, i),
+          tags: [topic.slice(0, 24)].filter(Boolean),
+        });
+      } else {
+        cards.push({
+          front: `Concepto clave ${i + 1} de ${topic}`,
+          back: `Explica con tus palabras la definición y un ejemplo de ${topic}.`,
+          color: pickColor(null, i),
+          tags: [topic.slice(0, 24)].filter(Boolean),
+        });
+      }
+    }
+    return { cards, usedAI: false };
+  };
+
+  try {
+    const config = await getGeminiConfig();
+    if (!config.hasKey) return buildFallback();
+
+    const prompt = `Eres un profesor universitario experto en técnicas de memorización activa (Active Recall).
+Genera exactamente ${count} flashcards de estudio de altísima calidad en español.
+
+Tema: "${topic}"
+${params.subjectName ? `Materia: ${params.subjectName}` : "Materia: General / Libre"}
+${contextText ? `\nMaterial o apuntes base:\n"""\n${contextText.slice(0, 12000)}\n"""\n` : ""}
+
+Reglas:
+1. Cada tarjeta debe tener un "front" (pregunta concisa, término o desafío) y un "back" (respuesta clara, precisa y memorable; puede usar Markdown breve o viñetas).
+2. Incluye opcionalmente un "hint" breve (máximo 1 frase corta) cuando ayude a recordar sin revelar la respuesta.
+3. Colores permitidos: ${FLASHCARD_PASTEL_KEYS.join(", ")}. ${
+      preferredColor === "auto"
+        ? "Varía los colores pastel de forma armoniosa (sky, mint, lavender, peach, rose, lemon)."
+        : `Usa siempre "${preferredColor}".`
+    }
+4. Incluye 1 a 3 "tags" cortos en minúsculas sin #.
+
+Devuelve EXCLUSIVAMENTE un arreglo JSON válido (sin texto ni bloques markdown extra) con este formato:
+[
+  {
+    "front": "Pregunta o concepto",
+    "back": "Respuesta clara",
+    "hint": "Pista corta opcional",
+    "color": "sky",
+    "tags": ["tema"]
+  }
+]`;
+
+    const raw = await generateContentResilient(prompt);
+    const stripped = raw
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const match = stripped.match(/\[[\s\S]*\]/);
+    if (!match) return buildFallback();
+
+    const parsed = JSON.parse(match[0]);
+    if (!Array.isArray(parsed) || parsed.length === 0) return buildFallback();
+
+    const cards: GeneratedStudyFlashcard[] = parsed
+      .slice(0, count)
+      .map((item, idx) => ({
+        front: String(item?.front || "").trim(),
+        back: String(item?.back || "").trim(),
+        hint: item?.hint ? String(item.hint).trim().slice(0, 500) : undefined,
+        color: pickColor(item?.color, idx),
+        tags: Array.isArray(item?.tags)
+          ? item.tags.map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 5)
+          : [],
+      }))
+      .filter((c) => c.front.length > 0 && c.back.length > 0);
+
+    if (cards.length === 0) return buildFallback();
+    return { cards, usedAI: true };
   } catch {
     return buildFallback();
   }

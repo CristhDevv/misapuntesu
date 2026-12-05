@@ -14,6 +14,7 @@ import {
   Library,
   LogOut,
   AudioLines,
+  Layers,
   PanelLeftClose,
 } from "lucide-react";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
@@ -76,6 +77,12 @@ export function DesktopSidebar({
       label: "Sesiones",
       icon: AudioLines,
       isActive: pathname.startsWith("/sessions"),
+    },
+    {
+      href: "/flashcards",
+      label: "Flashcards",
+      icon: Layers,
+      isActive: pathname.startsWith("/flashcards"),
     },
     {
       href: "/books",

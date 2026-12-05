@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FLASHCARD_PASTEL_KEYS } from "./flashcards";
 
 // ============================================================================
 // CONSTANTES DE DISEÑO APPLE HIG
@@ -322,3 +323,57 @@ export const registerSchema = z.object({
 
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
+
+// ============================================================================
+// ESTUDIO DE FLASHCARDS (MAZOS Y TARJETAS PASTEL)
+// ============================================================================
+
+const optionalNullableIdSchema = z
+  .union([z.string(), z.null(), z.undefined()])
+  .transform((val) => {
+    if (typeof val !== "string") return null;
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  });
+
+export const flashcardPastelColorSchema = z.enum(FLASHCARD_PASTEL_KEYS);
+
+export const flashcardDeckSchema = z.object({
+  title: z.string().trim().min(1, "El nombre del mazo es obligatorio").max(120),
+  description: z.string().trim().max(400).optional().nullable(),
+  emoji: z.string().trim().min(1).max(8).default("🗂️"),
+  color: flashcardPastelColorSchema.default("pearl"),
+  subjectId: optionalNullableIdSchema.optional(),
+});
+
+export const flashcardDeckUpdateSchema = z.object({
+  title: z.string().trim().min(1, "El nombre del mazo es obligatorio").max(120).optional(),
+  description: z.string().trim().max(400).optional().nullable(),
+  emoji: z.string().trim().min(1).max(8).optional(),
+  color: flashcardPastelColorSchema.optional(),
+  subjectId: optionalNullableIdSchema.optional(),
+});
+
+export const flashcardItemSchema = z.object({
+  front: z.string().trim().min(1, "El frente de la tarjeta es obligatorio").max(2000),
+  back: z.string().trim().min(1, "El reverso de la tarjeta es obligatorio").max(4000),
+  hint: z.string().trim().max(500).optional().nullable(),
+  color: flashcardPastelColorSchema.default("pearl"),
+  subjectId: optionalNullableIdSchema.optional(),
+  deckId: optionalNullableIdSchema.optional(),
+  tags: z.array(z.string().trim().max(32)).max(10).optional(),
+  isFavorite: z.boolean().optional(),
+});
+
+export const flashcardItemUpdateSchema = z.object({
+  front: z.string().trim().min(1, "El frente de la tarjeta es obligatorio").max(2000).optional(),
+  back: z.string().trim().min(1, "El reverso de la tarjeta es obligatorio").max(4000).optional(),
+  hint: z.string().trim().max(500).optional().nullable(),
+  color: flashcardPastelColorSchema.optional(),
+  subjectId: optionalNullableIdSchema.optional(),
+  deckId: optionalNullableIdSchema.optional(),
+  tags: z.array(z.string().trim().max(32)).max(10).optional(),
+  isFavorite: z.boolean().optional(),
+});
+
+export const flashcardReviewRatingSchema = z.enum(["again", "hard", "good", "easy"]);

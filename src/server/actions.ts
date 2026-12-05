@@ -28,7 +28,18 @@ import {
   BOOK_HIGHLIGHT_COLORS,
   loginSchema,
   registerSchema,
+  flashcardDeckSchema,
+  flashcardDeckUpdateSchema,
+  flashcardItemSchema,
+  flashcardItemUpdateSchema,
+  flashcardReviewRatingSchema,
+  flashcardPastelColorSchema,
 } from "@/lib/validations";
+import {
+  computeNextReview,
+  getLocalIsoDate,
+  serializeFlashcardTags,
+} from "@/lib/flashcards";
 import {
   getCurrentUser,
   hashPassword,
@@ -46,6 +57,7 @@ import {
   chatWithCopilotAI,
   checkAndGenerateSmartAlerts,
   organizeLiveClassAI,
+  generateStudyFlashcardsAI,
 } from "@/lib/gemini";
 
 type ActionResponse<T = unknown> =
@@ -2446,5 +2458,465 @@ ${contextText}`;
     return { success: true, data: { answer, sources } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
+  }
+}
+
+// ============================================================================
+// 11. ESTUDIO INDEPENDIENTE DE FLASHCARDS (MAZOS, COLORES PASTEL Y SM-2)
+// ============================================================================
+
+async function validateOptionalSubjectOwnership(
+  subjectId: string | null | undefined,
+  userId: string | null
+): Promise<string | null> {
+  if (!subjectId) return null;
+  const subject = await prisma.subject.findFirst({
+    where: userId ? { id: subjectId, userId } : { id: subjectId },
+    select: { id: true },
+  });
+  if (!subject) {
+    throw new Error("Materia no encontrada o sin permiso.");
+  }
+  return subject.id;
+}
+
+async function validateOptionalDeckOwnership(
+  deckId: string | null | undefined,
+  userId: string | null
+): Promise<string | null> {
+  if (!deckId) return null;
+  const deck = await prisma.flashcardDeck.findFirst({
+    where: userId ? { id: deckId, userId } : { id: deckId },
+    select: { id: true },
+  });
+  if (!deck) {
+    throw new Error("Mazo no encontrado o sin permiso.");
+  }
+  return deck.id;
+}
+
+export async function createFlashcardDeckAction(
+  rawData: unknown,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const validated = flashcardDeckSchema.parse(rawData);
+    const subjectId = await validateOptionalSubjectOwnership(validated.subjectId, userId);
+
+    const deck = await prisma.flashcardDeck.create({
+      data: {
+        userId,
+        subjectId,
+        title: validated.title,
+        description: validated.description?.trim() || null,
+        emoji: validated.emoji,
+        color: validated.color,
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        _count: { select: { cards: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: deck };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function updateFlashcardDeckAction(
+  deckId: string,
+  rawData: unknown,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardDeck.findUnique({
+      where: { id: deckId },
+      select: { id: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Mazo no encontrado o sin permiso." };
+    }
+
+    const validated = flashcardDeckUpdateSchema.parse(rawData);
+    const subjectId =
+      validated.subjectId !== undefined
+        ? await validateOptionalSubjectOwnership(validated.subjectId, userId)
+        : undefined;
+
+    const updated = await prisma.flashcardDeck.update({
+      where: { id: deckId },
+      data: {
+        ...(validated.title !== undefined ? { title: validated.title } : {}),
+        ...(validated.description !== undefined
+          ? { description: validated.description?.trim() || null }
+          : {}),
+        ...(validated.emoji !== undefined ? { emoji: validated.emoji } : {}),
+        ...(validated.color !== undefined ? { color: validated.color } : {}),
+        ...(subjectId !== undefined ? { subjectId } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        _count: { select: { cards: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: updated };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function deleteFlashcardDeckAction(
+  deckId: string,
+  options?: { deleteCards?: boolean },
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardDeck.findUnique({
+      where: { id: deckId },
+      select: { id: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Mazo no encontrado o sin permiso." };
+    }
+
+    if (options?.deleteCards) {
+      await prisma.flashcardItem.deleteMany({
+        where: { deckId, ...(userId ? { userId } : {}) },
+      });
+    }
+
+    await prisma.flashcardDeck.delete({ where: { id: deckId } });
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: true };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function createFlashcardItemAction(
+  rawData: unknown,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const validated = flashcardItemSchema.parse(rawData);
+    const subjectId = await validateOptionalSubjectOwnership(validated.subjectId, userId);
+    const deckId = await validateOptionalDeckOwnership(validated.deckId, userId);
+
+    const card = await prisma.flashcardItem.create({
+      data: {
+        userId,
+        subjectId,
+        deckId,
+        front: validated.front,
+        back: validated.back,
+        hint: validated.hint?.trim() || null,
+        color: validated.color,
+        tagsJson: serializeFlashcardTags(validated.tags || []),
+        isFavorite: Boolean(validated.isFavorite),
+        nextReviewDate: getLocalIsoDate(),
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: card };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function updateFlashcardItemAction(
+  cardId: string,
+  rawData: unknown,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardItem.findUnique({
+      where: { id: cardId },
+      select: { id: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Tarjeta no encontrada o sin permiso." };
+    }
+
+    const validated = flashcardItemUpdateSchema.parse(rawData);
+    const subjectId =
+      validated.subjectId !== undefined
+        ? await validateOptionalSubjectOwnership(validated.subjectId, userId)
+        : undefined;
+    const deckId =
+      validated.deckId !== undefined
+        ? await validateOptionalDeckOwnership(validated.deckId, userId)
+        : undefined;
+
+    const updated = await prisma.flashcardItem.update({
+      where: { id: cardId },
+      data: {
+        ...(validated.front !== undefined ? { front: validated.front } : {}),
+        ...(validated.back !== undefined ? { back: validated.back } : {}),
+        ...(validated.hint !== undefined ? { hint: validated.hint?.trim() || null } : {}),
+        ...(validated.color !== undefined ? { color: validated.color } : {}),
+        ...(subjectId !== undefined ? { subjectId } : {}),
+        ...(deckId !== undefined ? { deckId } : {}),
+        ...(validated.tags !== undefined
+          ? { tagsJson: serializeFlashcardTags(validated.tags) }
+          : {}),
+        ...(validated.isFavorite !== undefined ? { isFavorite: validated.isFavorite } : {}),
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: updated };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function deleteFlashcardItemAction(
+  cardId: string,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardItem.findUnique({
+      where: { id: cardId },
+      select: { id: true, userId: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Tarjeta no encontrada o sin permiso." };
+    }
+
+    await prisma.flashcardItem.delete({ where: { id: cardId } });
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: true };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function duplicateFlashcardItemAction(
+  cardId: string,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardItem.findUnique({
+      where: { id: cardId },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Tarjeta no encontrada o sin permiso." };
+    }
+
+    const copy = await prisma.flashcardItem.create({
+      data: {
+        userId: existing.userId,
+        subjectId: existing.subjectId,
+        deckId: existing.deckId,
+        front: existing.front,
+        back: existing.back,
+        hint: existing.hint,
+        color: existing.color,
+        tagsJson: existing.tagsJson,
+        isFavorite: existing.isFavorite,
+        nextReviewDate: getLocalIsoDate(),
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: copy };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function toggleFlashcardFavoriteAction(
+  cardId: string,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const existing = await prisma.flashcardItem.findUnique({
+      where: { id: cardId },
+      select: { id: true, userId: true, isFavorite: true },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Tarjeta no encontrada o sin permiso." };
+    }
+
+    const updated = await prisma.flashcardItem.update({
+      where: { id: cardId },
+      data: { isFavorite: !existing.isFavorite },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    return { success: true as const, data: updated };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function reviewFlashcardItemAction(
+  cardId: string,
+  ratingRaw: unknown,
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const rating = flashcardReviewRatingSchema.parse(ratingRaw);
+    const existing = await prisma.flashcardItem.findUnique({
+      where: { id: cardId },
+    });
+    if (!existing || (userId && existing.userId !== userId)) {
+      return { success: false as const, error: "Tarjeta no encontrada o sin permiso." };
+    }
+
+    const next = computeNextReview(
+      {
+        easeFactor: existing.easeFactor,
+        intervalDays: existing.intervalDays,
+        repetitions: existing.repetitions,
+      },
+      rating,
+      getLocalIsoDate()
+    );
+
+    const updated = await prisma.flashcardItem.update({
+      where: { id: cardId },
+      data: {
+        easeFactor: next.easeFactor,
+        intervalDays: next.intervalDays,
+        repetitions: next.repetitions,
+        nextReviewDate: next.nextReviewDate,
+        mastered: next.mastered,
+        lastReviewedAt: new Date(),
+      },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    });
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return { success: true as const, data: updated };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
+  }
+}
+
+export async function generateFlashcardsWithAIAction(
+  input: {
+    topic: string;
+    contextText?: string;
+    subjectId?: string | null;
+    deckId?: string | null;
+    color?: string;
+    count?: number;
+  },
+  explicitUserId?: string
+) {
+  try {
+    const userId = await resolveActionUserId(explicitUserId);
+    const topic = String(input.topic || "").trim();
+    if (!topic) {
+      return { success: false as const, error: "Escribe un tema para generar las flashcards." };
+    }
+
+    const subjectId = await validateOptionalSubjectOwnership(
+      input.subjectId?.trim() || null,
+      userId
+    );
+    const deckId = await validateOptionalDeckOwnership(
+      input.deckId?.trim() || null,
+      userId
+    );
+
+    let subjectName: string | undefined;
+    if (subjectId) {
+      const s = await prisma.subject.findUnique({
+        where: { id: subjectId },
+        select: { name: true },
+      });
+      subjectName = s?.name;
+    }
+
+    const preferredColor =
+      input.color && input.color !== "auto"
+        ? flashcardPastelColorSchema.parse(input.color)
+        : "auto";
+
+    const aiResult = await generateStudyFlashcardsAI({
+      topic,
+      contextText: input.contextText,
+      count: input.count || 6,
+      preferredColor,
+      subjectName,
+    });
+
+    const todayIso = getLocalIsoDate();
+    const created = await Promise.all(
+      aiResult.cards.map((c) =>
+        prisma.flashcardItem.create({
+          data: {
+            userId,
+            subjectId,
+            deckId,
+            front: c.front,
+            back: c.back,
+            hint: c.hint || null,
+            color: c.color,
+            tagsJson: serializeFlashcardTags(c.tags),
+            nextReviewDate: todayIso,
+          },
+          include: {
+            subject: { select: { id: true, name: true, emoji: true, color: true } },
+            deck: { select: { id: true, title: true, emoji: true, color: true } },
+          },
+        })
+      )
+    );
+
+    safeRevalidate("/flashcards");
+    safeRevalidate("/");
+    return {
+      success: true as const,
+      data: {
+        cards: created,
+        usedAI: aiResult.usedAI,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false as const, error: (err as Error).message };
   }
 }

@@ -3,6 +3,7 @@ import { formatDateFull } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
 import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
+import { getLocalIsoDate, isFlashcardDue } from "@/lib/flashcards";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -24,12 +25,12 @@ export async function getTodayOverview(explicitUserId?: string) {
   let dayOfWeek = now.getDay();
   if (dayOfWeek === 0) dayOfWeek = 7;
 
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = getLocalIsoDate(now);
   const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
+  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs, flashcardTotalCount, flashcardDueCount] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -127,6 +128,17 @@ export async function getTodayOverview(explicitUserId?: string) {
         note: { select: { id: true, title: true } },
       },
     }),
+
+    prisma.flashcardItem.count({
+      where: userScope,
+    }),
+
+    prisma.flashcardItem.count({
+      where: {
+        ...userScope,
+        nextReviewDate: { lte: todayStr },
+      },
+    }),
   ]);
 
   // Formatear bloques de hoy calculando si están completados hoy
@@ -179,6 +191,10 @@ export async function getTodayOverview(explicitUserId?: string) {
     unreadNotificationsCount,
     subjectNotesOptions,
     upcomingExamErrorLogs,
+    flashcardsSummary: {
+      total: flashcardTotalCount,
+      dueToday: flashcardDueCount,
+    },
   };
 }
 
@@ -885,4 +901,57 @@ export async function getClassSessionById(id: string, explicitUserId?: string) {
   if (userId && session.subject.userId !== userId) return null;
 
   return session;
+}
+
+// ============================================================================
+// 9. ESTUDIO INDEPENDIENTE DE FLASHCARDS
+// ============================================================================
+
+export async function getFlashcardsStudioData(explicitUserId?: string) {
+  const userId = await resolveScopeUserId(explicitUserId);
+  const userScope = userId ? { userId } : {};
+  const todayIso = getLocalIsoDate();
+
+  const [decks, cards, subjects] = await Promise.all([
+    prisma.flashcardDeck.findMany({
+      where: userScope,
+      orderBy: { updatedAt: "desc" },
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        _count: { select: { cards: true } },
+      },
+    }),
+    prisma.flashcardItem.findMany({
+      where: userScope,
+      orderBy: [{ nextReviewDate: "asc" }, { updatedAt: "desc" }],
+      include: {
+        subject: { select: { id: true, name: true, emoji: true, color: true } },
+        deck: { select: { id: true, title: true, emoji: true, color: true } },
+      },
+    }),
+    prisma.subject.findMany({
+      where: userScope,
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, emoji: true, color: true },
+    }),
+  ]);
+
+  const dueToday = cards.filter((c) => isFlashcardDue(c, todayIso)).length;
+  const mastered = cards.filter((c) => c.mastered && !isFlashcardDue(c, todayIso)).length;
+  const favorites = cards.filter((c) => c.isFavorite).length;
+  const learning = Math.max(0, cards.length - dueToday - mastered);
+
+  return {
+    decks,
+    cards,
+    subjects,
+    stats: {
+      total: cards.length,
+      dueToday,
+      mastered,
+      learning,
+      favorites,
+    },
+    todayIso,
+  };
 }
