@@ -433,7 +433,7 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
           <div className="flex flex-wrap items-center gap-4 text-xs text-[#8E8E93]">
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5" />
-              <span>{formatDate(session.date)}</span>
+              <span suppressHydrationWarning>{formatDate(session.date)}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
