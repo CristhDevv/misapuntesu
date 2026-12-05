@@ -9,6 +9,7 @@ import {
   parseSessionExtractionJson,
   parseSessionQuizJson,
   formatSessionAsNoteHtml,
+  resolveSessionTopicsAfterAnalysis,
 } from "../../src/lib/sessions";
 import { prisma } from "../../src/lib/prisma";
 import {
@@ -197,6 +198,24 @@ test("Unit - Sessions Intelligence: segmentos, extracción IA, mini-parcial y fo
   assert.ok(html.includes("Clase &lt;1&gt;"));
   assert.ok(html.includes("Entra regla de la cadena"));
   assert.ok(html.includes("Límite"));
+
+  // Preservar temas existentes del agente frente a temas resumidos por Gemini
+  const preserved = resolveSessionTopicsAfterAnalysis(
+    [
+      { title: "T1", easyExplanation: "E1", teacherExamples: "", startMinute: 0 },
+      { title: "T2", easyExplanation: "E2", teacherExamples: "", startMinute: 5 },
+    ],
+    [{ title: "Macro", easyExplanation: "Resumen", teacherExamples: "", startMinute: 0 }]
+  );
+  assert.equal(preserved.length, 2);
+  assert.equal(preserved[0].title, "T1");
+
+  const filled = resolveSessionTopicsAfterAnalysis(
+    [],
+    [{ title: "Nuevo", easyExplanation: "Exp", teacherExamples: "", startMinute: 0 }]
+  );
+  assert.equal(filled.length, 1);
+  assert.equal(filled[0].title, "Nuevo");
 });
 
 test("Integration/Unit - Sessions Studio & Agent MCP: horario activo, append, search y acciones en 1 clic", async () => {

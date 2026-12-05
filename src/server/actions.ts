@@ -2314,7 +2314,11 @@ export async function analyzeClassSessionAction(
       parseSessionExtractionJson,
       parseSessionTopics,
       parseSessionDetectedTasks,
+      resolveSessionTopicsAfterAnalysis,
     } = await import("@/lib/sessions");
+
+    const existingTopics = parseSessionTopics(session.topicsJson);
+    const hasExistingTopics = existingTopics.length > 0;
 
     const prompt = `Eres un asistente académico universitario experto en analizar clases grabadas.
 Materia: "${session.subject.name}"
@@ -2322,20 +2326,24 @@ Título de la sesión: "${session.title}"
 
 Transcripción:
 """
-${session.transcript.slice(0, 28000)}
+${session.transcript.slice(0, 45000)}
 """
 
 Extrae y devuelve ÚNICAMENTE un objeto JSON válido (sin texto adicional) con esta estructura exacta:
 {
   "summaryBullets": ["5 ideas clave de la clase en español claro"],
-  "topics": [
+  "topics": ${
+    hasExistingTopics
+      ? "[]"
+      : `[
     {
       "title": "Nombre del tema",
       "easyExplanation": "Explicación clara y didáctica en español",
       "teacherExamples": "Ejemplo concreto o analogía que dio el profesor",
       "startMinute": 0
     }
-  ],
+  ]`
+  },
   "examSignals": [
     {
       "signal": "Tema o advertencia que el profesor enfatizó para parcial/quiz",
@@ -2361,14 +2369,14 @@ Extrae y devuelve ÚNICAMENTE un objeto JSON válido (sin texto adicional) con e
     }
   ]
 }
+${hasExistingTopics ? "Nota: esta sesión ya tiene temas detallados; devuelve \"topics\": [] para no sobrescribirlos." : "Desglosa TODOS los temas relevantes cubiertos en la transcripción sin resumirlos en exceso."}
 Valores permitidos para type en detectedTasks: "HOMEWORK", "EXAM", "QUIZ", "READING".
 Valores permitidos para importance en examSignals: "high", "medium".`;
 
     const raw = await generateContentResilient(prompt);
     const extracted = parseSessionExtractionJson(raw);
 
-    const existingTopics = parseSessionTopics(session.topicsJson);
-    const finalTopics = extracted.topics.length > 0 ? extracted.topics : existingTopics;
+    const finalTopics = resolveSessionTopicsAfterAnalysis(existingTopics, extracted.topics);
 
     // Preservar tareas ya aprobadas si existían previamente
     const prevTasks = parseSessionDetectedTasks(session.detectedTasksJson);

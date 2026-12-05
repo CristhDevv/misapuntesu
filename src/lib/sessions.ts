@@ -404,6 +404,13 @@ export function formatSessionAsNoteHtml(
   return parts.join("\n");
 }
 
+export function resolveSessionTopicsAfterAnalysis(
+  existingTopics: ClassSessionTopic[],
+  extractedTopics: ClassSessionTopic[]
+): ClassSessionTopic[] {
+  return existingTopics.length > 0 ? existingTopics : extractedTopics;
+}
+
 export function formatSessionDuration(durationSeconds?: number | null): string {
   const sec = Math.max(0, Number(durationSeconds) || 0);
   if (sec < 60) return `${sec}s`;
