@@ -155,7 +155,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "create_session",
-    description: "Crea una sesión de clase con transcripción completa y temas desglosados (solo texto).",
+    description: "Crea una sesión de clase con transcripción, segmentos con timestamp, resumen, señales de parcial, tareas detectadas, glosario y temas desglosados (solo texto).",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -179,13 +179,75 @@ const MCP_TOOLS: McpToolDef[] = [
             },
           },
         },
+        segments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              startMinute: { type: "number" },
+              speaker: { type: "string" },
+              text: { type: "string" },
+            },
+          },
+        },
+        summaryBullets: { type: "array", items: { type: "string" } },
+        examSignals: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              signal: { type: "string" },
+              quote: { type: "string" },
+              startMinute: { type: "number" },
+              importance: { type: "string", enum: ["high", "medium"] },
+            },
+          },
+        },
+        detectedTasks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              type: { type: "string", enum: ["HOMEWORK", "EXAM", "QUIZ", "READING"] },
+              dueHint: { type: "string" },
+              details: { type: "string" },
+            },
+          },
+        },
+        glossary: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              term: { type: "string" },
+              definition: { type: "string" },
+              teacherExample: { type: "string" },
+            },
+          },
+        },
+        moments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              tag: { type: "string", enum: ["exam", "doubt", "example"] },
+              label: { type: "string" },
+              quote: { type: "string" },
+              startMinute: { type: "number" },
+              createdAt: { type: "string" },
+            },
+          },
+        },
       },
       required: ["subjectId", "title"],
     },
   },
   {
     name: "update_session",
-    description: "Actualiza título, fecha, duración, transcripción, temas, estado o apunte vinculado de una sesión.",
+    description: "Actualiza título, fecha, duración, transcripción, segmentos, resumen, señales de parcial, tareas detectadas, glosario, temas, estado o apunte vinculado de una sesión.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -197,18 +259,13 @@ const MCP_TOOLS: McpToolDef[] = [
         transcript: { type: "string" },
         status: { type: "string", enum: ["TRANSCRIBING", "READY"] },
         sourceNoteId: { type: ["string", "null"] },
-        topics: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              title: { type: "string" },
-              easyExplanation: { type: "string" },
-              teacherExamples: { type: "string" },
-              startMinute: { type: "number" },
-            },
-          },
-        },
+        topics: { type: "array", items: { type: "object" } },
+        segments: { type: "array", items: { type: "object" } },
+        summaryBullets: { type: "array", items: { type: "string" } },
+        examSignals: { type: "array", items: { type: "object" } },
+        detectedTasks: { type: "array", items: { type: "object" } },
+        glossary: { type: "array", items: { type: "object" } },
+        moments: { type: "array", items: { type: "object" } },
       },
       required: ["sessionId"],
     },
@@ -221,6 +278,57 @@ const MCP_TOOLS: McpToolDef[] = [
       type: "object",
       properties: { sessionId: { type: "string" } },
       required: ["sessionId"],
+    },
+  },
+  {
+    name: "get_active_class_from_schedule",
+    description: "Detecta qué clase universitaria tiene activa el estudiante según su horario en el día/hora indicados (o actuales) para vincular automáticamente la transcripción a la materia correcta.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dayOfWeek: { type: "number", description: "Día ISO 1=Lunes..7=Domingo (opcional)" },
+        time: { type: "string", description: "Hora HH:mm en formato 24h (opcional)" },
+      },
+    },
+  },
+  {
+    name: "append_session_transcript",
+    description: "Agrega progresivamente bloques o segmentos de transcripción con marcas de tiempo a una sesión existente sin reenviar todo el texto previo.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        text: { type: "string" },
+        segments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              startMinute: { type: "number" },
+              speaker: { type: "string" },
+              text: { type: "string" },
+            },
+          },
+        },
+        durationSeconds: { type: "number" },
+        status: { type: "string", enum: ["TRANSCRIBING", "READY"] },
+      },
+      required: ["sessionId"],
+    },
+  },
+  {
+    name: "search_sessions",
+    description: "Busca palabras o conceptos a través de todas las transcripciones, temas, resúmenes y glosarios de sesiones del estudiante.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        subjectId: { type: "string" },
+      },
+      required: ["query"],
     },
   },
   {
@@ -818,6 +926,18 @@ async function executeMcpTool(
           durationSeconds: Math.max(0, Number(args.durationSeconds) || 0),
           transcript: args.transcript ? String(args.transcript) : "",
           topicsJson: JSON.stringify(Array.isArray(args.topics) ? args.topics : []),
+          segmentsJson: JSON.stringify(Array.isArray(args.segments) ? args.segments : []),
+          summaryBulletsJson: JSON.stringify(
+            Array.isArray(args.summaryBullets) ? args.summaryBullets : []
+          ),
+          examSignalsJson: JSON.stringify(
+            Array.isArray(args.examSignals) ? args.examSignals : []
+          ),
+          detectedTasksJson: JSON.stringify(
+            Array.isArray(args.detectedTasks) ? args.detectedTasks : []
+          ),
+          glossaryJson: JSON.stringify(Array.isArray(args.glossary) ? args.glossary : []),
+          momentsJson: JSON.stringify(Array.isArray(args.moments) ? args.moments : []),
           status: args.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY",
           sourceNoteId: validSourceNoteId,
         },
@@ -856,6 +976,24 @@ async function executeMcpTool(
             : {}),
           ...(args.transcript !== undefined ? { transcript: String(args.transcript) } : {}),
           ...(Array.isArray(args.topics) ? { topicsJson: JSON.stringify(args.topics) } : {}),
+          ...(Array.isArray(args.segments)
+            ? { segmentsJson: JSON.stringify(args.segments) }
+            : {}),
+          ...(Array.isArray(args.summaryBullets)
+            ? { summaryBulletsJson: JSON.stringify(args.summaryBullets) }
+            : {}),
+          ...(Array.isArray(args.examSignals)
+            ? { examSignalsJson: JSON.stringify(args.examSignals) }
+            : {}),
+          ...(Array.isArray(args.detectedTasks)
+            ? { detectedTasksJson: JSON.stringify(args.detectedTasks) }
+            : {}),
+          ...(Array.isArray(args.glossary)
+            ? { glossaryJson: JSON.stringify(args.glossary) }
+            : {}),
+          ...(Array.isArray(args.moments)
+            ? { momentsJson: JSON.stringify(args.moments) }
+            : {}),
           ...(args.status !== undefined
             ? { status: args.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY" }
             : {}),
@@ -874,6 +1012,125 @@ async function executeMcpTool(
       }
       await prisma.classSession.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
+    }
+
+    case "get_active_class_from_schedule": {
+      const now = new Date();
+      const isoDay = now.getDay() === 0 ? 7 : now.getDay();
+      const dayOfWeek =
+        args.dayOfWeek !== undefined ? Number(args.dayOfWeek) || isoDay : isoDay;
+      const currentTime = args.time
+        ? String(args.time).trim()
+        : `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+      const blocks = await prisma.scheduleBlock.findMany({
+        where: {
+          userId: auth.userId,
+          blockType: "UNIVERSITY_CLASS",
+          dayOfWeek,
+        },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true, color: true } },
+        },
+        orderBy: { startTime: "asc" },
+      });
+
+      const formatted = blocks.map((b) => ({
+        blockId: b.id,
+        subjectId: b.subjectId,
+        subjectName: b.subject?.name || b.customTitle || "Clase",
+        emoji: b.subject?.emoji || b.emoji || "📚",
+        startTime: b.startTime,
+        endTime: b.endTime,
+        room: b.room,
+      }));
+
+      const activeClass =
+        formatted.find(
+          (b) => b.startTime <= currentTime && currentTime <= b.endTime
+        ) || null;
+
+      return { dayOfWeek, currentTime, activeClass, todayClasses: formatted };
+    }
+
+    case "append_session_transcript": {
+      const existing = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        include: { subject: { select: { userId: true } } },
+      });
+      if (!existing || existing.subject.userId !== auth.userId) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+
+      const incomingText = args.text ? String(args.text).trim() : "";
+      const nextTranscript = incomingText
+        ? existing.transcript
+          ? `${existing.transcript.trim()}\n${incomingText}`
+          : incomingText
+        : existing.transcript;
+
+      let prevSegments: unknown[] = [];
+      try {
+        const parsed = JSON.parse(existing.segmentsJson || "[]");
+        if (Array.isArray(parsed)) prevSegments = parsed;
+      } catch {
+        prevSegments = [];
+      }
+      const nextSegments = Array.isArray(args.segments)
+        ? [...prevSegments, ...args.segments]
+        : prevSegments;
+
+      return prisma.classSession.update({
+        where: { id: existing.id },
+        data: {
+          transcript: nextTranscript,
+          segmentsJson: JSON.stringify(nextSegments),
+          ...(args.durationSeconds !== undefined
+            ? { durationSeconds: Math.max(0, Number(args.durationSeconds) || 0) }
+            : {}),
+          ...(args.status !== undefined
+            ? { status: args.status === "TRANSCRIBING" ? "TRANSCRIBING" : "READY" }
+            : {}),
+        },
+      });
+    }
+
+    case "search_sessions": {
+      const query = String(args.query || "").trim().toLowerCase();
+      if (!query) return [];
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const rows = await prisma.classSession.findMany({
+        where: {
+          subject: { userId: auth.userId },
+          ...(subjectId ? { subjectId } : {}),
+        },
+        orderBy: { date: "desc" },
+        include: {
+          subject: { select: { id: true, name: true, emoji: true } },
+        },
+      });
+
+      return rows
+        .filter((s) => {
+          const hay = `${s.title}\n${s.transcript}\n${s.topicsJson}\n${s.glossaryJson}\n${s.summaryBulletsJson}`.toLowerCase();
+          return hay.includes(query);
+        })
+        .slice(0, 15)
+        .map((s) => {
+          const lower = s.transcript.toLowerCase();
+          const idx = lower.indexOf(query);
+          const excerpt =
+            idx !== -1
+              ? s.transcript.slice(Math.max(0, idx - 60), idx + query.length + 120)
+              : s.title;
+          return {
+            id: s.id,
+            title: s.title,
+            date: s.date,
+            subject: s.subject,
+            excerpt,
+          };
+        });
     }
 
     case "get_task": {

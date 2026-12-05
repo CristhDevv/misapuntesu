@@ -410,9 +410,15 @@ model ClassSession {
   title           String
   date            DateTime  @default(now())
   durationSeconds Int       @default(0)
-  transcript      String    @default("")
-  topicsJson      String    @default("[]") // [{ title, easyExplanation, teacherExamples, startMinute }]
-  status          String    @default("READY") // "TRANSCRIBING" | "READY"
+  transcript         String    @default("")
+  topicsJson         String    @default("[]") // [{ title, easyExplanation, teacherExamples, startMinute }]
+  summaryBulletsJson String    @default("[]") // string[]
+  examSignalsJson    String    @default("[]") // [{ signal, quote, startMinute, importance }]
+  detectedTasksJson  String    @default("[]") // [{ id, title, type, dueHint, details, approvedTaskId }]
+  glossaryJson       String    @default("[]") // [{ term, definition, teacherExample }]
+  momentsJson        String    @default("[]") // [{ id, tag, label, quote, startMinute, createdAt }]
+  segmentsJson       String    @default("[]") // [{ startMinute, speaker, text }]
+  status             String    @default("READY") // "TRANSCRIBING" | "READY"
   sourceNoteId    String?
   sourceNote      NotePage? @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())

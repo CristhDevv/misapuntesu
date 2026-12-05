@@ -2285,3 +2285,597 @@ export async function deleteClassSessionAction(id: string): Promise<ActionRespon
     return { success: false, error: (err as Error).message };
   }
 }
+
+async function resolveOwnedClassSession(sessionId: string, explicitUserId?: string) {
+  const userId = await resolveActionUserId(explicitUserId);
+  const session = await prisma.classSession.findUnique({
+    where: { id: sessionId },
+    include: { subject: { select: { id: true, userId: true, name: true, emoji: true } } },
+  });
+  if (!session || (userId && session.subject.userId && session.subject.userId !== userId)) {
+    return null;
+  }
+  return session;
+}
+
+export async function analyzeClassSessionAction(
+  sessionId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<import("@/lib/sessions").SessionAiExtraction>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+    if (!session.transcript.trim()) {
+      return { success: false, error: "La sesión aún no tiene transcripción para analizar." };
+    }
+
+    const { generateContentResilient } = await import("@/lib/gemini");
+    const {
+      parseSessionExtractionJson,
+      parseSessionTopics,
+      parseSessionDetectedTasks,
+    } = await import("@/lib/sessions");
+
+    const prompt = `Eres un asistente académico universitario experto en analizar clases grabadas.
+Materia: "${session.subject.name}"
+Título de la sesión: "${session.title}"
+
+Transcripción:
+"""
+${session.transcript.slice(0, 28000)}
+"""
+
+Extrae y devuelve ÚNICAMENTE un objeto JSON válido (sin texto adicional) con esta estructura exacta:
+{
+  "summaryBullets": ["5 ideas clave de la clase en español claro"],
+  "topics": [
+    {
+      "title": "Nombre del tema",
+      "easyExplanation": "Explicación clara y didáctica en español",
+      "teacherExamples": "Ejemplo concreto o analogía que dio el profesor",
+      "startMinute": 0
+    }
+  ],
+  "examSignals": [
+    {
+      "signal": "Tema o advertencia que el profesor enfatizó para parcial/quiz",
+      "quote": "Frase literal aproximada si la dijo",
+      "startMinute": 0,
+      "importance": "high"
+    }
+  ],
+  "detectedTasks": [
+    {
+      "id": "task_1",
+      "title": "Taller / Parcial / Lectura mencionada",
+      "type": "HOMEWORK",
+      "dueHint": "ej. próximo jueves",
+      "details": "Detalles mencionados por el profesor"
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Concepto o término clave",
+      "definition": "Definición clara en español",
+      "teacherExample": "Cómo lo ejemplificó el profesor"
+    }
+  ]
+}
+Valores permitidos para type en detectedTasks: "HOMEWORK", "EXAM", "QUIZ", "READING".
+Valores permitidos para importance en examSignals: "high", "medium".`;
+
+    const raw = await generateContentResilient(prompt);
+    const extracted = parseSessionExtractionJson(raw);
+
+    const existingTopics = parseSessionTopics(session.topicsJson);
+    const finalTopics = extracted.topics.length > 0 ? extracted.topics : existingTopics;
+
+    // Preservar tareas ya aprobadas si existían previamente
+    const prevTasks = parseSessionDetectedTasks(session.detectedTasksJson);
+    const approvedMap = new Map(
+      prevTasks.filter((t) => t.approvedTaskId).map((t) => [t.title.toLowerCase(), t.approvedTaskId])
+    );
+    const mergedTasks = extracted.detectedTasks.map((t, i) => ({
+      ...t,
+      id: t.id || `det_${Date.now()}_${i}`,
+      approvedTaskId: approvedMap.get(t.title.toLowerCase()) ?? null,
+    }));
+
+    await prisma.classSession.update({
+      where: { id: session.id },
+      data: {
+        topicsJson: JSON.stringify(finalTopics),
+        summaryBulletsJson: JSON.stringify(extracted.summaryBullets),
+        examSignalsJson: JSON.stringify(extracted.examSignals),
+        detectedTasksJson: JSON.stringify(mergedTasks),
+        glossaryJson: JSON.stringify(extracted.glossary),
+      },
+    });
+
+    safeRevalidate("/sessions");
+    safeRevalidate(`/sessions/${session.id}`);
+    return {
+      success: true,
+      data: {
+        ...extracted,
+        topics: finalTopics,
+        detectedTasks: mergedTasks,
+      },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function approveDetectedSessionTaskAction(
+  sessionId: string,
+  detectedTaskId: string,
+  override?: { title?: string; type?: string; dueDate?: string },
+  explicitUserId?: string
+): Promise<ActionResponse<{ taskId: string; detectedTasksJson: string }>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const { parseSessionDetectedTasks } = await import("@/lib/sessions");
+    const tasks = parseSessionDetectedTasks(session.detectedTasksJson);
+    const target = tasks.find((t) => t.id === detectedTaskId);
+    if (!target) return { success: false, error: "Entrega detectada no encontrada." };
+
+    if (target.approvedTaskId) {
+      return {
+        success: true,
+        data: { taskId: target.approvedTaskId, detectedTasksJson: session.detectedTasksJson },
+      };
+    }
+
+    const defaultDue = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const dueDate = override?.dueDate ? new Date(override.dueDate) : defaultDue;
+
+    const createdTask = await prisma.taskAssignment.create({
+      data: {
+        subjectId: session.subjectId,
+        title: override?.title?.trim() || target.title,
+        type: override?.type || target.type || "HOMEWORK",
+        dueDate: Number.isNaN(dueDate.getTime()) ? defaultDue : dueDate,
+        description: [
+          target.details || "",
+          target.dueHint ? `Mencionado en clase: ${target.dueHint}` : "",
+          `Sesión: ${session.title}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        guideNoteId: session.sourceNoteId || null,
+      },
+      select: { id: true },
+    });
+
+    const nextTasks = tasks.map((t) =>
+      t.id === detectedTaskId ? { ...t, approvedTaskId: createdTask.id } : t
+    );
+    const nextJson = JSON.stringify(nextTasks);
+
+    await prisma.classSession.update({
+      where: { id: session.id },
+      data: { detectedTasksJson: nextJson },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate("/sessions");
+    safeRevalidate(`/sessions/${session.id}`);
+    safeRevalidate(`/subjects/${session.subjectId}`);
+
+    return {
+      success: true,
+      data: { taskId: createdTask.id, detectedTasksJson: nextJson },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function addSessionMomentAction(
+  sessionId: string,
+  input: {
+    tag: "exam" | "doubt" | "example";
+    label: string;
+    quote?: string;
+    startMinute?: number;
+  },
+  explicitUserId?: string
+): Promise<ActionResponse<import("@/lib/sessions").SessionMoment[]>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+    const cleanLabel = input.label.trim();
+    if (!cleanLabel) return { success: false, error: "Escribe una etiqueta para el momento." };
+
+    const { parseSessionMoments } = await import("@/lib/sessions");
+    const prev = parseSessionMoments(session.momentsJson);
+    const next = [
+      {
+        id: `mom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        tag: input.tag,
+        label: cleanLabel,
+        quote: input.quote?.trim() || undefined,
+        startMinute:
+          input.startMinute !== undefined ? Math.max(0, Number(input.startMinute)) : undefined,
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ];
+
+    await prisma.classSession.update({
+      where: { id: session.id },
+      data: { momentsJson: JSON.stringify(next) },
+    });
+
+    safeRevalidate(`/sessions/${session.id}`);
+    return { success: true, data: next };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteSessionMomentAction(
+  sessionId: string,
+  momentId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<import("@/lib/sessions").SessionMoment[]>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const { parseSessionMoments } = await import("@/lib/sessions");
+    const next = parseSessionMoments(session.momentsJson).filter((m) => m.id !== momentId);
+
+    await prisma.classSession.update({
+      where: { id: session.id },
+      data: { momentsJson: JSON.stringify(next) },
+    });
+
+    safeRevalidate(`/sessions/${session.id}`);
+    return { success: true, data: next };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function generateNoteFromSessionAction(
+  sessionId: string,
+  mode: "CORNELL" | "FEYNMAN" | "FREE",
+  explicitUserId?: string
+): Promise<ActionResponse<{ noteId: string; subjectId: string; title: string }>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const {
+      parseSessionSummary,
+      parseSessionTopics,
+      parseSessionGlossary,
+      parseSessionExamSignals,
+      formatSessionAsNoteHtml,
+    } = await import("@/lib/sessions");
+
+    const summary = parseSessionSummary(session.summaryBulletsJson);
+    const topics = parseSessionTopics(session.topicsJson);
+    const glossary = parseSessionGlossary(session.glossaryJson);
+    const examSignals = parseSessionExamSignals(session.examSignalsJson);
+
+    const htmlBody =
+      summary.length > 0 || topics.length > 0 || glossary.length > 0
+        ? formatSessionAsNoteHtml(session.title, summary, topics, glossary, examSignals)
+        : `<h2>${session.title}</h2><p>${session.transcript.slice(0, 6000)}</p>`;
+
+    const noteTitle = `${session.title} (${mode === "CORNELL" ? "Cornell" : mode === "FEYNMAN" ? "Feynman" : "Apunte"})`;
+
+    const cornellCues = topics.map((t) => `• ${t.title} (min ${t.startMinute})`).join("\n");
+    const cornellSummary = summary.slice(0, 4).join(" • ") || `Resumen de ${session.title}`;
+    const feynmanSimple =
+      topics.map((t) => `${t.title}: ${t.easyExplanation}`).join("\n\n") ||
+      summary.join("\n") ||
+      session.transcript.slice(0, 2000);
+    const feynmanGaps =
+      examSignals.map((s) => `• ${s.signal}`).join("\n") ||
+      "Puntos clave por reforzar antes del parcial.";
+    const feynmanExample =
+      topics
+        .map((t) => t.teacherExamples)
+        .filter(Boolean)
+        .join("\n") || "";
+
+    const created = await prisma.notePage.create({
+      data: {
+        subjectId: session.subjectId,
+        title: noteTitle,
+        studyMethod: mode,
+        freeContent: htmlBody,
+        cornellCues: mode === "CORNELL" ? cornellCues : "",
+        cornellSummary: mode === "CORNELL" ? cornellSummary : "",
+        feynmanSimple: mode === "FEYNMAN" ? feynmanSimple : "",
+        feynmanGaps: mode === "FEYNMAN" ? feynmanGaps : "",
+        feynmanExample: mode === "FEYNMAN" ? feynmanExample : "",
+      },
+      select: { id: true, subjectId: true, title: true },
+    });
+
+    await prisma.classSession.update({
+      where: { id: session.id },
+      data: { sourceNoteId: created.id },
+    });
+
+    safeRevalidate(`/sessions/${session.id}`);
+    safeRevalidate(`/subjects/${session.subjectId}`);
+    return {
+      success: true,
+      data: { noteId: created.id, subjectId: created.subjectId, title: created.title },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function generateFlashcardsFromSessionAction(
+  sessionId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<{ count: number }>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const { parseSessionGlossary, parseSessionTopics } = await import("@/lib/sessions");
+    const ownerId = session.userId || session.subject.userId;
+    if (!ownerId) return { success: false, error: "Estudiante no identificado." };
+
+    let cards: Array<{ question: string; answer: string }> = [];
+
+    if (session.transcript.trim()) {
+      try {
+        const { generateContentResilient } = await import("@/lib/gemini");
+        const prompt = `Genera entre 5 y 8 tarjetas de estudio (pregunta/respuesta) en español basadas únicamente en esta clase de "${session.subject.name}" ("${session.title}").
+Transcripción:
+"""
+${session.transcript.slice(0, 18000)}
+"""
+Responde ÚNICAMENTE con un array JSON válido:
+[{"question": "Pregunta clara y concisa", "answer": "Respuesta directa y precisa"}]`;
+        const raw = await generateContentResilient(prompt);
+        const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+        const parsed = JSON.parse(cleaned);
+        if (Array.isArray(parsed)) {
+          cards = parsed
+            .map((c) => ({
+              question: String(c?.question || "").trim(),
+              answer: String(c?.answer || "").trim(),
+            }))
+            .filter((c) => c.question && c.answer)
+            .slice(0, 10);
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
+    if (cards.length === 0) {
+      const glossary = parseSessionGlossary(session.glossaryJson);
+      const topics = parseSessionTopics(session.topicsJson);
+      cards = [
+        ...glossary.map((g) => ({
+          question: `¿Qué significa "${g.term}" según la clase "${session.title}"?`,
+          answer: g.definition,
+        })),
+        ...topics
+          .filter((t) => t.easyExplanation)
+          .map((t) => ({
+            question: `Explica el tema "${t.title}" visto en "${session.title}".`,
+            answer: t.easyExplanation,
+          })),
+      ].slice(0, 10);
+    }
+
+    if (cards.length === 0) {
+      return {
+        success: false,
+        error: "Procesa la clase o añade transcripción primero para generar tarjetas.",
+      };
+    }
+
+    const today = getTodayIsoDate();
+    await prisma.flashcard.createMany({
+      data: cards.map((c) => ({
+        userId: ownerId,
+        subjectId: session.subjectId,
+        noteId: session.sourceNoteId || null,
+        topic: session.title.slice(0, 80),
+        question: c.question,
+        answer: c.answer,
+        proximaFechaRepaso: today,
+        intervaloEnDias: 1,
+      })),
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${session.subjectId}`);
+    return { success: true, data: { count: cards.length } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function generateSessionMiniExamAction(
+  sessionId: string,
+  explicitUserId?: string
+): Promise<ActionResponse<import("@/lib/sessions").SessionQuizQuestion[]>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const { generateContentResilient } = await import("@/lib/gemini");
+    const { parseSessionQuizJson, parseSessionTopics } = await import("@/lib/sessions");
+
+    const topicsSummary = parseSessionTopics(session.topicsJson)
+      .map((t) => `- ${t.title}: ${t.easyExplanation}`)
+      .join("\n");
+
+    const sourceMaterial = session.transcript.trim()
+      ? session.transcript.slice(0, 20000)
+      : topicsSummary;
+
+    if (!sourceMaterial.trim()) {
+      return {
+        success: false,
+        error: "Se necesita transcripción o temas para generar el mini-parcial.",
+      };
+    }
+
+    const prompt = `Crea un mini-parcial universitario de 5 preguntas de opción múltiple (4 opciones cada una) en español, basado ESTRICTAMENTE en lo dictado en esta clase de "${session.subject.name}" ("${session.title}").
+
+Contenido de la clase:
+"""
+${sourceMaterial}
+"""
+
+Responde ÚNICAMENTE con un array JSON válido:
+[
+  {
+    "question": "Pregunta retadora de parcial",
+    "options": ["Opción A", "Opción B", "Opción C", "Opción D"],
+    "correctIndex": 0,
+    "explanation": "Por qué es correcta según lo que explicó el profesor",
+    "conceptLabel": "Concepto evaluado (corto)"
+  }
+]`;
+
+    const raw = await generateContentResilient(prompt);
+    const questions = parseSessionQuizJson(raw);
+    if (questions.length === 0) {
+      return { success: false, error: "No se pudieron generar preguntas válidas. Intenta de nuevo." };
+    }
+    return { success: true, data: questions };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function logSessionExamMistakeAction(
+  sessionId: string,
+  mistake: {
+    conceptLabel: string;
+    whatIAnswered: string;
+    correctAnswer: string;
+    whyWrong: string;
+  },
+  explicitUserId?: string
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
+    if (!session) return { success: false, error: "Sesión no encontrada." };
+
+    const created = await prisma.errorLog.create({
+      data: {
+        userId: session.userId || session.subject.userId || null,
+        subjectId: session.subjectId,
+        noteId: session.sourceNoteId || null,
+        conceptLabel: mistake.conceptLabel.trim().slice(0, 120) || session.title,
+        whatIAnswered: mistake.whatIAnswered.trim(),
+        correctAnswer: mistake.correctAnswer.trim(),
+        whyWrong: mistake.whyWrong.trim(),
+      },
+      select: { id: true },
+    });
+
+    safeRevalidate(`/subjects/${session.subjectId}`);
+    return { success: true, data: { id: created.id } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function askSessionsCopilotAction(
+  input: { question: string; sessionId?: string; subjectId?: string },
+  explicitUserId?: string
+): Promise<
+  ActionResponse<{
+    answer: string;
+    sources: Array<{ sessionId: string; title: string; subjectName: string; date: string }>;
+  }>
+> {
+  try {
+    const q = input.question.trim();
+    if (!q) return { success: false, error: "Escribe una pregunta sobre tus clases." };
+
+    const userId = await resolveActionUserId(explicitUserId);
+    const { generateContentResilient } = await import("@/lib/gemini");
+
+    let sessionsToSearch = [];
+    if (input.sessionId) {
+      const single = await resolveOwnedClassSession(input.sessionId, explicitUserId);
+      if (!single) return { success: false, error: "Sesión no encontrada." };
+      sessionsToSearch = [single];
+    } else {
+      const all = await prisma.classSession.findMany({
+        where: {
+          ...(userId ? { subject: { userId } } : {}),
+          ...(input.subjectId && input.subjectId !== "ALL"
+            ? { subjectId: input.subjectId }
+            : {}),
+        },
+        orderBy: { date: "desc" },
+        take: 25,
+        include: {
+          subject: { select: { id: true, userId: true, name: true, emoji: true } },
+        },
+      });
+      const terms = q
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 3);
+      sessionsToSearch = all
+        .map((s) => {
+          const hay = `${s.title} ${s.transcript} ${s.topicsJson} ${s.glossaryJson}`.toLowerCase();
+          const score = terms.reduce((acc, t) => acc + (hay.includes(t) ? 1 : 0), 0);
+          return { s, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6)
+        .map((x) => x.s);
+    }
+
+    if (sessionsToSearch.length === 0) {
+      return { success: false, error: "No tienes sesiones registradas para consultar." };
+    }
+
+    const contextText = sessionsToSearch
+      .map((s) => {
+        const dateStr = new Date(s.date).toLocaleDateString("es-CO", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+        return `--- SESIÓN: "${s.title}" | Materia: ${s.subject.name} | Fecha: ${dateStr} ---\n${s.transcript.slice(0, input.sessionId ? 24000 : 4500)}`;
+      })
+      .join("\n\n");
+
+    const prompt = `Eres el Copiloto de Clases de MisApuntesU. Responde en español claro y universitario basándote en las transcripciones de clase adjuntas.
+Cuando respondas, cita explícitamente de qué clase/fecha (y minuto aproximado si aparece) proviene la información.
+
+Pregunta del estudiante:
+"${q}"
+
+Clases disponibles:
+${contextText}`;
+
+    const answer = await generateContentResilient(prompt);
+    const sources = sessionsToSearch.map((s) => ({
+      sessionId: s.id,
+      title: s.title,
+      subjectName: `${s.subject.emoji} ${s.subject.name}`,
+      date: new Date(s.date).toISOString(),
+    }));
+
+    return { success: true, data: { answer, sources } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,10 +14,45 @@ import {
   AudioLines,
   Trash2,
   X,
+  Sparkles,
+  Flame,
+  CalendarCheck2,
+  BookOpen,
+  BookmarkPlus,
+  ClipboardCheck,
+  Loader2,
+  Check,
+  MessageSquare,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
-import { formatSessionDuration, parseSessionTopics } from "@/lib/sessions";
-import { deleteClassSessionAction } from "@/server/actions";
+import {
+  formatSessionDuration,
+  parseSessionTopics,
+  parseSessionSummary,
+  parseSessionExamSignals,
+  parseSessionDetectedTasks,
+  parseSessionGlossary,
+  parseSessionMoments,
+  buildTranscriptSegments,
+  type SessionMoment,
+  type SessionQuizQuestion,
+} from "@/lib/sessions";
+import {
+  deleteClassSessionAction,
+  analyzeClassSessionAction,
+  approveDetectedSessionTaskAction,
+  addSessionMomentAction,
+  deleteSessionMomentAction,
+  generateNoteFromSessionAction,
+  generateFlashcardsFromSessionAction,
+  generateSessionMiniExamAction,
+  askSessionsCopilotAction,
+  lookupSelectionMeaningAction,
+  createFlashcardAction,
+} from "@/server/actions";
+import type { MeaningResult } from "@/lib/books/quote-export";
+import { DictionaryModal } from "@/components/books/reader/DictionaryModal";
+import { SessionMiniExamModal } from "./SessionMiniExamModal";
 
 interface SessionDetailViewProps {
   session: {
@@ -28,6 +63,12 @@ interface SessionDetailViewProps {
     durationSeconds: number;
     transcript: string;
     topicsJson: string;
+    summaryBulletsJson?: string;
+    examSignalsJson?: string;
+    detectedTasksJson?: string;
+    glossaryJson?: string;
+    momentsJson?: string;
+    segmentsJson?: string;
     status: string;
     sourceNoteId: string | null;
     subject: {
@@ -43,22 +84,257 @@ interface SessionDetailViewProps {
   };
 }
 
+type DetailTab = "summary" | "topics" | "transcript" | "ask";
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const MOMENT_META: Record<
+  SessionMoment["tag"],
+  { label: string; badgeCls: string }
+> = {
+  exam: { label: "Sale en parcial", badgeCls: "bg-red-50 text-[#FF3B30] border-red-200" },
+  doubt: { label: "Duda", badgeCls: "bg-amber-50 text-amber-800 border-amber-200" },
+  example: { label: "Ejemplo clave", badgeCls: "bg-blue-50 text-[#007AFF] border-blue-200" },
+};
+
 export function SessionDetailView({ session }: SessionDetailViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const topics = parseSessionTopics(session.topicsJson);
 
+  const [activeTab, setActiveTab] = useState<DetailTab>("summary");
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Estado reactivo enriquecido
+  const [topics, setTopics] = useState(() => parseSessionTopics(session.topicsJson));
+  const [summaryBullets, setSummaryBullets] = useState(() =>
+    parseSessionSummary(session.summaryBulletsJson)
+  );
+  const [examSignals, setExamSignals] = useState(() =>
+    parseSessionExamSignals(session.examSignalsJson)
+  );
+  const [detectedTasks, setDetectedTasks] = useState(() =>
+    parseSessionDetectedTasks(session.detectedTasksJson)
+  );
+  const [glossary, setGlossary] = useState(() =>
+    parseSessionGlossary(session.glossaryJson)
+  );
+  const [moments, setMoments] = useState(() =>
+    parseSessionMoments(session.momentsJson)
+  );
+  const [linkedNote, setLinkedNote] = useState(session.sourceNote || null);
+
+  // Temas acordeón + salto a minuto
   const [openTopicIndices, setOpenTopicIndices] = useState<Record<number, boolean>>(() =>
     topics.length > 0 ? { 0: true } : ({} as Record<number, boolean>)
   );
-  const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [highlightedMinute, setHighlightedMinute] = useState<number | null>(null);
 
-  const toggleTopic = (idx: number) => {
-    setOpenTopicIndices((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  // Transcripción interactiva
+  const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [momentFilter, setMomentFilter] = useState<"ALL" | SessionMoment["tag"]>("ALL");
+  const [selectedQuote, setSelectedQuote] = useState<{
+    text: string;
+    minute: number;
+    rect: { top: number; left: number };
+  } | null>(null);
+  const [newMomentOpen, setNewMomentOpen] = useState(false);
+  const [momentTag, setMomentTag] = useState<SessionMoment["tag"]>("exam");
+  const [momentLabel, setMomentLabel] = useState("");
+
+  // Operaciones IA / Fábrica 1 clic
+  const [analyzing, setAnalyzing] = useState(false);
+  const [approvingTaskId, setApprovingTaskId] = useState<string | null>(null);
+  const [creatingNoteMode, setCreatingNoteMode] = useState<string | null>(null);
+  const [generatingCards, setGeneratingCards] = useState(false);
+
+  // Diccionario instantáneo
+  const [dictOpen, setDictOpen] = useState(false);
+  const [dictQuery, setDictQuery] = useState("");
+  const [dictLoading, setDictLoading] = useState(false);
+  const [dictResult, setDictResult] = useState<MeaningResult | null>(null);
+  const [dictError, setDictError] = useState<string | null>(null);
+
+  // Mini-Parcial
+  const [examOpen, setExamOpen] = useState(false);
+  const [examLoading, setExamLoading] = useState(false);
+  const [examError, setExamError] = useState<string | null>(null);
+  const [examQuestions, setExamQuestions] = useState<SessionQuizQuestion[]>([]);
+
+  // Chat Copiloto
+  const [askScope, setAskScope] = useState<"session" | "subject">("session");
+  const [askQuestion, setAskQuestion] = useState("");
+  const [askLoading, setAskLoading] = useState(false);
+  const [askAnswer, setAskAnswer] = useState<string | null>(null);
+  const [askSources, setAskSources] = useState<
+    Array<{ sessionId: string; title: string; subjectName: string; date: string }>
+  >([]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2800);
+  };
+
+  const segments = useMemo(
+    () =>
+      buildTranscriptSegments(
+        session.transcript,
+        session.segmentsJson,
+        session.durationSeconds
+      ),
+    [session.transcript, session.segmentsJson, session.durationSeconds]
+  );
+
+  const cleanQuery = transcriptQuery.trim();
+  const matchCount = cleanQuery
+    ? (session.transcript.match(new RegExp(escapeRegExp(cleanQuery), "gi")) || []).length
+    : 0;
+
+  const jumpToMinute = (minute: number) => {
+    setActiveTab("transcript");
+    setHighlightedMinute(minute);
+    setTimeout(() => {
+      const target = document.getElementById(`seg-min-${minute}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+  };
+
+  const handleAnalyzeWithGemini = async () => {
+    setAnalyzing(true);
+    const res = await analyzeClassSessionAction(session.id);
+    setAnalyzing(false);
+    if (res.success) {
+      setSummaryBullets(res.data.summaryBullets);
+      setTopics(res.data.topics);
+      setExamSignals(res.data.examSignals);
+      setDetectedTasks(res.data.detectedTasks);
+      setGlossary(res.data.glossary);
+      showToast("Clase analizada con Gemini");
+      router.refresh();
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleApproveDetectedTask = async (taskId: string) => {
+    setApprovingTaskId(taskId);
+    const res = await approveDetectedSessionTaskAction(session.id, taskId);
+    setApprovingTaskId(null);
+    if (res.success) {
+      setDetectedTasks(parseSessionDetectedTasks(res.data.detectedTasksJson));
+      showToast("Agendado en tus entregas y parciales");
+      router.refresh();
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleCreateNote = async (mode: "CORNELL" | "FEYNMAN" | "FREE") => {
+    setCreatingNoteMode(mode);
+    const res = await generateNoteFromSessionAction(session.id, mode);
+    setCreatingNoteMode(null);
+    if (res.success) {
+      setLinkedNote({ id: res.data.noteId, title: res.data.title });
+      showToast(`Apunte ${mode} creado y vinculado`);
+      router.refresh();
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleGenerateFlashcards = async () => {
+    setGeneratingCards(true);
+    const res = await generateFlashcardsFromSessionAction(session.id);
+    setGeneratingCards(false);
+    if (res.success) {
+      showToast(`${res.data.count} tarjetas creadas para tu repaso`);
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleOpenMiniExam = async () => {
+    setExamOpen(true);
+    if (examQuestions.length > 0) return;
+    setExamLoading(true);
+    setExamError(null);
+    const res = await generateSessionMiniExamAction(session.id);
+    setExamLoading(false);
+    if (res.success) {
+      setExamQuestions(res.data);
+    } else {
+      setExamError(res.error);
+    }
+  };
+
+  const handleSaveMoment = async (
+    tag: SessionMoment["tag"],
+    label: string,
+    quote?: string,
+    minute?: number
+  ) => {
+    const res = await addSessionMomentAction(session.id, {
+      tag,
+      label,
+      quote,
+      startMinute: minute,
+    });
+    if (res.success) {
+      setMoments(res.data);
+      setNewMomentOpen(false);
+      setMomentLabel("");
+      setSelectedQuote(null);
+      showToast("Momento clave guardado");
+    } else {
+      showToast(res.error);
+    }
+  };
+
+  const handleDeleteMoment = async (momentId: string) => {
+    const res = await deleteSessionMomentAction(session.id, momentId);
+    if (res.success) {
+      setMoments(res.data);
+    }
+  };
+
+  const handleLookupMeaning = async () => {
+    if (!selectedQuote) return;
+    const text = selectedQuote.text;
+    setSelectedQuote(null);
+    setDictQuery(text);
+    setDictResult(null);
+    setDictError(null);
+    setDictOpen(true);
+    setDictLoading(true);
+    const res = await lookupSelectionMeaningAction(session.title, text, session.subject.name);
+    setDictLoading(false);
+    if (res.success) {
+      setDictResult(res.data);
+    } else {
+      setDictError(res.error);
+    }
+  };
+
+  const handleAsk = async (e?: React.FormEvent, overrideQ?: string) => {
+    e?.preventDefault();
+    const q = (overrideQ ?? askQuestion).trim();
+    if (!q) return;
+    setAskLoading(true);
+    const res = await askSessionsCopilotAction({
+      question: q,
+      sessionId: askScope === "session" ? session.id : undefined,
+      subjectId: askScope === "subject" ? session.subjectId : undefined,
+    });
+    setAskLoading(false);
+    if (res.success) {
+      setAskAnswer(res.data.answer);
+      setAskSources(res.data.sources);
+    } else {
+      showToast(res.error);
+    }
   };
 
   const handleDelete = () => {
@@ -71,51 +347,39 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
     });
   };
 
-  const cleanQuery = transcriptQuery.trim();
-  const matchCount = cleanQuery
-    ? (session.transcript.match(new RegExp(escapeRegExp(cleanQuery), "gi")) || []).length
-    : 0;
-
-  const renderHighlightedTranscript = () => {
-    if (!session.transcript) {
-      return (
-        <p className="text-xs text-[#8E8E93] italic">
-          Esta sesión aún no tiene transcripción disponible.
-        </p>
-      );
-    }
-
-    if (!cleanQuery) {
-      return (
-        <div className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
-          {session.transcript}
-        </div>
-      );
-    }
-
+  const renderSegmentText = (text: string) => {
+    if (!cleanQuery) return text;
     const regex = new RegExp(`(${escapeRegExp(cleanQuery)})`, "gi");
-    const parts = session.transcript.split(regex);
-    return (
-      <div className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
-        {parts.map((part, i) =>
-          part.toLowerCase() === cleanQuery.toLowerCase() ? (
-            <mark
-              key={i}
-              className="bg-amber-200 text-[#1C1C1E] px-0.5 rounded font-semibold"
-            >
-              {part}
-            </mark>
-          ) : (
-            <span key={i}>{part}</span>
-          )
-        )}
-      </div>
+    const parts = text.split(regex);
+    return parts.map((part, i) =>
+      part.toLowerCase() === cleanQuery.toLowerCase() ? (
+        <mark
+          key={i}
+          className="bg-amber-200 text-[#1C1C1E] px-0.5 rounded font-semibold"
+        >
+          {part}
+        </mark>
+      ) : (
+        <span key={i}>{part}</span>
+      )
     );
   };
 
+  const filteredMoments =
+    momentFilter === "ALL"
+      ? moments
+      : moments.filter((m) => m.tag === momentFilter);
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto animate-in fade-in duration-150">
-      {/* Cabecera */}
+    <div className="space-y-5 max-w-5xl mx-auto animate-in fade-in duration-150 pb-12">
+      {/* Toast flotante */}
+      {toastMsg && (
+        <div className="fixed bottom-20 sm:bottom-6 right-4 z-50 px-4 py-2.5 rounded-2xl bg-[#1C1C1E] text-white text-xs font-semibold shadow-xl">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* Cabecera + Fábrica 1 clic */}
       <div
         className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 space-y-4 relative overflow-hidden"
         style={{
@@ -135,7 +399,7 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
             <span
               className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                 session.status === "TRANSCRIBING"
-                  ? "bg-amber-50 text-amber-700 border border-amber-200"
+                  ? "bg-amber-50 text-amber-700 border border-amber-200 animate-pulse"
                   : "bg-emerald-50 text-emerald-700 border border-emerald-200"
               }`}
             >
@@ -175,45 +439,282 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
               <Clock className="w-3.5 h-3.5" />
               <span>{formatSessionDuration(session.durationSeconds)}</span>
             </span>
-            {session.sourceNote && (
+            {linkedNote && (
               <Link
-                href={`/subjects/${session.subject.id}/notes/${session.sourceNote.id}`}
+                href={`/subjects/${session.subject.id}/notes/${linkedNote.id}`}
                 className="inline-flex items-center gap-1.5 text-[#007AFF] font-semibold hover:underline"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>Apunte vinculado: {session.sourceNote.title}</span>
+                <span>Apunte: {linkedNote.title}</span>
               </Link>
             )}
           </div>
         </div>
+
+        {/* Barra de acciones de inteligencia en 1 clic */}
+        <div className="pt-3 border-t border-black/5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="analyze-session-btn"
+            disabled={analyzing}
+            onClick={handleAnalyzeWithGemini}
+            className="min-h-[38px] px-3.5 rounded-2xl bg-[#AF52DE] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#9B3CD0] disabled:opacity-60"
+          >
+            {analyzing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            <span>{analyzing ? "Analizando clase..." : "Procesar con Gemini"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={Boolean(creatingNoteMode)}
+            onClick={() => handleCreateNote("CORNELL")}
+            className="min-h-[38px] px-3 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7] inline-flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#007AFF]" />
+            <span>{creatingNoteMode === "CORNELL" ? "Creando..." : "Apunte Cornell"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={Boolean(creatingNoteMode)}
+            onClick={() => handleCreateNote("FEYNMAN")}
+            className="min-h-[38px] px-3 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7] inline-flex items-center gap-1.5"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#5856D6]" />
+            <span>{creatingNoteMode === "FEYNMAN" ? "Creando..." : "Apunte Feynman"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={generatingCards}
+            onClick={handleGenerateFlashcards}
+            className="min-h-[38px] px-3 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7] inline-flex items-center gap-1.5"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#34C759]" />
+            <span>{generatingCards ? "Generando..." : "Generar Tarjetas"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenMiniExam}
+            className="min-h-[38px] px-3 rounded-2xl bg-[#1C1C1E] text-white text-xs font-semibold hover:bg-black inline-flex items-center gap-1.5"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>Mini-Parcial</span>
+          </button>
+        </div>
       </div>
 
-      {/* 1. Temas desglosados (Acordeón) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-[#007AFF]" />
-            <span>Temas de la clase ({topics.length})</span>
-          </span>
-        </div>
+      {/* Pestañas segmentadas Apple HIG */}
+      <div className="grid grid-cols-4 gap-1 bg-white p-1.5 rounded-2xl border border-black/5 shadow-2xs">
+        {(
+          [
+            { id: "summary", label: "Resumen y Parcial" },
+            { id: "topics", label: `Temas (${topics.length})` },
+            { id: "transcript", label: "Transcripción" },
+            { id: "ask", label: "Preguntar" },
+          ] as Array<{ id: DetailTab; label: string }>
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            data-testid={`session-tab-${tab.id}`}
+            onClick={() => setActiveTab(tab.id)}
+            className={`min-h-[40px] px-2 rounded-xl text-xs sm:text-sm font-semibold transition-all truncate ${
+              activeTab === tab.id
+                ? "bg-[#1C1C1E] text-white shadow-xs"
+                : "text-[#8E8E93] hover:text-[#1C1C1E]"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-        {topics.length === 0 ? (
-          <div className="apple-card p-6 rounded-3xl border border-black/5 text-center text-xs text-[#8E8E93]">
-            No hay temas desglosados para esta sesión todavía.
+      {/* TAB 1: RESUMEN Y PARCIAL */}
+      {activeTab === "summary" && (
+        <div className="space-y-5">
+          {/* Entregas / Parciales detectados */}
+          <section className="apple-card p-5 rounded-3xl border border-black/5 bg-white space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#1C1C1E] flex items-center gap-2">
+                <CalendarCheck2 className="w-4 h-4 text-[#007AFF]" />
+                <span>Entregas y parciales detectados ({detectedTasks.length})</span>
+              </h2>
+            </div>
+
+            {detectedTasks.length === 0 ? (
+              <p className="text-xs text-[#8E8E93]">
+                Pulsa &ldquo;Procesar con Gemini&rdquo; para detectar talleres, quizzes o parciales que el profesor haya mencionado.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {detectedTasks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-3.5 rounded-2xl bg-[#F2F2F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white text-[#1C1C1E]">
+                          {t.type}
+                        </span>
+                        <span className="text-sm font-semibold text-[#1C1C1E]">
+                          {t.title}
+                        </span>
+                      </div>
+                      {(t.dueHint || t.details) && (
+                        <p className="text-xs text-[#3A3A3C]">
+                          {[t.dueHint, t.details].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                    </div>
+
+                    {t.approvedTaskId ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Agendado</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="approve-detected-task"
+                        disabled={approvingTaskId === t.id}
+                        onClick={() => handleApproveDetectedTask(t.id)}
+                        className="min-h-[38px] px-4 rounded-xl bg-[#007AFF] text-white text-xs font-semibold hover:bg-[#0066D6] shrink-0"
+                      >
+                        {approvingTaskId === t.id ? "Agendando..." : "Agendar en 1 clic"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Radar de Señales de Parcial */}
+          <section className="apple-card p-5 rounded-3xl border border-black/5 bg-white space-y-3">
+            <h2 className="text-sm font-bold text-[#1C1C1E] flex items-center gap-2">
+              <Flame className="w-4 h-4 text-[#FF3B30]" />
+              <span>Radar de señales de parcial ({examSignals.length})</span>
+            </h2>
+
+            {examSignals.length === 0 ? (
+              <p className="text-xs text-[#8E8E93]">
+                Aún no hay señales de parcial extraídas para esta sesión.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {examSignals.map((sig, i) => (
+                  <div
+                    key={i}
+                    className="p-3.5 rounded-2xl bg-red-50/60 border border-red-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-xs sm:text-sm font-semibold text-[#1C1C1E]">
+                        {sig.signal}
+                      </p>
+                      {sig.quote && (
+                        <p className="text-xs italic text-[#3A3A3C]">
+                          &ldquo;{sig.quote}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                    {sig.startMinute !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() => jumpToMinute(sig.startMinute!)}
+                        className="px-2.5 py-1 rounded-xl bg-white text-[#FF3B30] text-[11px] font-bold border border-red-200 shrink-0 self-start sm:self-center"
+                      >
+                        Ir a min {sig.startMinute}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Resumen de 60 segundos + Glosario */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="apple-card p-5 rounded-3xl border border-black/5 bg-white space-y-3">
+              <h2 className="text-sm font-bold text-[#1C1C1E]">
+                Resumen ejecutivo (60s)
+              </h2>
+              {summaryBullets.length === 0 ? (
+                <p className="text-xs text-[#8E8E93]">
+                  Usa &ldquo;Procesar con Gemini&rdquo; para sintetizar las ideas clave de la clase.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {summaryBullets.map((b, i) => (
+                    <li
+                      key={i}
+                      className="text-xs sm:text-sm text-[#1C1C1E] flex items-start gap-2"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        {i + 1}
+                      </span>
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="apple-card p-5 rounded-3xl border border-black/5 bg-white space-y-3">
+              <h2 className="text-sm font-bold text-[#1C1C1E]">
+                Glosario de clase ({glossary.length})
+              </h2>
+              {glossary.length === 0 ? (
+                <p className="text-xs text-[#8E8E93]">
+                  Sin términos en el glosario todavía.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {glossary.map((g, i) => (
+                    <div key={i} className="p-3 rounded-2xl bg-[#F2F2F7] space-y-1">
+                      <p className="text-xs font-bold text-[#1C1C1E]">{g.term}</p>
+                      <p className="text-xs text-[#3A3A3C]">{g.definition}</p>
+                      {g.teacherExample && (
+                        <p className="text-[11px] italic text-[#007AFF]">
+                          Ej: {g.teacherExample}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
-        ) : (
-          <div className="space-y-2.5">
-            {topics.map((topic, idx) => {
+        </div>
+      )}
+
+      {/* TAB 2: TEMAS DESGLOSADOS */}
+      {activeTab === "topics" && (
+        <section className="space-y-2.5">
+          {topics.length === 0 ? (
+            <div className="apple-card p-8 rounded-3xl border border-black/5 bg-white text-center text-xs text-[#8E8E93]">
+              No hay temas desglosados todavía. Pulsa &ldquo;Procesar con Gemini&rdquo; para extraerlos automáticamente.
+            </div>
+          ) : (
+            topics.map((topic, idx) => {
               const isOpen = Boolean(openTopicIndices[idx]);
               return (
                 <div
                   key={idx}
-                  className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden transition-all"
+                  className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
                 >
                   <button
                     type="button"
-                    onClick={() => toggleTopic(idx)}
-                    className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02] transition-colors"
+                    onClick={() =>
+                      setOpenTopicIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                    }
+                    className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
@@ -224,14 +725,14 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                       </h3>
                     </div>
                     <ChevronDown
-                      className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
                         isOpen ? "rotate-180" : ""
                       }`}
                     />
                   </button>
 
                   {isOpen && (
-                    <div className="px-4 sm:px-5 pb-5 pt-1 space-y-3 border-t border-black/5 animate-in fade-in duration-150">
+                    <div className="px-4 sm:px-5 pb-5 pt-1 space-y-3 border-t border-black/5">
                       {topic.easyExplanation && (
                         <div className="p-3.5 rounded-2xl bg-[#F2F2F7] space-y-1">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] block">
@@ -253,53 +754,434 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                           </p>
                         </div>
                       )}
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => jumpToMinute(topic.startMinute)}
+                          className="text-xs font-semibold text-[#007AFF] hover:underline"
+                        >
+                          Ver en transcripción (min {topic.startMinute}) →
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
               );
-            })}
-          </div>
-        )}
-      </section>
+            })
+          )}
+        </section>
+      )}
 
-      {/* 2. Transcripción completa con buscador dentro del texto */}
-      <section className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1.5">
-            <AudioLines className="w-3.5 h-3.5 text-[#5856D6]" />
-            <span>Transcripción completa</span>
-          </span>
-
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-2xl border border-black/10 shadow-2xs sm:w-72">
-            <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-            <input
-              type="text"
-              value={transcriptQuery}
-              onChange={(e) => setTranscriptQuery(e.target.value)}
-              placeholder="Buscar en la transcripción..."
-              className="flex-1 bg-transparent text-xs text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden"
-            />
-            {cleanQuery && (
-              <>
-                <span className="text-[10px] font-bold text-[#007AFF] shrink-0">
+      {/* TAB 3: TRANSCRIPCIÓN INTERACTIVA */}
+      {activeTab === "transcript" && (
+        <section className="space-y-4">
+          {/* Controles + Buscador + Marcar momento */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-black/10 flex-1">
+              <Search className="w-4 h-4 text-[#8E8E93] shrink-0" />
+              <input
+                type="text"
+                value={transcriptQuery}
+                onChange={(e) => setTranscriptQuery(e.target.value)}
+                placeholder="Buscar dentro de la transcripción..."
+                className="flex-1 bg-transparent text-xs text-[#1C1C1E] outline-none"
+              />
+              {cleanQuery && (
+                <span className="text-[10px] font-bold text-[#007AFF]">
                   {matchCount}
                 </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="add-moment-toggle"
+              onClick={() => setNewMomentOpen((v) => !v)}
+              className="min-h-[40px] px-3.5 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] inline-flex items-center gap-1.5 hover:bg-[#F2F2F7]"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5 text-[#007AFF]" />
+              <span>Marcar momento clave</span>
+            </button>
+          </div>
+
+          {newMomentOpen && (
+            <div className="p-4 rounded-2xl bg-white border border-black/10 space-y-2.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(["exam", "doubt", "example"] as SessionMoment["tag"][]).map((tg) => (
+                  <button
+                    key={tg}
+                    type="button"
+                    onClick={() => setMomentTag(tg)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                      momentTag === tg
+                        ? MOMENT_META[tg].badgeCls
+                        : "bg-[#F2F2F7] text-[#8E8E93] border-transparent"
+                    }`}
+                  >
+                    {MOMENT_META[tg].label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  data-testid="moment-label-input"
+                  value={momentLabel}
+                  onChange={(e) => setMomentLabel(e.target.value)}
+                  placeholder="¿Qué pasó aquí? Ej: El profe dio fórmula fija del parcial"
+                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#F2F2F7] text-xs outline-none"
+                />
                 <button
                   type="button"
-                  onClick={() => setTranscriptQuery("")}
-                  className="text-[#8E8E93] hover:text-[#1C1C1E]"
+                  data-testid="save-moment-btn"
+                  disabled={!momentLabel.trim()}
+                  onClick={() =>
+                    handleSaveMoment(momentTag, momentLabel, undefined, highlightedMinute ?? 0)
+                  }
+                  className="px-4 rounded-xl bg-[#007AFF] text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  Guardar
                 </button>
-              </>
+              </div>
+            </div>
+          )}
+
+          {/* Lista de momentos marcados */}
+          {moments.length > 0 && (
+            <div className="apple-card p-4 rounded-3xl border border-black/5 bg-white space-y-2.5">
+              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setMomentFilter("ALL")}
+                  className={`px-2.5 py-1 rounded-full font-semibold ${
+                    momentFilter === "ALL"
+                      ? "bg-[#1C1C1E] text-white"
+                      : "bg-[#F2F2F7] text-[#3A3A3C]"
+                  }`}
+                >
+                  Momentos ({moments.length})
+                </button>
+                {(["exam", "doubt", "example"] as SessionMoment["tag"][]).map((tg) => (
+                  <button
+                    key={tg}
+                    type="button"
+                    onClick={() => setMomentFilter(tg)}
+                    className={`px-2.5 py-1 rounded-full font-semibold border ${
+                      momentFilter === tg
+                        ? MOMENT_META[tg].badgeCls
+                        : "bg-[#F2F2F7] text-[#8E8E93] border-transparent"
+                    }`}
+                  >
+                    {MOMENT_META[tg].label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                {filteredMoments.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F2F2F7]/70 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          MOMENT_META[m.tag].badgeCls
+                        }`}
+                      >
+                        {MOMENT_META[m.tag].label}
+                      </span>
+                      <span className="font-semibold text-[#1C1C1E] truncate">
+                        {m.label}
+                      </span>
+                      {m.startMinute !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => jumpToMinute(m.startMinute!)}
+                          className="text-[10px] font-bold text-[#007AFF] hover:underline shrink-0"
+                        >
+                          min {m.startMinute}
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMoment(m.id)}
+                      className="p-1 text-[#8E8E93] hover:text-[#FF3B30]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Segmentos con timestamp y selección inteligente */}
+          <div className="apple-card p-4 sm:p-6 rounded-3xl border border-black/5 bg-white space-y-3">
+            {segments.length === 0 ? (
+              <p className="text-xs text-[#8E8E93] italic">
+                Esta sesión aún no tiene transcripción disponible.
+              </p>
+            ) : (
+              segments.map((seg, i) => {
+                const isTarget = highlightedMinute === seg.startMinute;
+                return (
+                  <div
+                    key={i}
+                    id={`seg-min-${seg.startMinute}`}
+                    onMouseUp={() => {
+                      const sel = window.getSelection();
+                      const text = sel?.toString().trim() || "";
+                      if (!text) {
+                        setSelectedQuote(null);
+                        return;
+                      }
+                      const rect = sel!.getRangeAt(0).getBoundingClientRect();
+                      setSelectedQuote({
+                        text,
+                        minute: seg.startMinute,
+                        rect: { top: rect.top, left: rect.left + rect.width / 2 },
+                      });
+                    }}
+                    onTouchEnd={() => {
+                      setTimeout(() => {
+                        const sel = window.getSelection();
+                        const text = sel?.toString().trim() || "";
+                        if (!text) return;
+                        const rect = sel!.getRangeAt(0).getBoundingClientRect();
+                        setSelectedQuote({
+                          text,
+                          minute: seg.startMinute,
+                          rect: { top: rect.top, left: rect.left + rect.width / 2 },
+                        });
+                      }, 80);
+                    }}
+                    className={`p-3 rounded-2xl transition-colors flex flex-col sm:flex-row sm:items-start gap-2.5 ${
+                      isTarget
+                        ? "bg-[#007AFF]/10 ring-1 ring-[#007AFF]/30"
+                        : "hover:bg-[#F2F2F7]/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                      <span className="px-2 py-0.5 rounded-lg bg-[#F2F2F7] text-[10px] font-bold text-[#007AFF]">
+                        min {seg.startMinute}
+                      </span>
+                      {seg.speaker && (
+                        <span className="px-2 py-0.5 rounded-lg bg-[#AF52DE]/10 text-[10px] font-semibold text-[#8944AB]">
+                          {seg.speaker}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed select-text flex-1">
+                      {renderSegmentText(seg.text)}
+                    </p>
+                  </div>
+                );
+              })
             )}
           </div>
-        </div>
+        </section>
+      )}
 
-        <div className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 bg-white">
-          {renderHighlightedTranscript()}
+      {/* TAB 4: PREGUNTAR A LA CLASE */}
+      {activeTab === "ask" && (
+        <section className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 bg-white space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#1C1C1E] flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-[#AF52DE]" />
+              <span>Pregúntale a tus clases</span>
+            </h2>
+
+            <div className="flex bg-[#F2F2F7] p-1 rounded-xl text-xs">
+              <button
+                type="button"
+                onClick={() => setAskScope("session")}
+                className={`px-3 py-1.5 rounded-lg font-semibold ${
+                  askScope === "session" ? "bg-white text-[#1C1C1E] shadow-2xs" : "text-[#8E8E93]"
+                }`}
+              >
+                Esta clase
+              </button>
+              <button
+                type="button"
+                onClick={() => setAskScope("subject")}
+                className={`px-3 py-1.5 rounded-lg font-semibold ${
+                  askScope === "subject" ? "bg-white text-[#1C1C1E] shadow-2xs" : "text-[#8E8E93]"
+                }`}
+              >
+                Toda la materia
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              "¿Qué ejemplos concretos dio el profesor?",
+              "¿Qué enfatizó que puede salir en el parcial?",
+              "Explícame el concepto más difícil en términos simples",
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  setAskQuestion(chip);
+                  handleAsk(undefined, chip);
+                }}
+                className="px-3 py-1.5 rounded-full bg-[#F2F2F7] hover:bg-[#007AFF]/10 hover:text-[#007AFF] text-[11px] font-medium text-[#3A3A3C]"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={(e) => handleAsk(e)} className="flex gap-2">
+            <input
+              type="text"
+              value={askQuestion}
+              onChange={(e) => setAskQuestion(e.target.value)}
+              placeholder="Haz una pregunta sobre lo que explicó el profesor..."
+              className="flex-1 min-h-[42px] px-4 rounded-2xl bg-[#F2F2F7] text-xs sm:text-sm outline-none"
+            />
+            <button
+              type="submit"
+              disabled={askLoading || !askQuestion.trim()}
+              className="min-h-[42px] px-5 rounded-2xl bg-[#AF52DE] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {askLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>Preguntar</span>
+            </button>
+          </form>
+
+          {askAnswer && (
+            <div className="p-4 rounded-2xl bg-[#F2F2F7] space-y-3">
+              <div className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                {askAnswer}
+              </div>
+              {askSources.length > 0 && (
+                <div className="pt-2 border-t border-black/5 flex flex-wrap gap-1.5">
+                  {askSources.map((src) => (
+                    <Link
+                      key={src.sessionId}
+                      href={`/sessions/${src.sessionId}`}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-[#007AFF]"
+                    >
+                      {src.subjectName} · {src.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Barra contextual flotante al seleccionar texto en la transcripción */}
+      {selectedQuote && (
+        <div
+          style={{
+            top: Math.max(68, selectedQuote.rect.top - 56),
+            left: Math.max(16, Math.min(window.innerWidth - 360, selectedQuote.rect.left - 160)),
+          }}
+          className="fixed z-50 bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-black/10 p-2 flex items-center gap-1 flex-wrap max-w-[350px]"
+        >
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() =>
+              handleSaveMoment(
+                "exam",
+                selectedQuote.text.slice(0, 70),
+                selectedQuote.text,
+                selectedQuote.minute
+              )
+            }
+            className="px-2.5 py-1.5 rounded-xl bg-red-50 text-[#FF3B30] text-[11px] font-semibold"
+          >
+            Sale en parcial
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleLookupMeaning}
+            className="px-2.5 py-1.5 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-semibold"
+          >
+            Significado
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              const q = selectedQuote.text;
+              setSelectedQuote(null);
+              const res = await createFlashcardAction({
+                subjectId: session.subjectId,
+                topic: session.title.slice(0, 60),
+                question: `¿Qué explicó el profesor sobre: "${q.slice(0, 140)}"?`,
+                answer: q,
+              });
+              showToast(res.success ? "Tarjeta creada" : res.error);
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-[#34C759]/12 text-[#248A3D] text-[11px] font-semibold"
+          >
+            Tarjeta
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setAskQuestion(`Explica este fragmento del min ${selectedQuote.minute}: "${selectedQuote.text.slice(0, 220)}"`);
+              setSelectedQuote(null);
+              setActiveTab("ask");
+            }}
+            className="px-2.5 py-1.5 rounded-xl bg-[#AF52DE]/10 text-[#8944AB] text-[11px] font-semibold"
+          >
+            Preguntar
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setSelectedQuote(null)}
+            className="p-1.5 rounded-xl text-[#8E8E93] hover:bg-black/5"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
-      </section>
+      )}
+
+      <DictionaryModal
+        isOpen={dictOpen}
+        onClose={() => setDictOpen(false)}
+        queryText={dictQuery}
+        loading={dictLoading}
+        result={dictResult}
+        error={dictError}
+        onSaveAsFlashcard={async (term, definition) => {
+          const res = await createFlashcardAction({
+            subjectId: session.subjectId,
+            topic: session.title.slice(0, 60),
+            question: `¿Qué es "${term}"?`,
+            answer: definition,
+          });
+          setDictOpen(false);
+          showToast(res.success ? "Guardado en Tarjetas" : res.error);
+        }}
+      />
+
+      <SessionMiniExamModal
+        isOpen={examOpen}
+        onClose={() => setExamOpen(false)}
+        sessionId={session.id}
+        sessionTitle={session.title}
+        loading={examLoading}
+        error={examError}
+        questions={examQuestions}
+      />
     </div>
   );
 }
