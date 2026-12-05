@@ -242,39 +242,48 @@ export function BookVolume3D({
         </div>
       </div>
 
-      {/* Sombra de contacto sobre la repisa */}
-      <div className="pointer-events-none w-[86%] h-2.5 -mt-0.5 rounded-full bg-black/25 blur-[4px] transition-all duration-300 group-hover:w-[72%] group-hover:opacity-60" />
+      {/* Sombra de contacto directamente sobre la superficie de la repisa */}
+      <div className="pointer-events-none w-[90%] h-2 -mt-0.5 rounded-full bg-black/30 blur-[3px] transition-all duration-300 group-hover:w-[74%] group-hover:opacity-55" />
+    </div>
+  );
+}
 
-      {/* Título discreto bajo la repisa se renderiza fuera o en tooltip; aquí mostramos etiqueta compacta */}
-      <div className="w-full pt-2.5 px-1 text-center space-y-0.5">
-        <button
-          type="button"
-          onClick={() => onOpen(book)}
-          className="text-xs font-semibold text-[#1C1C1E] line-clamp-1 hover:text-[#007AFF] transition-colors block w-full"
+export function BookShelfLabel({
+  book,
+  onOpen,
+}: {
+  book: LibraryBookItem;
+  onOpen: (book: LibraryBookItem) => void;
+}) {
+  return (
+    <div className="w-full max-w-[164px] mx-auto pt-2.5 px-1 text-center space-y-0.5">
+      <button
+        type="button"
+        onClick={() => onOpen(book)}
+        className="text-xs font-semibold text-[#1C1C1E] line-clamp-2 leading-snug hover:text-[#007AFF] transition-colors block w-full"
+      >
+        {book.title}
+      </button>
+      <div className="flex items-center justify-center gap-1.5 text-[10px] text-[#8E8E93]">
+        <span className="truncate max-w-[100px]">
+          {book.subject ? `${book.subject.emoji} ${book.subject.name}` : book.format}
+        </span>
+        <span>·</span>
+        <span
+          className="inline-flex items-center gap-0.5"
+          title={
+            book.storageMode === "SUPABASE_CLOUD"
+              ? "Sincronizado en nube"
+              : "Solo en este dispositivo"
+          }
         >
-          {book.title}
-        </button>
-        <div className="flex items-center justify-center gap-1.5 text-[10px] text-[#8E8E93]">
-          <span className="truncate max-w-[100px]">
-            {book.subject ? `${book.subject.emoji} ${book.subject.name}` : book.format}
-          </span>
-          <span>·</span>
-          <span
-            className="inline-flex items-center gap-0.5"
-            title={
-              book.storageMode === "SUPABASE_CLOUD"
-                ? "Sincronizado en nube"
-                : "Solo en este dispositivo"
-            }
-          >
-            {book.storageMode === "SUPABASE_CLOUD" ? (
-              <Cloud className="w-2.5 h-2.5" />
-            ) : (
-              <HardDrive className="w-2.5 h-2.5" />
-            )}
-            {Math.round(book.progressPercent)}%
-          </span>
-        </div>
+          {book.storageMode === "SUPABASE_CLOUD" ? (
+            <Cloud className="w-2.5 h-2.5" />
+          ) : (
+            <HardDrive className="w-2.5 h-2.5" />
+          )}
+          {Math.round(book.progressPercent)}%
+        </span>
       </div>
     </div>
   );
@@ -371,6 +380,13 @@ export function BookSpine3D({
 }
 
 export function PhysicalShelfPlank({ finish }: { finish: ShelfFinish }) {
+  const topSurface =
+    finish === "oak"
+      ? "linear-gradient(180deg, #D5B58A 0%, #EAD6B8 100%)"
+      : finish === "walnut"
+      ? "linear-gradient(180deg, #4B3322 0%, #6D4E38 100%)"
+      : "linear-gradient(180deg, #EAEAEE 0%, #FFFFFF 100%)";
+
   const plankCls =
     finish === "oak"
       ? "shelf-plank-oak"
@@ -379,8 +395,17 @@ export function PhysicalShelfPlank({ finish }: { finish: ShelfFinish }) {
       : "shelf-plank-gallery";
 
   return (
-    <div className="relative w-full">
-      <div className={`h-3.5 sm:h-4 w-full rounded-md ${plankCls}`} />
+    <div className="relative w-full select-none">
+      {/* Plano superior de la repisa donde apoyan los libros */}
+      <div
+        className="h-3 w-full rounded-t-sm"
+        style={{
+          background: topSurface,
+          boxShadow: "inset 0 2px 4px rgba(0,0,0,0.06)",
+        }}
+      />
+      {/* Canto frontal físico de la repisa */}
+      <div className={`h-3.5 w-full rounded-b-md ${plankCls}`} />
     </div>
   );
 }

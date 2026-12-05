@@ -22,6 +22,7 @@ import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ImportBookModal } from "./ImportBookModal";
 import {
   BookVolume3D,
+  BookShelfLabel,
   BookSpine3D,
   PhysicalShelfPlank,
 } from "./BookVolume3D";
@@ -81,8 +82,6 @@ interface LibraryViewProps {
   subjects: SubjectOption[];
 }
 
-type StatusFilter = "ALL" | "READING" | "UNREAD" | "FINISHED" | "FAVORITES";
-
 const FORMAT_BADGE_COLORS: Record<string, string> = {
   PDF: "bg-red-50 text-red-700 border-red-200",
   EPUB: "bg-blue-50 text-blue-700 border-blue-200",
@@ -111,7 +110,6 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
 
   const [books, setBooks] = useState<LibraryBookItem[]>(initialBooks);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [formatFilter, setFormatFilter] = useState<string>("ALL");
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<LibraryViewMode>("shelf");
@@ -204,14 +202,6 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return books.filter((book) => {
-      if (statusFilter === "FAVORITES" && !book.isFavorite) return false;
-      if (
-        statusFilter !== "ALL" &&
-        statusFilter !== "FAVORITES" &&
-        book.status !== statusFilter
-      ) {
-        return false;
-      }
       if (formatFilter !== "ALL" && book.format !== formatFilter) return false;
       if (subjectFilter !== "ALL") {
         if (subjectFilter === "NONE" && book.subjectId !== null) return false;
@@ -223,7 +213,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
       }
       return true;
     });
-  }, [books, searchQuery, statusFilter, formatFilter, subjectFilter]);
+  }, [books, searchQuery, formatFilter, subjectFilter]);
 
   const handleToggleFavorite = (book: LibraryBookItem) => {
     const next = !book.isFavorite;
@@ -351,8 +341,8 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
         </div>
       )}
 
-      {/* Cabecera Vidrio Esmerilado */}
-      <header className="sticky top-0 z-20 bg-white/80 backdrop-blur-xl border-b border-black/5">
+      {/* Cabecera Vidrio Esmerilado (sin sticky para no solaparse con barra móvil) */}
+      <header className="bg-white/80 backdrop-blur-xl border-b border-black/5">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#1C1C1E]">
@@ -477,33 +467,8 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
           </section>
         )}
 
-        {/* Filtros y Vistas */}
-        <section className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {(
-              [
-                { id: "ALL", label: "Todos" },
-                { id: "READING", label: "Leyendo" },
-                { id: "UNREAD", label: "Por leer" },
-                { id: "FINISHED", label: "Terminados" },
-                { id: "FAVORITES", label: "Favoritos" },
-              ] as Array<{ id: StatusFilter; label: string }>
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`min-h-[40px] px-3.5 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all ${
-                  statusFilter === tab.id
-                    ? "bg-[#1C1C1E] text-white shadow-xs"
-                    : "bg-white text-[#3A3A3C] border border-black/5 hover:bg-white/70"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
+        {/* Controles de organización y vistas */}
+        <section className="flex items-center justify-end gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {availableFormats.length > 1 && (
               <select
@@ -670,45 +635,68 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                     </div>
                   )}
 
-                  <div className="space-y-8">
+                  {/* Marco arquitectónico de estantería física */}
+                  <div
+                    className={`rounded-3xl p-4 sm:p-6 pt-6 sm:pt-8 border transition-colors ${
+                      shelfFinish === "walnut"
+                        ? "bg-[#ECE6DF] border-[#D8CEC2] shadow-inner"
+                        : shelfFinish === "oak"
+                        ? "bg-[#F5F0E8] border-[#E7DEC8] shadow-inner"
+                        : "bg-[#EAEAEF]/75 border-black/[0.06] shadow-inner"
+                    } space-y-8`}
+                  >
                     {rows.map((rowBooks, rowIdx) => (
                       <div key={`${group.key}_${rowIdx}`} className="relative">
                         {viewMode === "shelf" ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-3 sm:px-6 items-end">
-                            {rowBooks.map((book, idx) => (
-                              <BookVolume3D
-                                key={book.id}
-                                book={book}
-                                isOpening={openingBookId === book.id}
-                                animIndex={rowIdx * rowSize + idx}
-                                openMenuId={openMenuId}
-                                setOpenMenuId={setOpenMenuId}
-                                onOpen={handleOpenBook}
-                                onToggleFavorite={handleToggleFavorite}
-                                onEdit={handleOpenEdit}
-                                onExportHighlights={handleExportHighlights}
-                                onDelete={setBookToDelete}
-                              />
-                            ))}
-                          </div>
+                          <>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-2 sm:px-5 items-end">
+                              {rowBooks.map((book, idx) => (
+                                <BookVolume3D
+                                  key={book.id}
+                                  book={book}
+                                  isOpening={openingBookId === book.id}
+                                  animIndex={rowIdx * rowSize + idx}
+                                  openMenuId={openMenuId}
+                                  setOpenMenuId={setOpenMenuId}
+                                  onOpen={handleOpenBook}
+                                  onToggleFavorite={handleToggleFavorite}
+                                  onEdit={handleOpenEdit}
+                                  onExportHighlights={handleExportHighlights}
+                                  onDelete={setBookToDelete}
+                                />
+                              ))}
+                            </div>
+                            <div className="relative z-10 pointer-events-none -mt-1">
+                              <PhysicalShelfPlank finish={shelfFinish} />
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-2 sm:px-5 items-start">
+                              {rowBooks.map((book) => (
+                                <BookShelfLabel
+                                  key={`${book.id}_lbl`}
+                                  book={book}
+                                  onOpen={handleOpenBook}
+                                />
+                              ))}
+                            </div>
+                          </>
                         ) : (
-                          <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-4 sm:px-8 pt-16 overflow-x-auto">
-                            {rowBooks.map((book, idx) => (
-                              <BookSpine3D
-                                key={book.id}
-                                book={book}
-                                isOpening={openingBookId === book.id}
-                                animIndex={rowIdx * rowSize + idx}
-                                onOpen={handleOpenBook}
-                              />
-                            ))}
-                          </div>
+                          <>
+                            <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-3 sm:px-6 pt-16 overflow-x-auto">
+                              {rowBooks.map((book, idx) => (
+                                <BookSpine3D
+                                  key={book.id}
+                                  book={book}
+                                  isOpening={openingBookId === book.id}
+                                  animIndex={rowIdx * rowSize + idx}
+                                  onOpen={handleOpenBook}
+                                />
+                              ))}
+                            </div>
+                            <div className="relative z-10 pointer-events-none">
+                              <PhysicalShelfPlank finish={shelfFinish} />
+                            </div>
+                          </>
                         )}
-
-                        <div className={viewMode === "shelf" ? "-mt-10 sm:-mt-10 relative z-10 pointer-events-none" : "relative z-10 pointer-events-none"}>
-                          <PhysicalShelfPlank finish={shelfFinish} />
-                        </div>
-                        {viewMode === "shelf" && <div className="h-10" />}
                       </div>
                     ))}
                   </div>
