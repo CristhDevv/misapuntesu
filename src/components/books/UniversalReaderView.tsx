@@ -162,6 +162,11 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
   } | null>(null);
 
   const [focusY, setFocusY] = useState(340);
+  const [pageTurnAnim, setPageTurnAnim] = useState<{
+    key: number;
+    dir: "next" | "prev";
+  } | null>(null);
+  const pageTurnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Tracking de tiempo de lectura
   const sessionStartRef = useRef<number>(0);
@@ -256,8 +261,8 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
       ) {
         return;
       }
-      if (e.key === "ArrowLeft") engineRef.current?.prevPage();
-      if (e.key === "ArrowRight") engineRef.current?.nextPage();
+      if (e.key === "ArrowLeft") handlePrevRef.current();
+      if (e.key === "ArrowRight") handleNextRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -322,15 +327,38 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
     }
   }, [prefs.pageSound]);
 
+  const triggerPhysicalLeafTurn = useCallback(
+    (dir: "next" | "prev") => {
+      if (prefs.layout === "scroll" || (prefs.pageTransition || "flip") !== "flip") {
+        return;
+      }
+      if (pageTurnTimerRef.current) clearTimeout(pageTurnTimerRef.current);
+      setPageTurnAnim({ key: Date.now(), dir });
+      pageTurnTimerRef.current = setTimeout(() => {
+        setPageTurnAnim(null);
+      }, 540);
+    },
+    [prefs.layout, prefs.pageTransition]
+  );
+
   const handlePrevPage = useCallback(() => {
     playPageTurnSound();
+    triggerPhysicalLeafTurn("prev");
     engineRef.current?.prevPage();
-  }, [playPageTurnSound]);
+  }, [playPageTurnSound, triggerPhysicalLeafTurn]);
 
   const handleNextPage = useCallback(() => {
     playPageTurnSound();
+    triggerPhysicalLeafTurn("next");
     engineRef.current?.nextPage();
-  }, [playPageTurnSound]);
+  }, [playPageTurnSound, triggerPhysicalLeafTurn]);
+
+  const handlePrevRef = useRef(handlePrevPage);
+  const handleNextRef = useRef(handleNextPage);
+  useEffect(() => {
+    handlePrevRef.current = handlePrevPage;
+    handleNextRef.current = handleNextPage;
+  }, [handlePrevPage, handleNextPage]);
 
   const handleHighlight = async (color: string, note?: string) => {
     if (!selection) return;
@@ -797,6 +825,56 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
                 setEditingHighlight({ item, rect });
               }}
             />
+          )}
+
+          {/* Zonas laterales de clic suave para pasar de página como en un libro */}
+          {prefs.layout !== "scroll" && (
+            <>
+              <button
+                type="button"
+                onClick={handlePrevPage}
+                aria-label="Pasar a página anterior"
+                className="hidden sm:flex items-center justify-start pl-2 absolute inset-y-4 left-0 w-12 z-10 opacity-0 hover:opacity-100 transition-opacity group"
+              >
+                <span className="w-8 h-12 rounded-full bg-black/15 backdrop-blur-xs text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                  <ChevronLeft className="w-5 h-5" />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNextPage}
+                aria-label="Pasar a página siguiente"
+                className="hidden sm:flex items-center justify-end pr-2 absolute inset-y-4 right-0 w-12 z-10 opacity-0 hover:opacity-100 transition-opacity group"
+              >
+                <span className="w-8 h-12 rounded-full bg-black/15 backdrop-blur-xs text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+                  <ChevronRight className="w-5 h-5" />
+                </span>
+              </button>
+            </>
+          )}
+
+          {/* Hoja 3D física de paso de página */}
+          {pageTurnAnim && (
+            <div
+              key={pageTurnAnim.key}
+              data-testid="book-page-turn-overlay"
+              className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+            >
+              <div className="animate-book-leaf-shadow absolute inset-0 bg-black/25" />
+              <div
+                className={`absolute inset-y-2 ${
+                  pageTurnAnim.dir === "next"
+                    ? "right-2 left-1/2 sm:left-[18%] animate-book-leaf-next"
+                    : "left-2 right-1/2 sm:right-[18%] animate-book-leaf-prev"
+                } rounded-2xl shadow-2xl border border-black/10`}
+                style={{
+                  background:
+                    pageTurnAnim.dir === "next"
+                      ? `linear-gradient(90deg, rgba(0,0,0,0.08) 0%, ${theme.bg} 14%, ${theme.bg} 88%, rgba(0,0,0,0.12) 100%)`
+                      : `linear-gradient(270deg, rgba(0,0,0,0.08) 0%, ${theme.bg} 14%, ${theme.bg} 88%, rgba(0,0,0,0.12) 100%)`,
+                }}
+              />
+            </div>
           )}
 
           {prefs.focusLine && (
