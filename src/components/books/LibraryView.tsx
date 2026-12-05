@@ -364,7 +364,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative flex-1 min-w-[180px] sm:w-56 lg:flex-none">
+            <div className="relative w-full sm:w-56 lg:flex-none min-w-0">
               <Search className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
@@ -703,7 +703,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                                 </>
                               ) : (
                                 <>
-                                  <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-4 sm:px-8 pt-16 min-h-[245px] overflow-x-auto">
+                                  <div className="flex flex-wrap items-end justify-start gap-x-1.5 gap-y-4 sm:gap-x-2 px-4 sm:px-8 pt-10 sm:pt-14 min-h-[245px]">
                                     {rowBooks.map((book, idx) => (
                                       <BookSpine3D
                                         key={book.id}

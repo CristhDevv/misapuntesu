@@ -88,11 +88,11 @@ export function LandingPage() {
             <span className="w-9 h-9 rounded-2xl bg-[#007AFF] text-white shadow-xs flex items-center justify-center text-lg group-hover:scale-105 transition-transform">
               🎓
             </span>
-            <div className="leading-tight">
-              <span className="text-base font-bold tracking-tight text-[#1C1C1E] block">
+            <div className="leading-tight min-w-0">
+              <span className="text-sm sm:text-base font-bold tracking-tight text-[#1C1C1E] block truncate">
                 MisApuntesU
               </span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8E8E93]">
+              <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-[#8E8E93]">
                 El Cuaderno Universitario
               </span>
             </div>
@@ -113,20 +113,20 @@ export function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <ThemeToggle variant="icon" />
             <Link
               href="/login"
-              className="min-h-[44px] px-4 inline-flex items-center justify-center rounded-2xl text-sm font-semibold text-[#1C1C1E] hover:bg-black/5 transition-colors"
+              className="min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-4 inline-flex items-center justify-center rounded-2xl text-xs sm:text-sm font-semibold text-[#1C1C1E] hover:bg-black/5 transition-colors whitespace-nowrap"
             >
               Iniciar sesión
             </Link>
             <Link
               href="/register"
-              className="min-h-[44px] px-5 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold shadow-sm transition-all active:scale-95"
+              className="min-h-[40px] sm:min-h-[44px] px-3 sm:px-5 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 whitespace-nowrap"
             >
-              <span>Empezar gratis</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>Empezar</span>
+              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </Link>
           </div>
         </div>

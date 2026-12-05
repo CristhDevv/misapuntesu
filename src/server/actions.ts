@@ -38,6 +38,7 @@ import {
 import {
   computeNextReview,
   getLocalIsoDate,
+  sanitizeBackgroundImageUrl,
   serializeFlashcardTags,
 } from "@/lib/flashcards";
 import {
@@ -2622,6 +2623,8 @@ export async function createFlashcardItemAction(
         back: validated.back,
         hint: validated.hint?.trim() || null,
         color: validated.color,
+        backgroundStyle: validated.backgroundStyle,
+        backgroundImageUrl: sanitizeBackgroundImageUrl(validated.backgroundImageUrl),
         tagsJson: serializeFlashcardTags(validated.tags || []),
         isFavorite: Boolean(validated.isFavorite),
         nextReviewDate: getLocalIsoDate(),
@@ -2672,6 +2675,12 @@ export async function updateFlashcardItemAction(
         ...(validated.back !== undefined ? { back: validated.back } : {}),
         ...(validated.hint !== undefined ? { hint: validated.hint?.trim() || null } : {}),
         ...(validated.color !== undefined ? { color: validated.color } : {}),
+        ...(validated.backgroundStyle !== undefined
+          ? { backgroundStyle: validated.backgroundStyle }
+          : {}),
+        ...(validated.backgroundImageUrl !== undefined
+          ? { backgroundImageUrl: sanitizeBackgroundImageUrl(validated.backgroundImageUrl) }
+          : {}),
         ...(subjectId !== undefined ? { subjectId } : {}),
         ...(deckId !== undefined ? { deckId } : {}),
         ...(validated.tags !== undefined
@@ -2738,6 +2747,8 @@ export async function duplicateFlashcardItemAction(
         back: existing.back,
         hint: existing.hint,
         color: existing.color,
+        backgroundStyle: existing.backgroundStyle,
+        backgroundImageUrl: existing.backgroundImageUrl,
         tagsJson: existing.tagsJson,
         isFavorite: existing.isFavorite,
         nextReviewDate: getLocalIsoDate(),

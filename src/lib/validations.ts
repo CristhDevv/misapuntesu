@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FLASHCARD_PASTEL_KEYS } from "./flashcards";
+import { FLASHCARD_BG_KEYS, FLASHCARD_PASTEL_KEYS } from "./flashcards";
 
 // ============================================================================
 // CONSTANTES DE DISEÑO APPLE HIG
@@ -337,6 +337,7 @@ const optionalNullableIdSchema = z
   });
 
 export const flashcardPastelColorSchema = z.enum(FLASHCARD_PASTEL_KEYS);
+export const flashcardBgStyleSchema = z.enum(FLASHCARD_BG_KEYS);
 
 export const flashcardDeckSchema = z.object({
   title: z.string().trim().min(1, "El nombre del mazo es obligatorio").max(120),
@@ -359,6 +360,8 @@ export const flashcardItemSchema = z.object({
   back: z.string().trim().min(1, "El reverso de la tarjeta es obligatorio").max(4000),
   hint: z.string().trim().max(500).optional().nullable(),
   color: flashcardPastelColorSchema.default("pearl"),
+  backgroundStyle: flashcardBgStyleSchema.default("solid"),
+  backgroundImageUrl: z.union([z.string().max(1_500_000), z.null(), z.undefined()]).optional(),
   subjectId: optionalNullableIdSchema.optional(),
   deckId: optionalNullableIdSchema.optional(),
   tags: z.array(z.string().trim().max(32)).max(10).optional(),
@@ -370,6 +373,8 @@ export const flashcardItemUpdateSchema = z.object({
   back: z.string().trim().min(1, "El reverso de la tarjeta es obligatorio").max(4000).optional(),
   hint: z.string().trim().max(500).optional().nullable(),
   color: flashcardPastelColorSchema.optional(),
+  backgroundStyle: flashcardBgStyleSchema.optional(),
+  backgroundImageUrl: z.union([z.string().max(1_500_000), z.null(), z.undefined()]).optional(),
   subjectId: optionalNullableIdSchema.optional(),
   deckId: optionalNullableIdSchema.optional(),
   tags: z.array(z.string().trim().max(32)).max(10).optional(),

@@ -121,12 +121,23 @@ html.dark [data-pastel="lemon"] {
   color: var(--fc-accent);
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.prose,
+.tiptap-editor-content {
+  overflow-wrap: anywhere;
 }
 
 /* iOS Smooth Scrolling & Minimalist Scrollbars */
@@ -276,7 +287,7 @@ button, a, input, select, textarea {
 }
 
 .tiptap-editor-content .tableWrapper {
-  overflow-x: auto;
+  overflow-x: hidden;
   max-width: 100%;
 }
 
@@ -294,6 +305,16 @@ button, a, input, select, textarea {
   vertical-align: top;
   min-width: 80px;
   position: relative;
+}
+
+@media (max-width: 639px) {
+  .tiptap-editor-content th,
+  .tiptap-editor-content td {
+    min-width: 0;
+    padding: 0.35rem 0.45rem;
+    font-size: 0.75rem;
+    word-break: break-word;
+  }
 }
 
 .tiptap-editor-content th {
@@ -720,32 +741,196 @@ button, a, input, select, textarea {
     0 8px 16px -4px rgba(10, 4, 1, 0.34);
 }
 
-/* 3D Flashcards Flip Stage */
-.flashcard-scene {
+/* 3D Physical Flashcards Flip Stage, Sheen, Stack & Textures */
+.flashcard-scene,
+.fc-card-stage {
   perspective: 1400px;
 }
 
-.flashcard-3d {
+.flashcard-3d,
+.fc-card-3d {
   position: relative;
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.68s cubic-bezier(0.22, 1.08, 0.36, 1);
+  will-change: transform;
 }
 
-.flashcard-3d.is-flipped {
-  transform: rotateY(180deg);
+.flashcard-3d.is-flipped,
+.fc-card-3d.is-flipped {
+  transform: rotateY(180deg) scale(1.015);
 }
 
-.flashcard-face {
+.flashcard-face,
+.fc-card-face {
   position: absolute;
   inset: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.05),
+    0 12px 26px -12px rgba(0, 0, 0, 0.16),
+    0 3px 8px -3px rgba(0, 0, 0, 0.08);
 }
 
-.flashcard-face-back {
+html.dark .flashcard-face,
+html.dark .fc-card-face {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 14px 30px -12px rgba(0, 0, 0, 0.65),
+    0 4px 10px -3px rgba(0, 0, 0, 0.4);
+}
+
+.flashcard-face-back,
+.fc-card-face-back {
   transform: rotateY(180deg);
+}
+
+.fc-card-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 65%
+  );
+  transform: translateX(-85%);
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+  opacity: 0;
+}
+
+.group\/card:hover .fc-card-sheen,
+.fc-card-3d.is-flipped .fc-card-sheen {
+  transform: translateX(85%);
+  opacity: 1;
+}
+
+/* Physical Deck Stack Depth */
+.fc-deck-stack {
+  position: relative;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  box-shadow:
+    0 4px 0 -1px var(--fc-surface),
+    0 4px 0 0 var(--fc-border),
+    0 8px 0 -2px var(--fc-bg),
+    0 8px 0 -1px var(--fc-border),
+    0 14px 24px -12px rgba(0, 0, 0, 0.14);
+}
+
+.fc-deck-stack:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 6px 0 -1px var(--fc-surface),
+    0 6px 0 0 var(--fc-border),
+    0 12px 0 -2px var(--fc-bg),
+    0 12px 0 -1px var(--fc-border),
+    0 18px 28px -12px rgba(0, 0, 0, 0.2);
+}
+
+/* Texturas y Fondos Personalizables */
+.fc-bg-lined {
+  background-image:
+    linear-gradient(180deg, transparent 42px, rgba(255, 59, 48, 0.22) 42px, rgba(255, 59, 48, 0.22) 43.5px, transparent 43.5px),
+    repeating-linear-gradient(180deg, transparent 0px, transparent 27px, rgba(0, 122, 255, 0.12) 27px, rgba(0, 122, 255, 0.12) 28px);
+}
+
+html.dark .fc-bg-lined {
+  background-image:
+    linear-gradient(180deg, transparent 42px, rgba(255, 95, 85, 0.28) 42px, rgba(255, 95, 85, 0.28) 43.5px, transparent 43.5px),
+    repeating-linear-gradient(180deg, transparent 0px, transparent 27px, rgba(96, 165, 250, 0.14) 27px, rgba(96, 165, 250, 0.14) 28px);
+}
+
+.fc-bg-dots {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.16) 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+}
+
+html.dark .fc-bg-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.18) 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+}
+
+.fc-bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.065) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+html.dark .fc-bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.fc-bg-sunset {
+  background-image:
+    radial-gradient(at 15% 15%, rgba(255, 179, 138, 0.55) 0px, transparent 58%),
+    radial-gradient(at 88% 82%, rgba(255, 160, 195, 0.5) 0px, transparent 60%),
+    linear-gradient(135deg, rgba(255, 245, 232, 0.9), rgba(255, 228, 234, 0.9));
+}
+
+html.dark .fc-bg-sunset {
+  background-image:
+    radial-gradient(at 15% 15%, rgba(194, 65, 12, 0.42) 0px, transparent 58%),
+    radial-gradient(at 88% 82%, rgba(190, 24, 93, 0.36) 0px, transparent 60%),
+    linear-gradient(135deg, #271516, #2d1822);
+}
+
+.fc-bg-aurora {
+  background-image:
+    radial-gradient(at 18% 20%, rgba(192, 132, 252, 0.45) 0px, transparent 55%),
+    radial-gradient(at 85% 75%, rgba(96, 165, 250, 0.45) 0px, transparent 58%),
+    linear-gradient(135deg, rgba(243, 238, 255, 0.95), rgba(226, 240, 255, 0.95));
+}
+
+html.dark .fc-bg-aurora {
+  background-image:
+    radial-gradient(at 18% 20%, rgba(126, 34, 206, 0.42) 0px, transparent 55%),
+    radial-gradient(at 85% 75%, rgba(37, 99, 235, 0.38) 0px, transparent 58%),
+    linear-gradient(135deg, #1b1433, #13213a);
+}
+
+.fc-bg-breeze {
+  background-image:
+    radial-gradient(at 20% 80%, rgba(52, 211, 153, 0.38) 0px, transparent 55%),
+    radial-gradient(at 85% 18%, rgba(56, 189, 248, 0.38) 0px, transparent 55%),
+    linear-gradient(135deg, rgba(232, 253, 245, 0.95), rgba(229, 247, 255, 0.95));
+}
+
+html.dark .fc-bg-breeze {
+  background-image:
+    radial-gradient(at 20% 80%, rgba(16, 185, 129, 0.32) 0px, transparent 55%),
+    radial-gradient(at 85% 18%, rgba(14, 165, 233, 0.32) 0px, transparent 55%),
+    linear-gradient(135deg, #0d2520, #102433);
+}
+
+.fc-bg-starry {
+  background-color: #11152c !important;
+  border-color: rgba(165, 180, 252, 0.32) !important;
+  background-image:
+    radial-gradient(1.5px 1.5px at 18% 24%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1.2px 1.2px at 78% 18%, rgba(224, 231, 255, 0.75), transparent),
+    radial-gradient(1.6px 1.6px at 62% 72%, rgba(253, 230, 138, 0.85), transparent),
+    radial-gradient(1.2px 1.2px at 30% 78%, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1px 1px at 88% 58%, rgba(255, 255, 255, 0.7), transparent),
+    radial-gradient(at 50% 0%, rgba(99, 102, 241, 0.38) 0px, transparent 62%),
+    linear-gradient(160deg, #0f1328 0%, #1c1942 100%);
+  color: #F5F5F7 !important;
+}
+
+.fc-bg-starry .fc-prose-adaptive,
+.fc-bg-starry .prose,
+.fc-bg-starry .prose strong,
+.fc-bg-starry .fc-dark-ink {
+  color: #F5F5F7 !important;
 }
 
 /* ============================================================================

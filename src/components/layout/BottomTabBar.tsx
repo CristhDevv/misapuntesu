@@ -318,15 +318,15 @@ export function BottomTabBar({
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E8E93]">
                         Tus Materias
                       </span>
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         {subjects.map((sub) => (
                           <Link
                             key={sub.id}
                             href={`/subjects/${sub.id}`}
-                            className="min-h-[38px] px-3 rounded-xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#1C1C1E] inline-flex items-center gap-1.5 shrink-0"
+                            className="min-h-[38px] px-3 rounded-xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#1C1C1E] inline-flex items-center gap-1.5 max-w-full"
                           >
-                            <span>{sub.emoji}</span>
-                            <span>{sub.name}</span>
+                            <span className="shrink-0">{sub.emoji}</span>
+                            <span className="truncate">{sub.name}</span>
                           </Link>
                         ))}
                       </div>

@@ -739,8 +739,7 @@ export function AdaptiveNotebookView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Selector de Semáforo de Dominio (Apple Pill) */}
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center bg-[#E5E5EA] p-0.5 rounded-full text-[11px] font-semibold">
             {(["RED_HARD", "YELLOW_MEDIUM", "GREEN_READY"] as MasteryLevelKey[]).map((key) => {
               const cfg = MASTERY_LEVELS[key];

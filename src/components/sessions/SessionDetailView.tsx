@@ -486,7 +486,7 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       </div>
 
       {/* Pestañas segmentadas Apple HIG */}
-      <div className="grid grid-cols-4 gap-1 bg-white p-1.5 rounded-2xl border border-black/5 shadow-2xs">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-white p-1.5 rounded-2xl border border-black/5 shadow-2xs">
         {(
           [
             { id: "summary", label: "Resumen y Parcial" },
@@ -1062,9 +1062,9 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         <div
           style={{
             top: Math.max(68, selectedQuote.rect.top - 56),
-            left: Math.max(16, Math.min(window.innerWidth - 360, selectedQuote.rect.left - 160)),
+            left: Math.max(12, Math.min(window.innerWidth - 310, selectedQuote.rect.left - 140)),
           }}
-          className="fixed z-50 bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-black/10 p-2 flex items-center gap-1 flex-wrap max-w-[350px]"
+          className="fixed z-50 bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-black/10 p-2 flex items-center gap-1 flex-wrap max-w-[calc(100vw-24px)] sm:max-w-[350px]"
         >
           <button
             type="button"

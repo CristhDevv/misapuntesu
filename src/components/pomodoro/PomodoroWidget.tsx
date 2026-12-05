@@ -55,7 +55,7 @@ export function PomodoroWidget() {
     <div ref={containerRef} className="relative inline-block select-none">
       {/* Pill compacta estilo Dynamic Island de Apple */}
       <div
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full transition-all duration-200 border shadow-xs ${
+        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-full transition-all duration-200 border shadow-xs ${
           isRunning
             ? "bg-[#007AFF] text-white border-[#007AFF] shadow-blue-500/20"
             : "bg-white text-[#1C1C1E] border-black/10 hover:bg-white"
@@ -100,7 +100,10 @@ export function PomodoroWidget() {
 
       {/* Menú Desplegable de Modos Pomodoro (Alto Contraste Apple Light Mode) */}
       {isMenuOpen && (
-        <div className="absolute left-0 mt-2 w-52 rounded-2xl bg-white border border-black/10 shadow-2xl p-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-150">
+        <div
+          data-testid="pomodoro-menu"
+          className="absolute right-0 md:left-0 md:right-auto mt-2 w-52 max-w-[calc(100vw-24px)] rounded-2xl bg-white border border-black/10 shadow-2xl p-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-150"
+        >
           <p className="text-[10px] font-bold text-[#8E8E93] uppercase tracking-wider px-2.5 py-1 mb-1">
             Modo de Enfoque
           </p>

@@ -1,18 +1,24 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { X, Check, Loader2, Sparkles } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { X, Check, Loader2, Sparkles, RotateCw, Upload, Image as ImageIcon } from "lucide-react";
 import {
+  FLASHCARD_BACKGROUNDS,
+  FLASHCARD_BG_KEYS,
   FLASHCARD_PASTEL_KEYS,
   FLASHCARD_PASTELS,
+  FlashcardBgKey,
   FlashcardPastelKey,
+  getFlashcardBgMeta,
   getPastelTheme,
   parseFlashcardTags,
+  sanitizeBackgroundImageUrl,
 } from "@/lib/flashcards";
 import {
   createFlashcardItemAction,
   updateFlashcardItemAction,
 } from "@/server/actions";
+import { getCardSurfaceClass } from "./PhysicalFlashcardTile";
 
 export interface StudioSubjectOption {
   id: string;
@@ -38,6 +44,8 @@ export interface StudioFlashcard {
   back: string;
   hint: string | null;
   color: string;
+  backgroundStyle?: string;
+  backgroundImageUrl?: string | null;
   tagsJson: string;
   subjectId: string | null;
   deckId: string | null;
@@ -77,6 +85,10 @@ export function FlashcardFormModal({
   const [back, setBack] = useState("");
   const [hint, setHint] = useState("");
   const [color, setColor] = useState<FlashcardPastelKey>("sky");
+  const [backgroundStyle, setBackgroundStyle] = useState<FlashcardBgKey>("solid");
+  const [backgroundImageUrl, setBackgroundImageUrl] = useState("");
+  const [previewFlipped, setPreviewFlipped] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [subjectId, setSubjectId] = useState<string>("");
   const [deckId, setDeckId] = useState<string>("");
   const [tagsInput, setTagsInput] = useState("");
@@ -85,11 +97,14 @@ export function FlashcardFormModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setPreviewFlipped(false);
     if (initialCard) {
       setFront(initialCard.front);
       setBack(initialCard.back);
       setHint(initialCard.hint || "");
       setColor(getPastelTheme(initialCard.color).key);
+      setBackgroundStyle(getFlashcardBgMeta(initialCard.backgroundStyle).key);
+      setBackgroundImageUrl(initialCard.backgroundImageUrl || "");
       setSubjectId(initialCard.subjectId || "");
       setDeckId(initialCard.deckId || "");
       setTagsInput(parseFlashcardTags(initialCard.tagsJson).join(", "));
@@ -99,6 +114,8 @@ export function FlashcardFormModal({
       setHint("");
       const preDeck = decks.find((d) => d.id === defaultDeckId);
       setColor(preDeck ? getPastelTheme(preDeck.color).key : "sky");
+      setBackgroundStyle("solid");
+      setBackgroundImageUrl("");
       setSubjectId(defaultSubjectId || preDeck?.subjectId || "");
       setDeckId(defaultDeckId || "");
       setTagsInput("");
@@ -109,8 +126,39 @@ export function FlashcardFormModal({
   if (!isOpen) return null;
 
   const previewTheme = getPastelTheme(color);
+  const previewBgMeta = getFlashcardBgMeta(backgroundStyle);
+  const previewBgImage =
+    previewBgMeta.key === "image" ? sanitizeBackgroundImageUrl(backgroundImageUrl) : null;
+  const previewSurfaceCls = getCardSurfaceClass(previewBgMeta.key);
+  const isDarkPreview = Boolean(previewBgMeta.isDarkSurface);
   const selectedSubject = subjects.find((s) => s.id === subjectId) || null;
   const selectedDeck = decks.find((d) => d.id === deckId) || null;
+
+  const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 900;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setBackgroundImageUrl(canvas.toDataURL("image/jpeg", 0.82));
+          setBackgroundStyle("image");
+        }
+      };
+      if (typeof reader.result === "string") {
+        img.src = reader.result;
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,6 +179,9 @@ export function FlashcardFormModal({
       back: back.trim(),
       hint: hint.trim() || null,
       color,
+      backgroundStyle,
+      backgroundImageUrl:
+        backgroundStyle === "image" ? sanitizeBackgroundImageUrl(backgroundImageUrl) : null,
       subjectId: subjectId || null,
       deckId: deckId || null,
       tags,
@@ -183,33 +234,103 @@ export function FlashcardFormModal({
           </button>
         </div>
 
-        {/* Vista previa en vivo con color pastel */}
-        <div
-          data-pastel={previewTheme.key}
-          className="fc-pastel-card rounded-2xl p-4 border transition-colors duration-200 space-y-2"
-        >
-          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-            <span
-              className="fc-pastel-surface fc-pastel-accent inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full"
+        {/* Vista previa 3D interactiva con fondo y color pastel */}
+        <div className="fc-card-stage h-[142px] w-full">
+          <div
+            data-pastel={previewTheme.key}
+            onClick={() => setPreviewFlipped((f) => !f)}
+            role="button"
+            tabIndex={0}
+            aria-label="Voltear vista previa"
+            className={`fc-card-3d cursor-pointer select-none ${previewFlipped ? "is-flipped" : ""}`}
+          >
+            <div
+              className={`fc-card-face rounded-2xl border p-4 flex flex-col justify-between ${previewSurfaceCls}`}
             >
-              {selectedSubject ? (
+              {previewBgImage && (
                 <>
-                  <span>{selectedSubject.emoji}</span>
-                  <span>{selectedSubject.name}</span>
+                  <img
+                    src={previewBgImage}
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  />
+                  <div className="absolute inset-0 bg-black/15 pointer-events-none" />
                 </>
-              ) : (
-                <span>✨ General</span>
               )}
-            </span>
-            {selectedDeck && (
-              <span className="text-[#636366] truncate">
-                {selectedDeck.emoji} {selectedDeck.title}
+              <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${
+                    isDarkPreview
+                      ? "bg-white/15 text-white"
+                      : previewBgImage
+                      ? "bg-white/85 text-[#1C1C1E]"
+                      : "fc-pastel-surface fc-pastel-accent"
+                  }`}
+                >
+                  {selectedSubject ? (
+                    <>
+                      <span>{selectedSubject.emoji}</span>
+                      <span>{selectedSubject.name}</span>
+                    </>
+                  ) : (
+                    <span>✨ General</span>
+                  )}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    isDarkPreview ? "text-white/80" : previewBgImage ? "text-white" : "text-[#636366]"
+                  }`}
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>{selectedDeck ? `${selectedDeck.emoji} ${selectedDeck.title}` : "Toca para girar"}</span>
+                </span>
+              </div>
+              <p
+                className={`relative z-10 text-sm font-semibold line-clamp-2 min-h-[20px] px-2 py-1 rounded-xl ${
+                  isDarkPreview
+                    ? "text-white"
+                    : previewBgImage
+                    ? "bg-white/80 backdrop-blur-xs text-[#1C1C1E]"
+                    : "text-[#1C1C1E]"
+                }`}
+              >
+                {front.trim() || "Vista previa de tu pregunta o concepto..."}
+              </p>
+            </div>
+
+            <div
+              className={`fc-card-face fc-card-face-back rounded-2xl border p-4 flex flex-col justify-between ${previewSurfaceCls}`}
+            >
+              {previewBgImage && (
+                <>
+                  <img
+                    src={previewBgImage}
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  />
+                  <div className="absolute inset-0 bg-black/25 pointer-events-none" />
+                </>
+              )}
+              <span
+                className={`relative z-10 text-[10px] font-bold uppercase tracking-wider ${
+                  isDarkPreview ? "text-white/80" : previewBgImage ? "text-white" : "fc-pastel-accent"
+                }`}
+              >
+                Reverso (Respuesta)
               </span>
-            )}
+              <p
+                className={`relative z-10 text-sm font-medium line-clamp-3 px-2 py-1 rounded-xl ${
+                  isDarkPreview
+                    ? "text-white"
+                    : previewBgImage
+                    ? "bg-white/85 backdrop-blur-xs text-[#1C1C1E]"
+                    : "text-[#1C1C1E]"
+                }`}
+              >
+                {back.trim() || "Vista previa de tu respuesta..."}
+              </p>
+            </div>
           </div>
-          <p className="text-sm font-semibold text-[#1C1C1E] line-clamp-2 min-h-[20px]">
-            {front.trim() || "Vista previa de tu pregunta o concepto..."}
-          </p>
         </div>
 
         {/* Selector de color pastel */}
@@ -246,6 +367,86 @@ export function FlashcardFormModal({
               );
             })}
           </div>
+        </div>
+
+        {/* Selector de Fondo y Textura física */}
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-[#636366] block">
+            Fondo de la tarjeta ({previewBgMeta.label})
+          </label>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            {FLASHCARD_BG_KEYS.map((key) => {
+              const meta = FLASHCARD_BACKGROUNDS[key];
+              const active = backgroundStyle === key;
+              const thumbClass = getCardSurfaceClass(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-pastel={previewTheme.key}
+                  data-testid={`bg-option-${key}`}
+                  onClick={() => setBackgroundStyle(key)}
+                  className={`min-h-[54px] rounded-2xl border p-1.5 flex flex-col items-center justify-between gap-1 text-center transition-all ${
+                    active ? "ring-2 ring-[#007AFF] ring-offset-1 scale-[1.03]" : "hover:scale-[1.02]"
+                  } ${thumbClass}`}
+                >
+                  <span className="w-full h-4 rounded-lg flex items-center justify-center">
+                    {key === "image" && (
+                      <ImageIcon className="w-3.5 h-3.5 text-[#007AFF]" />
+                    )}
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold leading-tight truncate w-full ${
+                      meta.isDarkSurface ? "text-white" : "text-[#1C1C1E]"
+                    }`}
+                  >
+                    {meta.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {backgroundStyle === "image" && (
+            <div className="p-3 rounded-2xl bg-[#F2F2F7] border border-black/5 space-y-2">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={backgroundImageUrl.startsWith("data:") ? "" : backgroundImageUrl}
+                  onChange={(e) => setBackgroundImageUrl(e.target.value)}
+                  placeholder="Pega una URL (https://...) o sube una foto"
+                  className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl bg-white border border-black/10 text-xs text-[#1C1C1E] focus:outline-hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Subir foto</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handleUploadImage}
+                  className="hidden"
+                />
+              </div>
+              {backgroundImageUrl && (
+                <div className="flex items-center justify-between text-[11px] text-[#636366]">
+                  <span>✓ Imagen lista (con cristal legible encima)</span>
+                  <button
+                    type="button"
+                    onClick={() => setBackgroundImageUrl("")}
+                    className="text-[#FF3B30] font-semibold hover:underline"
+                  >
+                    Quitar
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Frente */}

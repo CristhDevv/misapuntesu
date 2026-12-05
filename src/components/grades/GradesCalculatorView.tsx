@@ -140,11 +140,11 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
 
                 {/* Cabecera de la Materia */}
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="text-3xl p-2 rounded-2xl bg-white shadow-2xs border border-black/5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-3xl p-2 rounded-2xl bg-white shadow-2xs border border-black/5 shrink-0">
                       {sub.emoji}
                     </span>
-                    <div>
+                    <div className="min-w-0">
                       <Link
                         href={`/subjects/${sub.id}`}
                         className="text-base sm:text-lg font-bold text-[#1C1C1E] hover:text-[#007AFF] transition-colors truncate block"
@@ -243,9 +243,9 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                       {sub.grades.map((grade) => (
                         <div
                           key={grade.id}
-                          className="flex items-center justify-between p-3 rounded-2xl bg-white border border-black/5 text-xs group"
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-white border border-black/5 text-xs group"
                         >
-                          <div className="space-y-0.5">
+                          <div className="space-y-0.5 min-w-0">
                             <span className="font-bold text-[#1C1C1E] block">
                               {grade.name}
                             </span>

@@ -23,10 +23,13 @@ import {
   sanitizeRichHtml,
 } from "@/lib/rich-text";
 import {
+  FLASHCARD_BG_KEYS,
   FLASHCARD_PASTEL_KEYS,
   getLocalIsoDate,
   isFlashcardDue,
+  isValidBgKey,
   isValidPastelKey,
+  sanitizeBackgroundImageUrl,
   serializeFlashcardTags,
 } from "@/lib/flashcards";
 
@@ -686,6 +689,8 @@ const MCP_TOOLS: McpToolDef[] = [
         back: { type: "string" },
         hint: { type: "string" },
         color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        backgroundStyle: { type: "string", enum: [...FLASHCARD_BG_KEYS] },
+        backgroundImageUrl: { type: "string" },
         subjectId: { type: ["string", "null"] },
         deckId: { type: ["string", "null"] },
         tags: { type: "array", items: { type: "string" } },
@@ -712,6 +717,8 @@ const MCP_TOOLS: McpToolDef[] = [
               back: { type: "string" },
               hint: { type: "string" },
               color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+              backgroundStyle: { type: "string", enum: [...FLASHCARD_BG_KEYS] },
+              backgroundImageUrl: { type: "string" },
               tags: { type: "array", items: { type: "string" } },
             },
             required: ["front", "back"],
@@ -733,6 +740,8 @@ const MCP_TOOLS: McpToolDef[] = [
         back: { type: "string" },
         hint: { type: ["string", "null"] },
         color: { type: "string", enum: [...FLASHCARD_PASTEL_KEYS] },
+        backgroundStyle: { type: "string", enum: [...FLASHCARD_BG_KEYS] },
+        backgroundImageUrl: { type: ["string", "null"] },
         subjectId: { type: ["string", "null"] },
         deckId: { type: ["string", "null"] },
         tags: { type: "array", items: { type: "string" } },
@@ -1699,6 +1708,10 @@ async function executeMcpTool(
       }
 
       const color = isValidPastelKey(args.color) ? args.color : "pearl";
+      const backgroundStyle = isValidBgKey(args.backgroundStyle) ? args.backgroundStyle : "solid";
+      const backgroundImageUrl = sanitizeBackgroundImageUrl(
+        args.backgroundImageUrl ? String(args.backgroundImageUrl) : null
+      );
       const tags = Array.isArray(args.tags) ? args.tags.map((t) => String(t)) : [];
 
       return prisma.flashcardItem.create({
@@ -1710,6 +1723,8 @@ async function executeMcpTool(
           back,
           hint: args.hint ? String(args.hint).trim() : null,
           color,
+          backgroundStyle,
+          backgroundImageUrl,
           tagsJson: serializeFlashcardTags(tags),
           nextReviewDate: getLocalIsoDate(),
         },
@@ -1752,6 +1767,10 @@ async function executeMcpTool(
         const back = String(row.back || "").trim();
         if (!front || !back) continue;
         const color = isValidPastelKey(row.color) ? row.color : defaultColor;
+        const backgroundStyle = isValidBgKey(row.backgroundStyle) ? row.backgroundStyle : "solid";
+        const backgroundImageUrl = sanitizeBackgroundImageUrl(
+          row.backgroundImageUrl ? String(row.backgroundImageUrl) : null
+        );
         const tags = Array.isArray(row.tags) ? row.tags.map((t) => String(t)) : [];
         const card = await prisma.flashcardItem.create({
           data: {
@@ -1762,6 +1781,8 @@ async function executeMcpTool(
             back,
             hint: row.hint ? String(row.hint).trim() : null,
             color,
+            backgroundStyle,
+            backgroundImageUrl,
             tagsJson: serializeFlashcardTags(tags),
             nextReviewDate: todayIso,
           },
@@ -1817,6 +1838,16 @@ async function executeMcpTool(
             ? { hint: args.hint === null ? null : String(args.hint).trim() || null }
             : {}),
           ...(args.color !== undefined && isValidPastelKey(args.color) ? { color: args.color } : {}),
+          ...(args.backgroundStyle !== undefined && isValidBgKey(args.backgroundStyle)
+            ? { backgroundStyle: args.backgroundStyle }
+            : {}),
+          ...(args.backgroundImageUrl !== undefined
+            ? {
+                backgroundImageUrl: sanitizeBackgroundImageUrl(
+                  args.backgroundImageUrl === null ? null : String(args.backgroundImageUrl)
+                ),
+              }
+            : {}),
           ...(subjectIdUpdate !== undefined ? { subjectId: subjectIdUpdate } : {}),
           ...(deckIdUpdate !== undefined ? { deckId: deckIdUpdate } : {}),
           ...(Array.isArray(args.tags)

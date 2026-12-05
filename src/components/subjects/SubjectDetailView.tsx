@@ -421,7 +421,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
         />
 
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/subjects"
               className="p-1.5 -ml-1 rounded-xl text-[#007AFF] hover:bg-black/5 transition-transform active:scale-95"
@@ -456,7 +456,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/live?subjectId=${subject.id}`}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-white text-[#1C1C1E] border border-black/10 hover:bg-white/90 transition-all shadow-2xs active:scale-95"
@@ -493,11 +493,11 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </div>
         </div>
 
-        {/* Apple Segmented Control para Sub-pestañas */}
-        <div className="segmented-control flex items-center bg-[#E5E5EA] p-1 rounded-xl text-xs font-semibold max-w-4xl overflow-x-auto">
+        {/* Apple Segmented Control para Sub-pestañas (grid responsivo sin scroll horizontal) */}
+        <div className="segmented-control grid grid-cols-3 sm:grid-cols-6 gap-1 bg-[#E5E5EA] p-1 rounded-xl text-[11px] sm:text-xs font-semibold max-w-4xl">
           <button
             onClick={() => setActiveTab("notes")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "notes" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -505,7 +505,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </button>
           <button
             onClick={() => setActiveTab("deliverables")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "deliverables" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -513,7 +513,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </button>
           <button
             onClick={() => setActiveTab("tasks")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "tasks" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -521,7 +521,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </button>
           <button
             onClick={() => setActiveTab("sessions")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "sessions" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -529,7 +529,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </button>
           <button
             onClick={() => setActiveTab("grades")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "grades" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -537,7 +537,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           </button>
           <button
             onClick={() => setActiveTab("errors")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
               activeTab === "errors" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
             }`}
           >
@@ -552,7 +552,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
       {activeTab === "notes" && (
         <div className="space-y-4">
           {/* Filtro por Semáforo de Dominio */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               onClick={() => setMasteryFilter("ALL")}
               className={`px-3 py-1 rounded-full font-semibold transition-all shrink-0 ${
@@ -728,7 +728,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             (subject.errorLogs?.length || 0) > 0 && (
               <div className="apple-card p-4 sm:p-5 rounded-3xl border border-amber-200 bg-amber-50/40 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-600" />
                     <h4 className="text-xs sm:text-sm font-bold text-[#1C1C1E]">
                       Lista de repaso antes del parcial ({subject.errorLogs?.length})

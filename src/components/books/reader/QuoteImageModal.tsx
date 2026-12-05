@@ -1,64 +1,40 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Share2, X } from "lucide-react";
+import { Check, Copy, Download, ImagePlus, Share2, Sparkles, X } from "lucide-react";
+import {
+  DEFAULT_QUOTE_THEME_ID,
+  QUOTE_ASPECT_RATIOS,
+  QUOTE_THEME_CATEGORIES,
+  computeCoverDrawRect,
+  getCanvasDimensions,
+  getQuoteTheme,
+  getQuoteThemesByCategory,
+  type QuoteAspectRatio,
+  type QuoteCardLayout,
+  type QuoteThemeCategory,
+} from "@/lib/books/quote-themes";
 
-type QuoteCardTheme = "ivory" | "apple" | "oled" | "indigo";
+const loadedImageCache = new Map<string, HTMLImageElement | null>();
 
-const CARD_THEMES: Record<
-  QuoteCardTheme,
-  {
-    label: string;
-    bgStart: string;
-    bgEnd: string;
-    cardBg: string;
-    text: string;
-    muted: string;
-    accent: string;
-    border: string;
+function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return Promise.resolve(null);
+  if (loadedImageCache.has(src)) {
+    return Promise.resolve(loadedImageCache.get(src) ?? null);
   }
-> = {
-  ivory: {
-    label: "Marfil",
-    bgStart: "#F7F1E3",
-    bgEnd: "#EFE4CC",
-    cardBg: "rgba(255,255,255,0.72)",
-    text: "#2C241B",
-    muted: "#7B6B58",
-    accent: "#B7791F",
-    border: "rgba(44,36,27,0.10)",
-  },
-  apple: {
-    label: "Blanco",
-    bgStart: "#F2F2F7",
-    bgEnd: "#E5E5EA",
-    cardBg: "#FFFFFF",
-    text: "#1C1C1E",
-    muted: "#636366",
-    accent: "#007AFF",
-    border: "rgba(0,0,0,0.08)",
-  },
-  oled: {
-    label: "Noche",
-    bgStart: "#0B0B0E",
-    bgEnd: "#1C1C22",
-    cardBg: "rgba(255,255,255,0.06)",
-    text: "#F5F5F7",
-    muted: "#A1A1AA",
-    accent: "#0A84FF",
-    border: "rgba(255,255,255,0.12)",
-  },
-  indigo: {
-    label: "Estudio",
-    bgStart: "#1E3A8A",
-    bgEnd: "#4338CA",
-    cardBg: "rgba(255,255,255,0.12)",
-    text: "#FFFFFF",
-    muted: "#DBEAFE",
-    accent: "#93C5FD",
-    border: "rgba(255,255,255,0.22)",
-  },
-};
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      loadedImageCache.set(src, img);
+      resolve(img);
+    };
+    img.onerror = () => {
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
 
 function wrapCanvasLines(
   ctx: CanvasRenderingContext2D,
@@ -116,92 +92,279 @@ export function QuoteImageModal({
   pageNumber,
 }: QuoteImageModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [theme, setTheme] = useState<QuoteCardTheme>("ivory");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [category, setCategory] = useState<QuoteThemeCategory>("all");
+  const [themeId, setThemeId] = useState<string>(DEFAULT_QUOTE_THEME_ID);
+  const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
+  const [aspectRatio, setAspectRatio] = useState<QuoteAspectRatio>("4:5");
+  const [layout, setLayout] = useState<QuoteCardLayout>("framed");
+  const [imageLoading, setImageLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const activeTheme = getQuoteTheme(themeId);
+  const visibleThemes = getQuoteThemesByCategory(category);
 
   useEffect(() => {
     if (!isOpen || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    let cancelled = false;
 
-    const W = 1080;
-    const H = 1350;
-    canvas.width = W;
-    canvas.height = H;
+    const renderCanvas = async () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
 
-    const palette = CARD_THEMES[theme];
-    const grad = ctx.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, palette.bgStart);
-    grad.addColorStop(1, palette.bgEnd);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
+      const { width: W, height: H } = getCanvasDimensions(aspectRatio);
+      canvas.width = W;
+      canvas.height = H;
 
-    // Tarjeta interior
-    const pad = 72;
-    const cardW = W - pad * 2;
-    const cardH = H - pad * 2;
-    ctx.fillStyle = palette.cardBg;
-    drawRoundedRect(ctx, pad, pad, cardW, cardH, 48);
-    ctx.fill();
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 3;
-    ctx.stroke();
+      const palette = activeTheme;
+      const bgSource = customImageUrl || palette.imagePath || null;
 
-    // Comilla decorativa
-    ctx.fillStyle = palette.accent;
-    ctx.font = '700 130px Georgia, "Times New Roman", serif';
-    ctx.fillText("“", pad + 64, pad + 168);
+      // 1. Fondo base degradado (visible al instante o como respaldo)
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, palette.bgStart);
+      grad.addColorStop(1, palette.bgEnd);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
 
-    // Texto de la cita con ajuste dinámico de tamaño
-    const trimmedQuote =
-      quote.trim().length > 420 ? `${quote.trim().slice(0, 417)}...` : quote.trim();
-    const maxTextWidth = cardW - 140;
-    let fontSize = trimmedQuote.length < 130 ? 50 : trimmedQuote.length < 240 ? 42 : 34;
-    let lines: string[] = [];
-    while (fontSize >= 26) {
-      ctx.font = `500 ${fontSize}px Georgia, "Times New Roman", serif`;
-      lines = wrapCanvasLines(ctx, trimmedQuote, maxTextWidth);
-      if (lines.length * (fontSize * 1.45) <= 680) break;
-      fontSize -= 2;
-    }
+      if (bgSource) {
+        setImageLoading(true);
+        const img = await loadImageSafe(bgSource);
+        if (cancelled) return;
+        setImageLoading(false);
 
-    ctx.fillStyle = palette.text;
-    const lineHeight = fontSize * 1.45;
-    let textY = pad + 245;
-    for (const line of lines) {
-      ctx.fillText(line, pad + 70, textY);
-      textY += lineHeight;
-    }
+        if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          const { sx, sy, sw, sh } = computeCoverDrawRect(
+            img.naturalWidth,
+            img.naturalHeight,
+            W,
+            H
+          );
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+        }
+      } else {
+        setImageLoading(false);
+      }
 
-    // Separador y metadatos del libro
-    const footerY = H - pad - 180;
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(pad + 70, footerY - 36);
-    ctx.lineTo(pad + 150, footerY - 36);
-    ctx.stroke();
+      const trimmedQuote =
+        quote.trim().length > 440 ? `${quote.trim().slice(0, 437)}...` : quote.trim();
+      const metaParts = [bookAuthor, pageNumber ? `Pág. ${pageNumber}` : null].filter(Boolean);
 
-    ctx.fillStyle = palette.text;
-    ctx.font = '700 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const titleLines = wrapCanvasLines(ctx, bookTitle, maxTextWidth).slice(0, 2);
-    titleLines.forEach((tl, idx) => {
-      ctx.fillText(tl, pad + 70, footerY + idx * 40);
-    });
+      if (layout === "framed") {
+        // 2A. Modo Marco editorial dejando ver los bordes de la pintura
+        const padX = aspectRatio === "1:1" ? 72 : 78;
+        const padY = aspectRatio === "9:16" ? 136 : 78;
+        const cardW = W - padX * 2;
+        const cardH = H - padY * 2;
 
-    const metaParts = [bookAuthor, pageNumber ? `Pág. ${pageNumber}` : null].filter(Boolean);
-    if (metaParts.length > 0) {
-      ctx.fillStyle = palette.muted;
-      ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillText(metaParts.join(" · "), pad + 70, footerY + titleLines.length * 40 + 14);
-    }
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.24)";
+        ctx.shadowBlur = 42;
+        ctx.shadowOffsetY = 16;
+        ctx.fillStyle = customImageUrl ? "rgba(15, 23, 42, 0.68)" : palette.cardBg;
+        drawRoundedRect(ctx, padX, padY, cardW, cardH, 46);
+        ctx.fill();
+        ctx.restore();
 
-    // Marca sutil MisApuntesU
-    ctx.fillStyle = palette.muted;
-    ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText("MisApuntesU", pad + 70, H - pad - 48);
-  }, [isOpen, theme, quote, bookTitle, bookAuthor, pageNumber]);
+        ctx.strokeStyle = customImageUrl ? "rgba(255,255,255,0.28)" : palette.border;
+        ctx.lineWidth = 3;
+        drawRoundedRect(ctx, padX, padY, cardW, cardH, 46);
+        ctx.stroke();
+
+        // Doble filete sutil de edición literaria en fondos ilustrados
+        if (palette.category !== "minimal" || customImageUrl) {
+          ctx.strokeStyle = customImageUrl
+            ? "rgba(255,255,255,0.12)"
+            : palette.isDark
+            ? "rgba(255,255,255,0.10)"
+            : "rgba(0,0,0,0.06)";
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, padX + 16, padY + 16, cardW - 32, cardH - 32, 34);
+          ctx.stroke();
+        }
+
+        const textColor = customImageUrl ? "#FFFFFF" : palette.text;
+        const mutedColor = customImageUrl ? "#E2E8F0" : palette.muted;
+        const accentColor = customImageUrl ? "#FBBF24" : palette.accent;
+
+        // Comilla ornamental
+        ctx.fillStyle = accentColor;
+        ctx.font = '700 132px Georgia, "Times New Roman", serif';
+        ctx.fillText("“", padX + 64, padY + 164);
+
+        const maxTextWidth = cardW - 140;
+        const maxQuoteHeight = cardH - 440;
+        let fontSize =
+          trimmedQuote.length < 110
+            ? aspectRatio === "9:16"
+              ? 56
+              : 50
+            : trimmedQuote.length < 230
+            ? 42
+            : 34;
+        let lines: string[] = [];
+        while (fontSize >= 24) {
+          ctx.font = `500 ${fontSize}px Georgia, "Times New Roman", serif`;
+          lines = wrapCanvasLines(ctx, trimmedQuote, maxTextWidth);
+          if (lines.length * (fontSize * 1.48) <= maxQuoteHeight) break;
+          fontSize -= 2;
+        }
+
+        const lineHeight = fontSize * 1.48;
+        const blockHeight = lines.length * lineHeight;
+        const availableTop = padY + 215;
+        const availableBottom = padY + cardH - 220;
+        let textY =
+          availableTop + Math.max(0, (availableBottom - availableTop - blockHeight) / 2) + fontSize * 0.35;
+
+        ctx.fillStyle = textColor;
+        for (const line of lines) {
+          ctx.fillText(line, padX + 70, textY);
+          textY += lineHeight;
+        }
+
+        // Pie literario
+        const footerY = padY + cardH - 178;
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(padX + 70, footerY - 36);
+        ctx.lineTo(padX + 152, footerY - 36);
+        ctx.stroke();
+
+        ctx.fillStyle = textColor;
+        ctx.font = '700 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        const titleLines = wrapCanvasLines(ctx, bookTitle, maxTextWidth).slice(0, 2);
+        titleLines.forEach((tl, idx) => {
+          ctx.fillText(tl, padX + 70, footerY + idx * 40);
+        });
+
+        if (metaParts.length > 0) {
+          ctx.fillStyle = mutedColor;
+          ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.fillText(metaParts.join(" · "), padX + 70, footerY + titleLines.length * 40 + 14);
+        }
+
+        ctx.fillStyle = mutedColor;
+        ctx.font = '600 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.fillText("MisApuntesU", padX + 70, padY + cardH - 46);
+      } else {
+        // 2B. Modo Lienzo (pintura completa con velo armónico y tipografía centrada)
+        const scrim = ctx.createLinearGradient(0, 0, 0, H);
+        if (customImageUrl) {
+          scrim.addColorStop(0, "rgba(10, 15, 30, 0.32)");
+          scrim.addColorStop(0.5, "rgba(10, 15, 30, 0.58)");
+          scrim.addColorStop(1, "rgba(10, 15, 30, 0.76)");
+        } else {
+          scrim.addColorStop(0, palette.fullBleedScrimTop);
+          scrim.addColorStop(0.5, palette.fullBleedScrimMid);
+          scrim.addColorStop(1, palette.fullBleedScrimBottom);
+        }
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 0, W, H);
+
+        // Marco fino de museo
+        const frameMargin = 44;
+        ctx.strokeStyle = customImageUrl
+          ? "rgba(255,255,255,0.28)"
+          : palette.isDark
+          ? "rgba(255,255,255,0.22)"
+          : "rgba(0,0,0,0.12)";
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, frameMargin, frameMargin, W - frameMargin * 2, H - frameMargin * 2, 32);
+        ctx.stroke();
+
+        const textColor = customImageUrl ? "#FFFFFF" : palette.fullBleedText;
+        const mutedColor = customImageUrl ? "#E2E8F0" : palette.fullBleedMuted;
+        const accentColor = customImageUrl ? "#FBBF24" : palette.accent;
+        const useLightShadow = Boolean(customImageUrl || palette.isDark);
+
+        ctx.save();
+        ctx.textAlign = "center";
+        if (useLightShadow) {
+          ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+          ctx.shadowBlur = 18;
+        }
+
+        const maxTextWidth = W - 210;
+        const maxQuoteHeight = H - (aspectRatio === "9:16" ? 640 : 480);
+        let fontSize =
+          trimmedQuote.length < 110
+            ? aspectRatio === "9:16"
+              ? 60
+              : 54
+            : trimmedQuote.length < 230
+            ? 44
+            : 36;
+        let lines: string[] = [];
+        while (fontSize >= 24) {
+          ctx.font = `600 ${fontSize}px Georgia, "Times New Roman", serif`;
+          lines = wrapCanvasLines(ctx, trimmedQuote, maxTextWidth);
+          if (lines.length * (fontSize * 1.48) <= maxQuoteHeight) break;
+          fontSize -= 2;
+        }
+
+        const lineHeight = fontSize * 1.48;
+        const blockHeight = lines.length * lineHeight;
+        const centerY = H * 0.46;
+        const startY = centerY - blockHeight / 2 + fontSize * 0.35;
+
+        ctx.fillStyle = accentColor;
+        ctx.font = '700 120px Georgia, "Times New Roman", serif';
+        ctx.fillText("“", W / 2, startY - fontSize * 0.95);
+
+        ctx.fillStyle = textColor;
+        ctx.font = `600 ${fontSize}px Georgia, "Times New Roman", serif`;
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, W / 2, startY + idx * lineHeight);
+        });
+
+        const footerTop = Math.max(startY + blockHeight + 56, H - (aspectRatio === "9:16" ? 310 : 230));
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(W / 2 - 48, footerTop);
+        ctx.lineTo(W / 2 + 48, footerTop);
+        ctx.stroke();
+
+        ctx.fillStyle = textColor;
+        ctx.font = '700 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        const titleLines = wrapCanvasLines(ctx, bookTitle, maxTextWidth).slice(0, 2);
+        titleLines.forEach((tl, idx) => {
+          ctx.fillText(tl, W / 2, footerTop + 54 + idx * 40);
+        });
+
+        if (metaParts.length > 0) {
+          ctx.fillStyle = mutedColor;
+          ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.fillText(metaParts.join(" · "), W / 2, footerTop + 54 + titleLines.length * 40 + 12);
+        }
+
+        ctx.fillStyle = mutedColor;
+        ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.fillText("MisApuntesU", W / 2, H - 72);
+        ctx.restore();
+      }
+    };
+
+    renderCanvas();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isOpen,
+    themeId,
+    customImageUrl,
+    aspectRatio,
+    layout,
+    quote,
+    bookTitle,
+    bookAuthor,
+    pageNumber,
+    activeTheme,
+  ]);
 
   if (!isOpen) return null;
 
@@ -257,68 +420,222 @@ export function QuoteImageModal({
       }
     }
     await handleDownload();
-    window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer");
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  };
+
+  const handleCustomFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCustomImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
   return (
     <div
       data-testid="quote-image-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tarjeta de cita para compartir"
     >
       <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+        className="fixed inset-0 bg-black/50 backdrop-blur-xs"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl border border-black/5 text-[#1C1C1E] space-y-4 max-h-[92vh] overflow-y-auto animate-in zoom-in-95 duration-150">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-semibold">Tarjeta de cita</h3>
-            <p className="text-[11px] text-[#8E8E93]">
-              Lista para compartir en WhatsApp o guardar
+
+      <div className="relative z-10 w-full max-w-lg bg-white rounded-3xl p-4 sm:p-5 shadow-2xl border border-black/5 text-[#1C1C1E] space-y-3.5 max-h-[92dvh] overflow-y-auto animate-in zoom-in-95 duration-150">
+        {/* Cabecera */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[#007AFF] shrink-0" />
+              <span>Tarjeta de cita</span>
+            </h3>
+            <p className="text-[11px] text-[#8E8E93] truncate">
+              Elige pintura, cuento o sube tu propio fondo para WhatsApp
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-[#8E8E93] hover:bg-black/5"
+            className="min-w-[38px] min-h-[38px] rounded-xl flex items-center justify-center text-[#8E8E93] hover:bg-black/5 shrink-0"
             aria-label="Cerrar tarjeta de cita"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Selector de estilo */}
-        <div className="grid grid-cols-4 gap-1.5 bg-[#F2F2F7] p-1 rounded-2xl">
-          {(Object.keys(CARD_THEMES) as QuoteCardTheme[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTheme(t)}
-              className={`py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                theme === t
-                  ? "bg-white text-[#1C1C1E] shadow-2xs"
-                  : "text-[#8E8E93]"
-              }`}
-            >
-              {CARD_THEMES[t].label}
-            </button>
-          ))}
-        </div>
-
-        {/* Vista previa Canvas */}
-        <div className="rounded-2xl overflow-hidden border border-black/10 bg-[#F2F2F7] flex justify-center">
+        {/* Vista previa Canvas controlada */}
+        <div className="relative rounded-2xl overflow-hidden border border-black/10 bg-[#F2F2F7] flex items-center justify-center p-2">
           <canvas
             ref={canvasRef}
-            className="w-full max-w-[300px] h-auto aspect-[4/5] block"
+            className="max-h-[270px] sm:max-h-[310px] w-auto max-w-full rounded-xl shadow-sm block"
           />
+          {imageLoading && (
+            <span className="absolute bottom-3 right-3 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-black/60 text-white backdrop-blur-md">
+              Pintando fondo...
+            </span>
+          )}
         </div>
 
-        {/* Acciones */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Controles compactos de Formato (WhatsApp) y Composición */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1 bg-[#F2F2F7] p-1 rounded-xl">
+            {QUOTE_ASPECT_RATIOS.map((ratio) => (
+              <button
+                key={ratio.id}
+                type="button"
+                data-testid={`quote-ratio-${ratio.id}`}
+                onClick={() => setAspectRatio(ratio.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  aspectRatio === ratio.id
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
+                    : "text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                {ratio.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 bg-[#F2F2F7] p-1 rounded-xl">
+            {(
+              [
+                { id: "framed", label: "Marco" },
+                { id: "fullbleed", label: "Lienzo" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`quote-layout-${opt.id}`}
+                onClick={() => setLayout(opt.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  layout === opt.id
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
+                    : "text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Categorías artísticas (flex-wrap sin scroll horizontal) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {QUOTE_THEME_CATEGORIES.map((cat) => {
+            const active = category === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                data-testid={`quote-cat-${cat.id}`}
+                onClick={() => setCategory(cat.id)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all border ${
+                  active
+                    ? "bg-[#007AFF] text-white border-[#007AFF] shadow-2xs"
+                    : "bg-[#F2F2F7] text-[#636366] border-transparent hover:text-[#1C1C1E]"
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Galería visual de fondos artísticos + subida propia */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[188px] overflow-y-auto pr-0.5 pt-0.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleCustomFileChange}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            data-testid="quote-upload-custom"
+            onClick={() => fileInputRef.current?.click()}
+            className={`relative h-[74px] rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 px-1.5 text-center transition-all ${
+              customImageUrl
+                ? "border-[#007AFF] bg-[#007AFF]/5 text-[#007AFF]"
+                : "border-black/15 bg-[#F2F2F7] text-[#636366] hover:border-[#007AFF]/50 hover:text-[#007AFF]"
+            }`}
+          >
+            <ImagePlus className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] font-semibold leading-tight">
+              {customImageUrl ? "Cambiar foto" : "Tu foto"}
+            </span>
+          </button>
+
+          {visibleThemes.map((item) => {
+            const active = !customImageUrl && themeId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`quote-theme-${item.id}`}
+                onClick={() => {
+                  setCustomImageUrl(null);
+                  setThemeId(item.id);
+                }}
+                style={{
+                  backgroundImage: `linear-gradient(135deg, ${item.bgStart}, ${item.bgEnd})`,
+                }}
+                className={`relative h-[74px] rounded-2xl overflow-hidden text-left transition-all ${
+                  active
+                    ? "ring-2 ring-[#007AFF] ring-offset-2"
+                    : "border border-black/10 hover:scale-[1.02]"
+                }`}
+              >
+                {item.imagePath && (
+                  <img
+                    src={item.imagePath}
+                    alt={item.label}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                )}
+                <div
+                  className={`absolute inset-0 ${
+                    item.isDark
+                      ? "bg-gradient-to-t from-black/75 via-black/15 to-transparent"
+                      : "bg-gradient-to-t from-black/65 via-black/10 to-transparent"
+                  }`}
+                />
+                {active && (
+                  <span className="absolute top-1.5 right-1.5 w-4.5 h-4.5 rounded-full bg-[#007AFF] text-white flex items-center justify-center shadow-xs">
+                    <Check className="w-2.5 h-2.5" />
+                  </span>
+                )}
+                <span className="relative z-10 flex h-full items-end p-2">
+                  <span className="text-[10px] font-semibold text-white leading-tight drop-shadow-xs line-clamp-2">
+                    {item.label}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Acciones finales */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="min-h-[42px] px-3 rounded-2xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-3 rounded-2xl bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>WhatsApp</span>
@@ -326,7 +643,7 @@ export function QuoteImageModal({
           <button
             type="button"
             onClick={handleCopyImage}
-            className="min-h-[42px] px-3 rounded-2xl bg-[#F2F2F7] hover:bg-black/10 text-[#1C1C1E] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-3 rounded-2xl bg-[#F2F2F7] hover:bg-black/10 text-[#1C1C1E] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-[#34C759]" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? "¡Copiada!" : "Copiar"}</span>
@@ -334,7 +651,7 @@ export function QuoteImageModal({
           <button
             type="button"
             onClick={handleDownload}
-            className="min-h-[42px] px-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            className="min-h-[44px] px-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             <span>PNG</span>

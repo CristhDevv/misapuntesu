@@ -552,8 +552,8 @@ export function LiveClassView({ note }: LiveClassViewProps) {
       </header>
 
       {/* 2. Barra de filtros rápidos */}
-      <div className="shrink-0 px-3 sm:px-5 py-2 bg-white/60 border-b border-black/5 flex items-center justify-between gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1.5">
+      <div className="shrink-0 px-3 sm:px-5 py-2 bg-white/60 border-b border-black/5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: "all" as const, label: `Todas (${entries.length})` },
             { id: "exam" as const, label: `🎯 Parcial (${counts.exam})` },
@@ -604,7 +604,7 @@ export function LiveClassView({ note }: LiveClassViewProps) {
             value={taskTitle}
             onChange={(e) => setTaskTitle(e.target.value)}
             placeholder="Ej. Parcial 2 o Taller de redes..."
-            className="flex-1 min-w-[180px] min-h-[40px] px-3 rounded-xl bg-[#F2F2F7] text-xs outline-none focus:bg-white focus:ring-2 focus:ring-[#007AFF]/30"
+            className="w-full sm:flex-1 min-w-0 min-h-[40px] px-3 rounded-xl bg-[#F2F2F7] text-xs outline-none focus:bg-white focus:ring-2 focus:ring-[#007AFF]/30"
           />
           <select
             value={taskType}
@@ -647,13 +647,13 @@ export function LiveClassView({ note }: LiveClassViewProps) {
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#8E8E93]">
               Diapositivas capturadas ({slides.length})
             </p>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {slides.map((slide) => (
                 <button
                   key={slide.id}
                   type="button"
                   onClick={() => setPreviewSlide(slide)}
-                  className="relative group shrink-0 w-28 h-18 rounded-xl overflow-hidden border border-black/10 bg-[#F2F2F7]"
+                  className="relative group w-full aspect-video rounded-xl overflow-hidden border border-black/10 bg-[#F2F2F7]"
                 >
                   <img
                     src={slide.url}
@@ -769,8 +769,8 @@ export function LiveClassView({ note }: LiveClassViewProps) {
       {/* 4. Barra inferior de Captura Rápida */}
       <footer className="shrink-0 bg-white/90 backdrop-blur-xl border-t border-black/5 px-3 sm:px-5 py-2.5 space-y-2">
         {/* Selector de etiqueta al vuelo */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(["normal", "exam", "question", "definition"] as LiveTag[]).map((tagKey, idx) => {
               const meta = TAG_META[tagKey];
               const active = selectedTag === tagKey;

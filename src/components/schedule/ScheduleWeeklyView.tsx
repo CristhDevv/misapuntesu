@@ -178,8 +178,7 @@ export function ScheduleWeeklyView({ data }: ScheduleWeeklyProps) {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Toggle Domingo */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowSunday((prev) => !prev)}
             className={`px-3 py-2 rounded-2xl text-xs font-semibold transition-all border ${

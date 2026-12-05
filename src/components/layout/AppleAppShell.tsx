@@ -156,8 +156,8 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       className={`${
         isBookReader
           ? "h-[100dvh] max-h-[100dvh] overflow-hidden"
-          : "min-h-screen"
-      } bg-[#F2F2F7] flex flex-row text-[#1C1C1E] antialiased`}
+          : "min-h-screen overflow-x-clip"
+      } w-full max-w-full bg-[#F2F2F7] flex flex-row text-[#1C1C1E] antialiased`}
     >
       {/* 1. Desktop Sidebar (iPadOS / macOS style) */}
       {!isBookReader && !sidebarCollapsed && (
@@ -192,13 +192,15 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       >
         {/* Mobile Top Header (Glass Frost) - Only on regular pages */}
         {!isBookReader && (
-          <header className="md:hidden sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-black/5 px-4 h-13 flex items-center justify-between">
-            <Link href="/" className="flex items-center gap-2">
-              <span className="text-xl">🎓</span>
-              <span className="text-sm font-bold text-[#1C1C1E] tracking-tight">El Cuaderno</span>
+          <header className="md:hidden sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-black/5 px-3 sm:px-4 h-13 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xl shrink-0">🎓</span>
+              <span className="text-sm font-bold text-[#1C1C1E] tracking-tight truncate">
+                El Cuaderno
+              </span>
             </Link>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 shrink-0">
               <PomodoroWidget />
               <ThemeToggle variant="icon" />
               <button
@@ -225,8 +227,8 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
             isBookReader
               ? "flex-1 w-full h-[100dvh] max-h-[100dvh] overflow-hidden p-0 max-w-none"
               : isNoteEditor
-              ? `flex-1 w-full max-w-none p-3 sm:p-5 md:p-6 pb-28 md:pb-8 ${sidebarCollapsed ? "md:pl-14" : ""}`
-              : `flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-12 ${sidebarCollapsed ? "md:pl-14" : ""}`
+              ? `flex-1 w-full max-w-none min-w-0 overflow-x-clip p-3 sm:p-5 md:p-6 pb-28 md:pb-8 ${sidebarCollapsed ? "md:pl-14" : ""}`
+              : `flex-1 w-full max-w-5xl min-w-0 mx-auto overflow-x-clip p-4 sm:p-6 md:p-8 pb-28 md:pb-12 ${sidebarCollapsed ? "md:pl-14" : ""}`
           }
         >
           {children}

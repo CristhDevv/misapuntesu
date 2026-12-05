@@ -438,9 +438,11 @@ model FlashcardItem {
   subject        Subject?       @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   front          String
   back           String
-  hint           String?
-  color          String         @default("pearl")
-  tagsJson       String         @default("[]")
+  hint               String?
+  color              String         @default("pearl")
+  backgroundStyle    String         @default("solid") // solid | lined | dots | grid | sunset | aurora | breeze | starry | image
+  backgroundImageUrl String?
+  tagsJson           String         @default("[]")
   easeFactor     Float          @default(2.5)
   intervalDays   Int            @default(0)
   repetitions    Int            @default(0)

@@ -309,38 +309,25 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
         </section>
       )}
 
-      {/* Filtro por materia */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-        <button
-          type="button"
-          onClick={() => setSelectedSubjectId("ALL")}
-          className={`px-3.5 py-1.5 rounded-full font-semibold transition-all shrink-0 ${
-            selectedSubjectId === "ALL"
-              ? "bg-[#1C1C1E] text-white shadow-xs"
-              : "bg-white text-[#8E8E93] border border-black/5 hover:bg-black/5"
-          }`}
+      {/* Filtro por materia (lista desplegable escalable) */}
+      <div>
+        <select
+          aria-label="Filtrar sesiones por materia"
+          data-testid="sessions-subject-filter"
+          value={selectedSubjectId}
+          onChange={(e) => setSelectedSubjectId(e.target.value)}
+          className="min-h-[40px] px-3.5 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/25 w-full sm:w-auto sm:min-w-[240px]"
         >
-          Todas ({sessions.length})
-        </button>
-        {subjects.map((sub) => {
-          const count = sessions.filter((s) => s.subjectId === sub.id).length;
-          return (
-            <button
-              key={sub.id}
-              type="button"
-              onClick={() => setSelectedSubjectId(sub.id)}
-              className={`px-3.5 py-1.5 rounded-full font-semibold transition-all flex items-center gap-1.5 shrink-0 ${
-                selectedSubjectId === sub.id
-                  ? "bg-white text-[#1C1C1E] shadow-xs border border-black/15"
-                  : "bg-white text-[#8E8E93] border border-black/5 hover:bg-black/5"
-              }`}
-            >
-              <span>{sub.emoji}</span>
-              <span>{sub.name}</span>
-              <span className="text-[10px] opacity-75">({count})</span>
-            </button>
-          );
-        })}
+          <option value="ALL">Todas las materias ({sessions.length})</option>
+          {subjects.map((sub) => {
+            const count = sessions.filter((s) => s.subjectId === sub.id).length;
+            return (
+              <option key={sub.id} value={sub.id}>
+                {sub.emoji} {sub.name} ({count})
+              </option>
+            );
+          })}
+        </select>
       </div>
 
       {/* Lista de sesiones */}

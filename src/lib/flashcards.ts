@@ -269,3 +269,60 @@ export function serializeFlashcardTags(tags: string[]): string {
   }
   return JSON.stringify(cleanList);
 }
+
+// ============================================================================
+// TEXTURAS, FONDOS Y ACABADOS FÍSICOS POR TARJETA
+// ============================================================================
+
+export const FLASHCARD_BG_KEYS = [
+  "solid",
+  "lined",
+  "dots",
+  "grid",
+  "sunset",
+  "aurora",
+  "breeze",
+  "starry",
+  "image",
+] as const;
+
+export type FlashcardBgKey = (typeof FLASHCARD_BG_KEYS)[number];
+
+export interface FlashcardBgMeta {
+  key: FlashcardBgKey;
+  label: string;
+  category: "paper" | "gradient" | "custom";
+  isDarkSurface?: boolean;
+}
+
+export const FLASHCARD_BACKGROUNDS: Record<FlashcardBgKey, FlashcardBgMeta> = {
+  solid: { key: "solid", label: "Liso", category: "paper" },
+  lined: { key: "lined", label: "Ficha rayada", category: "paper" },
+  dots: { key: "dots", label: "Puntos", category: "paper" },
+  grid: { key: "grid", label: "Cuadrícula", category: "paper" },
+  sunset: { key: "sunset", label: "Atardecer", category: "gradient" },
+  aurora: { key: "aurora", label: "Aurora", category: "gradient" },
+  breeze: { key: "breeze", label: "Brisa", category: "gradient" },
+  starry: { key: "starry", label: "Noche estelar", category: "gradient", isDarkSurface: true },
+  image: { key: "image", label: "Imagen", category: "custom" },
+};
+
+export function isValidBgKey(value: unknown): value is FlashcardBgKey {
+  return typeof value === "string" && (FLASHCARD_BG_KEYS as readonly string[]).includes(value);
+}
+
+export function getFlashcardBgMeta(key?: string | null): FlashcardBgMeta {
+  if (isValidBgKey(key)) return FLASHCARD_BACKGROUNDS[key];
+  return FLASHCARD_BACKGROUNDS.solid;
+}
+
+export function sanitizeBackgroundImageUrl(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1_500_000) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}

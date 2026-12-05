@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/prisma";
 import { handleMcpJsonRpc } from "../../src/lib/mcp-server";
 import {
+  FLASHCARD_BG_KEYS,
   FLASHCARD_PASTEL_KEYS,
   computeNextReview,
+  getFlashcardBgMeta,
   getPastelTheme,
   getFlashcardStatus,
   parseFlashcardTags,
   previewReviewIntervals,
+  sanitizeBackgroundImageUrl,
   serializeFlashcardTags,
 } from "../../src/lib/flashcards";
 import {
@@ -29,6 +32,14 @@ test("Unit - Flashcards: paleta pastel y utilidades de etiquetas", () => {
   assert.equal(getPastelTheme("mint").label, "Menta");
   assert.equal(getPastelTheme("lavender").key, "lavender");
   assert.equal(getPastelTheme("inexistente").key, "pearl");
+
+  assert.equal(FLASHCARD_BG_KEYS.length, 9);
+  assert.equal(getFlashcardBgMeta("aurora").label, "Aurora");
+  assert.equal(getFlashcardBgMeta("inexistente").key, "solid");
+  assert.equal(sanitizeBackgroundImageUrl("https://images.example.com/card.jpg"), "https://images.example.com/card.jpg");
+  assert.equal(sanitizeBackgroundImageUrl("data:image/png;base64,iVBORw0KGgo="), "data:image/png;base64,iVBORw0KGgo=");
+  assert.equal(sanitizeBackgroundImageUrl("javascript:alert(1)"), null);
+  assert.equal(sanitizeBackgroundImageUrl("data:image/svg+xml;base64,PHN2Zz4="), null);
 
   const serialized = serializeFlashcardTags(["#Parcial", "parcial", " Cálculo ", "Fórmulas"]);
   const parsed = parseFlashcardTags(serialized);
@@ -140,13 +151,14 @@ test("Integration/Unit - Flashcards Studio: mazos, materia opcional, colores pas
     assert.equal(updDeck.data.subjectId, subjectA.id);
     assert.equal(updDeck.data.color, "lavender");
 
-    // 3. Crear flashcard SIN materia ni mazo con color peach + pista
+    // 3. Crear flashcard SIN materia ni mazo con color peach + fondo aurora + pista
     const looseCard = await createFlashcardItemAction(
       {
         front: "¿Qué significa 'resiliencia'?",
         back: "Capacidad de adaptarse y superar situaciones adversas.",
         hint: "Concepto de psicología positiva",
         color: "peach",
+        backgroundStyle: "aurora",
         subjectId: null,
         deckId: null,
         tags: ["general", "soft-skills"],
@@ -158,11 +170,13 @@ test("Integration/Unit - Flashcards Studio: mazos, materia opcional, colores pas
     assert.equal(looseCard.data.subjectId, null);
     assert.equal(looseCard.data.deckId, null);
     assert.equal(looseCard.data.color, "peach");
+    assert.equal(looseCard.data.backgroundStyle, "aurora");
 
-    // 4. Duplicar, marcar favorita, cambiar color pastel y repasar con SM-2
+    // 4. Duplicar (conserva fondo), marcar favorita, cambiar color + fondo e imagen y repasar con SM-2
     const dupRes = await duplicateFlashcardItemAction(looseCard.data.id, userA.id);
     assert.equal(dupRes.success, true);
     if (!dupRes.success) return;
+    assert.equal(dupRes.data.backgroundStyle, "aurora");
 
     const favRes = await toggleFlashcardFavoriteAction(looseCard.data.id, userA.id);
     assert.equal(favRes.success, true);
@@ -171,12 +185,20 @@ test("Integration/Unit - Flashcards Studio: mazos, materia opcional, colores pas
 
     const updCard = await updateFlashcardItemAction(
       looseCard.data.id,
-      { color: "sky", subjectId: subjectA.id, deckId: deckRes.data.id },
+      {
+        color: "sky",
+        backgroundStyle: "image",
+        backgroundImageUrl: "https://images.example.com/study-bg.jpg",
+        subjectId: subjectA.id,
+        deckId: deckRes.data.id,
+      },
       userA.id
     );
     assert.equal(updCard.success, true);
     if (!updCard.success) return;
     assert.equal(updCard.data.color, "sky");
+    assert.equal(updCard.data.backgroundStyle, "image");
+    assert.equal(updCard.data.backgroundImageUrl, "https://images.example.com/study-bg.jpg");
     assert.equal(updCard.data.subjectId, subjectA.id);
 
     const revRes = await reviewFlashcardItemAction(looseCard.data.id, "easy", userA.id);
@@ -244,6 +266,43 @@ test("Integration/Unit - Flashcards Studio: mazos, materia opcional, colores pas
     const lemonCards = JSON.parse(mcpList.result.content[0].text);
     assert.equal(lemonCards.length, 1);
 
+    const mcpUpdate = (await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: {
+          name: "update_flashcard",
+          arguments: {
+            cardId: lemonCards[0].id,
+            backgroundStyle: "starry",
+          },
+        },
+      },
+      authA
+    )) as { result: { content: Array<{ text: string }> } };
+    const updatedViaMcp = JSON.parse(mcpUpdate.result.content[0].text);
+    assert.equal(updatedViaMcp.backgroundStyle, "starry");
+
+    const mcpSingle = (await handleMcpJsonRpc(
+      {
+        jsonrpc: "2.0",
+        id: 22,
+        method: "tools/call",
+        params: {
+          name: "create_flashcard",
+          arguments: {
+            front: "Teorema de Stokes",
+            back: "Relaciona la integral de superficie del rotacional con la integral de línea.",
+            backgroundStyle: "grid",
+          },
+        },
+      },
+      authA
+    )) as { result: { content: Array<{ text: string }> } };
+    const singleCreated = JSON.parse(mcpSingle.result.content[0].text);
+    assert.equal(singleCreated.backgroundStyle, "grid");
+
     // MCP aislamiento User B
     const mcpSteal = (await handleMcpJsonRpc(
       {
@@ -269,7 +328,7 @@ test("Integration/Unit - Flashcards Studio: mazos, materia opcional, colores pas
 
     const afterDeckDelete = await getFlashcardsStudioData(userA.id);
     assert.equal(afterDeckDelete.decks.length, 0);
-    assert.equal(afterDeckDelete.cards.length, 4);
+    assert.equal(afterDeckDelete.cards.length, 5);
     assert.ok(afterDeckDelete.cards.every((c) => c.deckId === null));
   } finally {
     await prisma.user.delete({ where: { id: userA.id } }).catch(() => {});

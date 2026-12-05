@@ -981,7 +981,7 @@ export function RichTextEditor({
                 }
               }}
               placeholder="https://ejemplo.com"
-              className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-[#F2F2F7] text-xs text-[#1C1C1E] focus:outline-hidden"
+              className="w-full sm:flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#F2F2F7] text-xs text-[#1C1C1E] focus:outline-hidden"
             />
             <button
               type="button"
@@ -1019,7 +1019,7 @@ export function RichTextEditor({
                 }
               }}
               placeholder="Pega la URL de la imagen (https://...)"
-              className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-[#F2F2F7] text-xs text-[#1C1C1E] focus:outline-hidden"
+              className="w-full sm:flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#F2F2F7] text-xs text-[#1C1C1E] focus:outline-hidden"
             />
             <button
               type="button"

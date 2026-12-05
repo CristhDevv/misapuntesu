@@ -17,4 +17,5 @@ import "./flashcards_studio.test";
 import "./theme.test";
 import "./mobile_nav.test";
 import "./rich_text.test";
+import "./quote_themes.test";
 import "./qa_full_suite.test";

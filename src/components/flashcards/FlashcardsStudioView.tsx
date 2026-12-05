@@ -5,17 +5,10 @@ import {
   Layers,
   Plus,
   Search,
-  Star,
   Pencil,
-  Copy,
   Trash2,
   FolderPlus,
-  RotateCw,
-  CheckCircle2,
-  Clock,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   FLASHCARD_PASTEL_KEYS,
   FLASHCARD_PASTELS,
@@ -25,7 +18,6 @@ import {
   isFlashcardDue,
   parseFlashcardTags,
 } from "@/lib/flashcards";
-import { normalizeInlineLatexSymbols } from "@/lib/rich-text";
 import {
   deleteFlashcardDeckAction,
   deleteFlashcardItemAction,
@@ -40,6 +32,8 @@ import {
   StudioSubjectOption,
 } from "./FlashcardFormModal";
 import { DeckFormModal } from "./DeckFormModal";
+import { PhysicalFlashcardTile } from "./PhysicalFlashcardTile";
+import { FlashcardFocusCarousel } from "./FlashcardFocusCarousel";
 
 interface FlashcardsStudioViewProps {
   initialData: {
@@ -70,8 +64,8 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
   const [colorFilter, setColorFilter] = useState<FlashcardPastelKey | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Flip preview en tarjetas de la grilla
-  const [flippedPreviewIds, setFlippedPreviewIds] = useState<Record<string, boolean>>({});
+  // Vista ampliada en carrusel 3D
+  const [focusCarouselIndex, setFocusCarouselIndex] = useState<number | null>(null);
 
   // Modales
   const [cardModalOpen, setCardModalOpen] = useState(false);
@@ -315,11 +309,11 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           </span>
         </div>
 
-        <div className="flex items-stretch gap-3 overflow-x-auto pb-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           <button
             type="button"
             onClick={() => setDeckFilter("ALL")}
-            className={`min-w-[140px] rounded-2xl p-3.5 border text-left transition-all shrink-0 flex flex-col justify-between ${
+            className={`w-full min-w-0 rounded-2xl p-3.5 border text-left transition-all flex flex-col justify-between ${
               deckFilter === "ALL"
                 ? "bg-[#1C1C1E] text-white border-[#1C1C1E] shadow-sm"
                 : "bg-white text-[#1C1C1E] border-black/5 hover:border-black/15"
@@ -346,8 +340,8 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
                 onClick={() => setDeckFilter(active ? "ALL" : deck.id)}
                 role="button"
                 tabIndex={0}
-                className={`fc-pastel-card min-w-[210px] max-w-[240px] rounded-2xl p-3.5 border text-left transition-all cursor-pointer shrink-0 flex flex-col justify-between gap-2 ${
-                  active ? "ring-2 ring-[#007AFF] shadow-sm" : "hover:shadow-xs"
+                className={`fc-pastel-card fc-deck-stack w-full min-w-0 rounded-2xl p-3.5 border text-left cursor-pointer flex flex-col justify-between gap-2 ${
+                  active ? "ring-2 ring-[#007AFF]" : ""
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -409,7 +403,7 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
       <section className="bg-white rounded-3xl p-4 border border-black/5 shadow-2xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Segmented Control de Estado */}
-          <div className="segmented-control inline-flex items-center gap-1 overflow-x-auto">
+          <div className="segmented-control grid grid-cols-4 gap-1 w-full md:w-auto md:inline-flex items-center">
             {(
               [
                 { key: "ALL", label: "Todas" },
@@ -422,7 +416,7 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
                 key={tab.key}
                 type="button"
                 onClick={() => setStatusFilter(tab.key)}
-                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                className={`min-h-[34px] px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold transition-all truncate text-center ${
                   statusFilter === tab.key
                     ? "bg-white text-[#1C1C1E] shadow-2xs"
                     : "text-[#636366] hover:text-[#1C1C1E]"
@@ -467,7 +461,7 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           </div>
 
           {/* Dots de Filtro Pastel */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <span className="text-[11px] font-semibold text-[#8E8E93] mr-1">Color:</span>
             {FLASHCARD_PASTEL_KEYS.map((key) => {
               const t = FLASHCARD_PASTELS[key];
@@ -542,156 +536,31 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredCards.map((card) => {
-            const theme = getPastelTheme(card.color);
-            const status = getFlashcardStatus(card, todayIso);
-            const isFlipped = Boolean(flippedPreviewIds[card.id]);
-            const tags = parseFlashcardTags(card.tagsJson);
-
-            return (
-              <article
-                key={card.id}
-                data-pastel={theme.key}
-                data-testid={`flashcard-tile-${card.id}`}
-                className="fc-pastel-card rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-3 transition-all hover:shadow-md min-h-[210px]"
-              >
-                {/* Header de tarjeta */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                    <span
-                      className="fc-pastel-surface fc-pastel-accent text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[160px]"
-                    >
-                      {card.subject
-                        ? `${card.subject.emoji} ${card.subject.name}`
-                        : "✨ General"}
-                    </span>
-                    {card.deck && (
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/75 text-[#636366] truncate max-w-[130px]">
-                        {card.deck.emoji} {card.deck.title}
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFavorite(card.id)}
-                    aria-label={card.isFavorite ? "Quitar de favoritas" : "Marcar favorita"}
-                    className={`p-1.5 rounded-full transition-colors shrink-0 ${
-                      card.isFavorite
-                        ? "text-[#FF9500] bg-white/80"
-                        : "text-[#8E8E93] hover:text-[#FF9500]"
-                    }`}
-                  >
-                    <Star
-                      className="w-4 h-4"
-                      fill={card.isFavorite ? "currentColor" : "none"}
-                    />
-                  </button>
-                </div>
-
-                {/* Contenido Frente / Reverso al tocar */}
-                <div
-                  onClick={() =>
-                    setFlippedPreviewIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
-                  }
-                  role="button"
-                  tabIndex={0}
-                  className="flex-1 py-1 cursor-pointer space-y-2"
-                >
-                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                    <span className="fc-pastel-accent">
-                      {isFlipped ? "Reverso" : "Frente"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[#8E8E93]">
-                      <RotateCw className="w-3 h-3" />
-                      <span>Toca para girar</span>
-                    </span>
-                  </div>
-
-                  <div className="text-sm font-semibold text-[#1C1C1E] leading-relaxed prose prose-sm max-w-none line-clamp-5">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {normalizeInlineLatexSymbols(isFlipped ? card.back : card.front)}
-                    </ReactMarkdown>
-                  </div>
-
-                  {tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      {tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/70 text-[#636366]"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Footer con estado y acciones */}
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-black/5">
-                  <span
-                    className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
-                      status === "DUE"
-                        ? "text-[#007AFF]"
-                        : status === "MASTERED"
-                        ? "text-[#1E7E34]"
-                        : "text-[#636366]"
-                    }`}
-                  >
-                    {status === "MASTERED" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {status === "DUE"
-                        ? "Repasar hoy"
-                        : status === "MASTERED"
-                        ? "Dominada"
-                        : `Próx: ${card.nextReviewDate}`}
-                    </span>
-                  </span>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCard(card);
-                        setCardModalOpen(true);
-                      }}
-                      className="p-2 rounded-xl text-[#636366] hover:bg-black/5 hover:text-[#1C1C1E]"
-                      title="Editar"
-                      aria-label="Editar flashcard"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicateCard(card.id)}
-                      className="p-2 rounded-xl text-[#636366] hover:bg-black/5 hover:text-[#1C1C1E]"
-                      title="Duplicar"
-                      aria-label="Duplicar flashcard"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmTarget({ kind: "card", item: card })}
-                      className="p-2 rounded-xl text-[#636366] hover:bg-[#FF3B30]/10 hover:text-[#D70015]"
-                      title="Eliminar"
-                      aria-label="Eliminar flashcard"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          {filteredCards.map((card, idx) => (
+            <PhysicalFlashcardTile
+              key={card.id}
+              card={card}
+              todayIso={todayIso}
+              onToggleFavorite={handleToggleFavorite}
+              onEdit={(c) => {
+                setEditingCard(c);
+                setCardModalOpen(true);
+              }}
+              onDuplicate={handleDuplicateCard}
+              onDelete={(c) => setConfirmTarget({ kind: "card", item: c })}
+              onExpand={() => setFocusCarouselIndex(idx)}
+            />
+          ))}
         </div>
       )}
+
+      <FlashcardFocusCarousel
+        isOpen={focusCarouselIndex !== null}
+        onClose={() => setFocusCarouselIndex(null)}
+        cards={filteredCards}
+        initialIndex={focusCarouselIndex ?? 0}
+      />
 
       {/* Modales */}
       <FlashcardFormModal
