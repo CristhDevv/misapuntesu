@@ -77,6 +77,15 @@ export const FoliateReaderEngine = forwardRef<
   const syncedHighlightsRef = useRef<Map<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [curlAnim, setCurlAnim] = useState<{ key: number; dir: "next" | "prev" } | null>(null);
+  const curlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerCurlSheen = (dir: "next" | "prev") => {
+    if (prefs.layout === "scroll" || (prefs.pageTransition || "flip") !== "flip") return;
+    if (curlTimerRef.current) clearTimeout(curlTimerRef.current);
+    setCurlAnim({ key: Date.now(), dir });
+    curlTimerRef.current = setTimeout(() => setCurlAnim(null), 400);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -310,6 +319,7 @@ export const FoliateReaderEngine = forwardRef<
       viewRef.current?.goToFraction(Math.min(1, Math.max(0, percent / 100))).catch(() => {});
     },
     prevPage() {
+      triggerCurlSheen("prev");
       if (format === "CBZ" && prefs.mangaMode) {
         viewRef.current?.next().catch(() => {});
       } else {
@@ -317,6 +327,7 @@ export const FoliateReaderEngine = forwardRef<
       }
     },
     nextPage() {
+      triggerCurlSheen("next");
       if (format === "CBZ" && prefs.mangaMode) {
         viewRef.current?.prev().catch(() => {});
       } else {
@@ -362,20 +373,52 @@ export const FoliateReaderEngine = forwardRef<
 
   return (
     <div
-      className="flex-1 relative overflow-hidden"
-      style={{ backgroundColor: theme.bg }}
+      className="flex-1 relative overflow-hidden p-2 sm:p-4 flex"
+      style={{ backgroundColor: theme.surface }}
     >
-      {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center text-sm text-[#8E8E93]">
-          Preparando lector {format}...
-        </div>
-      )}
-      {error && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center p-8 text-center text-sm text-[#FF3B30]">
-          {error}
-        </div>
-      )}
-      <div ref={hostRef} className="w-full h-full" />
+      <div
+        className="flex-1 relative overflow-hidden rounded-2xl shadow-lg border border-black/10"
+        style={{ backgroundColor: theme.bg }}
+      >
+        {loading && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center text-sm text-[#8E8E93]">
+            Preparando lector {format}...
+          </div>
+        )}
+        {error && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center p-8 text-center text-sm text-[#FF3B30]">
+            {error}
+          </div>
+        )}
+        <div ref={hostRef} className="w-full h-full" />
+
+        {/* Sombra sutil del lomo central en vista de 2 páginas */}
+        {prefs.layout === "spread" && (
+          <div className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-6 book-spine-shadow z-10" />
+        )}
+
+        {/* Barrido translúcido de luz y sombra sobre la hoja real al pasar página */}
+        {curlAnim && (
+          <div
+            key={curlAnim.key}
+            className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+          >
+            <div
+              className={`absolute inset-y-0 w-[28%] ${
+                curlAnim.dir === "next"
+                  ? "right-0 animate-epub-curl-next"
+                  : "left-0 animate-epub-curl-prev"
+              }`}
+              style={{
+                background:
+                  curlAnim.dir === "next"
+                    ? "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.14) 38%, rgba(255,255,255,0.28) 58%, rgba(0,0,0,0.08) 80%, transparent 100%)"
+                    : "linear-gradient(270deg, transparent 0%, rgba(0,0,0,0.14) 38%, rgba(255,255,255,0.28) 58%, rgba(0,0,0,0.08) 80%, transparent 100%)",
+              }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 });

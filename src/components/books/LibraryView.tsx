@@ -13,8 +13,6 @@ import {
   Star,
   Trash2,
   Edit3,
-  Clock,
-  Sparkles,
   Check,
   X,
 } from "lucide-react";
@@ -25,6 +23,7 @@ import {
   BookShelfLabel,
   BookSpine3D,
   PhysicalShelfPlank,
+  EmptyShelfBookSlot,
 } from "./BookVolume3D";
 import {
   chunkBooksIntoShelves,
@@ -95,15 +94,6 @@ const FORMAT_BADGE_COLORS: Record<string, string> = {
   HTML: "bg-cyan-50 text-cyan-700 border-cyan-200",
 };
 
-function formatReadingTime(seconds: number): string {
-  if (!seconds || seconds < 60) return "< 1 min";
-  const mins = Math.round(seconds / 60);
-  if (mins < 60) return `${mins} min`;
-  const hrs = Math.floor(mins / 60);
-  const rem = mins % 60;
-  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
-}
-
 export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -113,7 +103,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
   const [formatFilter, setFormatFilter] = useState<string>("ALL");
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<LibraryViewMode>("shelf");
-  const [shelfFinish, setShelfFinish] = useState<ShelfFinish>("gallery");
+  const [shelfFinish, setShelfFinish] = useState<ShelfFinish>("oak");
   const [groupBy, setGroupBy] = useState<ShelfGroupBy>("none");
   const [perShelfCount, setPerShelfCount] = useState(5);
   const [openingBookId, setOpeningBookId] = useState<string | null>(null);
@@ -188,15 +178,6 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
   const availableFormats = useMemo(() => {
     const set = new Set(books.map((b) => b.format));
     return Array.from(set).sort();
-  }, [books]);
-
-  const continueBook = useMemo(() => {
-    return (
-      books.find((b) => b.status === "READING" && b.lastOpenedAt) ||
-      books.find((b) => b.lastOpenedAt) ||
-      books[0] ||
-      null
-    );
   }, [books]);
 
   const filteredBooks = useMemo(() => {
@@ -308,9 +289,23 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
     URL.revokeObjectURL(url);
   };
 
+  const frameCls =
+    shelfFinish === "walnut"
+      ? "bookcase-frame-walnut"
+      : shelfFinish === "gallery"
+      ? "bookcase-frame-gallery"
+      : "bookcase-frame-oak";
+
+  const backCls =
+    shelfFinish === "walnut"
+      ? "bookcase-back-walnut"
+      : shelfFinish === "gallery"
+      ? "bookcase-back-gallery"
+      : "bookcase-back-oak";
+
   return (
     <div
-      className="min-h-screen bg-[#F2F2F7] pb-24"
+      className="min-h-[calc(100dvh-56px)] flex flex-col bg-[#F2F2F7] pb-16 sm:pb-0"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -341,29 +336,18 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
         </div>
       )}
 
-      {/* Cabecera Vidrio Esmerilado (sin sticky para no solaparse con barra móvil) */}
-      <header className="bg-white/80 backdrop-blur-xl border-b border-black/5">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#1C1C1E]">
-              Mi Biblioteca
-            </h1>
-            <p className="text-xs text-[#8E8E93]">
-              Estantería universitaria · {books.length}{" "}
-              {books.length === 1 ? "libro" : "libros"}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar título, autor o materia..."
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder-[#8E8E93] outline-none focus:ring-2 focus:ring-[#007AFF]/30"
-              />
+      {/* Cabecera compacta integrada sobre la estantería */}
+      <header className="bg-white/85 backdrop-blur-xl border-b border-black/5 px-4 sm:px-6 py-3.5 shrink-0">
+        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1C1C1E]">
+                Mi Biblioteca
+              </h1>
+              <p className="text-xs text-[#8E8E93]">
+                Estantería universitaria · {books.length}{" "}
+                {books.length === 1 ? "libro" : "libros"}
+              </p>
             </div>
 
             <button
@@ -372,109 +356,30 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                 setDroppedFiles([]);
                 setShowImportModal(true);
               }}
-              className="min-h-[44px] px-4 rounded-2xl bg-[#007AFF] text-white text-sm font-semibold shadow-sm hover:bg-[#0066D6] transition-colors inline-flex items-center gap-1.5 shrink-0"
+              className="lg:hidden min-h-[42px] px-4 rounded-2xl bg-[#007AFF] text-white text-sm font-semibold shadow-sm hover:bg-[#0066D6] transition-colors inline-flex items-center gap-1.5 shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>Importar libro</span>
+              <span>Importar</span>
             </button>
           </div>
-        </div>
-      </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Hero: Continuar leyendo */}
-        {continueBook && (
-          <section className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-black/5 flex flex-col sm:flex-row items-start sm:items-center gap-5">
-            <Link
-              href={`/books/${continueBook.id}`}
-              className="w-24 h-34 sm:w-28 sm:h-40 rounded-2xl overflow-hidden shadow-md bg-gradient-to-br from-[#007AFF] to-[#5856D6] shrink-0 flex items-center justify-center relative group"
-            >
-              {continueBook.coverDataUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={continueBook.coverDataUrl}
-                  alt={continueBook.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              ) : (
-                <div className="p-3 text-center text-white">
-                  <BookOpen className="w-7 h-7 mx-auto mb-1 opacity-90" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider opacity-80">
-                    {continueBook.format}
-                  </span>
-                </div>
-              )}
-            </Link>
-
-            <div className="flex-1 min-w-0 space-y-2.5 w-full">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#007AFF] bg-[#007AFF]/10 px-2.5 py-1 rounded-full">
-                  <Sparkles className="w-3 h-3" />
-                  Continuar leyendo
-                </span>
-                <span
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                    FORMAT_BADGE_COLORS[continueBook.format] ||
-                    "bg-zinc-100 text-zinc-700 border-zinc-200"
-                  }`}
-                >
-                  {continueBook.format}
-                </span>
-                {continueBook.subject && (
-                  <span className="text-xs font-medium text-[#3A3A3C] bg-[#F2F2F7] px-2.5 py-0.5 rounded-full">
-                    {continueBook.subject.emoji} {continueBook.subject.name}
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <h2 className="text-xl font-bold text-[#1C1C1E] truncate">
-                  {continueBook.title}
-                </h2>
-                <p className="text-sm text-[#8E8E93] truncate">
-                  {continueBook.author || "Autor desconocido"}
-                </p>
-              </div>
-
-              <div className="space-y-1.5 max-w-md">
-                <div className="flex items-center justify-between text-xs text-[#8E8E93]">
-                  <span>{Math.round(continueBook.progressPercent)}% completado</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    {formatReadingTime(continueBook.readingSeconds)}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[#F2F2F7] overflow-hidden">
-                  <div
-                    className="h-full bg-[#007AFF] rounded-full transition-all"
-                    style={{
-                      width: `${Math.max(4, Math.min(100, continueBook.progressPercent))}%`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="pt-1">
-                <Link
-                  href={`/books/${continueBook.id}`}
-                  className="min-h-[44px] px-5 rounded-2xl bg-[#1C1C1E] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-black transition-colors"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Abrir lector</span>
-                </Link>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Controles de organización y vistas */}
-        <section className="flex items-center justify-end gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative flex-1 min-w-[180px] sm:w-56 lg:flex-none">
+              <Search className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar título, autor o materia..."
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-2xl bg-[#F2F2F7] text-xs sm:text-sm text-[#1C1C1E] placeholder-[#8E8E93] outline-none focus:ring-2 focus:ring-[#007AFF]/30"
+              />
+            </div>
+
             {availableFormats.length > 1 && (
               <select
                 value={formatFilter}
                 onChange={(e) => setFormatFilter(e.target.value)}
-                className="min-h-[40px] px-3 rounded-2xl bg-white border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
+                className="min-h-[40px] px-3 rounded-2xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
               >
                 <option value="ALL">Todos los formatos</option>
                 {availableFormats.map((fmt) => (
@@ -488,7 +393,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
             <select
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
-              className="min-h-[40px] px-3 rounded-2xl bg-white border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
+              className="min-h-[40px] px-3 rounded-2xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
             >
               <option value="ALL">Todas las materias</option>
               <option value="NONE">Sin materia</option>
@@ -502,7 +407,7 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
             <select
               value={groupBy}
               onChange={(e) => setGroupBy(e.target.value as ShelfGroupBy)}
-              className="min-h-[40px] px-3 rounded-2xl bg-white border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
+              className="min-h-[40px] px-3 rounded-2xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#3A3A3C] outline-none"
               aria-label="Agrupar repisas"
             >
               <option value="none">Estantería continua</option>
@@ -513,14 +418,14 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
 
             {viewMode !== "list" && (
               <div
-                className="flex items-center gap-1.5 bg-white rounded-2xl px-2.5 py-1.5 border border-black/5"
-                title="Acabado de repisa"
+                className="flex items-center gap-1.5 bg-[#F2F2F7] rounded-2xl px-2.5 py-2 border border-black/5"
+                title="Acabado de estantería"
               >
                 {(
                   [
+                    { id: "oak", label: "Madera Roble", swatch: "#C69963" },
                     { id: "gallery", label: "Blanco Galería", swatch: "#FFFFFF" },
-                    { id: "oak", label: "Roble Claro", swatch: "#DFC49E" },
-                    { id: "walnut", label: "Nogal Cálido", swatch: "#5C402C" },
+                    { id: "walnut", label: "Madera Nogal", swatch: "#513420" },
                   ] as Array<{ id: ShelfFinish; label: string; swatch: string }>
                 ).map((fin) => (
                   <button
@@ -532,8 +437,8 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                     aria-label={fin.label}
                     className={`w-5 h-5 rounded-full border transition-transform ${
                       shelfFinish === fin.id
-                        ? "ring-2 ring-[#007AFF] ring-offset-1 scale-110 border-black/25"
-                        : "border-black/15 hover:scale-105"
+                        ? "ring-2 ring-[#007AFF] ring-offset-1 scale-110 border-black/30"
+                        : "border-black/20 hover:scale-105"
                     }`}
                     style={{ backgroundColor: fin.swatch }}
                   />
@@ -541,14 +446,14 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
               </div>
             )}
 
-            <div className="flex items-center bg-white rounded-2xl p-1 border border-black/5">
+            <div className="flex items-center bg-[#F2F2F7] rounded-2xl p-1 border border-black/5">
               <button
                 type="button"
                 data-testid="view-mode-shelf"
                 onClick={() => handleChangeViewMode("shelf")}
-                className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                className={`min-w-[34px] min-h-[34px] rounded-xl flex items-center justify-center transition-colors ${
                   viewMode === "shelf"
-                    ? "bg-[#F2F2F7] text-[#1C1C1E]"
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
                     : "text-[#8E8E93]"
                 }`}
                 aria-label="Vista estantería"
@@ -560,9 +465,9 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                 type="button"
                 data-testid="view-mode-spines"
                 onClick={() => handleChangeViewMode("spines")}
-                className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                className={`min-w-[34px] min-h-[34px] rounded-xl flex items-center justify-center transition-colors ${
                   viewMode === "spines"
-                    ? "bg-[#F2F2F7] text-[#1C1C1E]"
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
                     : "text-[#8E8E93]"
                 }`}
                 aria-label="Vista lomos"
@@ -574,9 +479,9 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                 type="button"
                 data-testid="view-mode-list"
                 onClick={() => handleChangeViewMode("list")}
-                className={`min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center transition-colors ${
+                className={`min-w-[34px] min-h-[34px] rounded-xl flex items-center justify-center transition-colors ${
                   viewMode === "list"
-                    ? "bg-[#F2F2F7] text-[#1C1C1E]"
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
                     : "text-[#8E8E93]"
                 }`}
                 aria-label="Vista lista"
@@ -585,191 +490,251 @@ export function LibraryView({ initialBooks, subjects }: LibraryViewProps) {
                 <ListIcon className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </section>
 
-        {/* Estado vacío */}
-        {filteredBooks.length === 0 ? (
-          <div className="bg-white rounded-3xl p-12 text-center border border-black/5 shadow-xs space-y-3">
-            <div className="w-14 h-14 rounded-3xl bg-[#007AFF]/10 flex items-center justify-center mx-auto">
-              <BookOpen className="w-7 h-7 text-[#007AFF]" />
-            </div>
-            <h3 className="text-lg font-semibold text-[#1C1C1E]">
-              {books.length === 0
-                ? "Tu biblioteca está vacía"
-                : "No hay libros con estos filtros"}
-            </h3>
-            <p className="text-sm text-[#8E8E93] max-w-md mx-auto">
-              {books.length === 0
-                ? "Importa libros PDF, EPUB, MOBI, CBZ, Word o Markdown arrastrándolos aquí para leer, subrayar y enviar citas a tus apuntes."
-                : "Prueba cambiando el filtro de estado, formato o término de búsqueda."}
-            </p>
-            {books.length === 0 && (
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="min-h-[44px] px-5 rounded-2xl bg-[#007AFF] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#0066D6]"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Importar primer libro</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDroppedFiles([]);
+                setShowImportModal(true);
+              }}
+              className="hidden lg:inline-flex min-h-[40px] px-4 rounded-2xl bg-[#007AFF] text-white text-sm font-semibold shadow-sm hover:bg-[#0066D6] transition-colors items-center gap-1.5 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Importar libro</span>
+            </button>
           </div>
-        ) : viewMode === "shelf" || viewMode === "spines" ? (
-          <section data-testid="physical-bookshelf" className="space-y-10">
-            {groupBooksForShelves(filteredBooks, groupBy).map((group) => {
-              const rowSize =
-                viewMode === "spines" ? perShelfCount * 3 : perShelfCount;
-              const rows = chunkBooksIntoShelves(group.books, rowSize);
-              return (
-                <div key={group.key} className="space-y-4">
-                  {groupBy !== "none" && (
-                    <div className="flex items-center gap-2 px-1">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-black/5 shadow-2xs text-xs font-semibold text-[#1C1C1E]">
-                        {group.emoji && <span>{group.emoji}</span>}
-                        <span>{group.label}</span>
-                        <span className="text-[#8E8E93] font-normal">
-                          ({group.books.length})
-                        </span>
-                      </span>
-                    </div>
-                  )}
+        </div>
+      </header>
 
-                  {/* Marco arquitectónico de estantería física */}
+      {/* Sección completa de la biblioteca */}
+      <main className="flex-1 flex flex-col w-full">
+        {viewMode === "list" ? (
+          <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+            {filteredBooks.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-black/5 shadow-xs space-y-3">
+                <div className="w-14 h-14 rounded-3xl bg-[#007AFF]/10 flex items-center justify-center mx-auto">
+                  <BookOpen className="w-7 h-7 text-[#007AFF]" />
+                </div>
+                <h3 className="text-lg font-semibold text-[#1C1C1E]">
+                  {books.length === 0
+                    ? "Tu biblioteca está vacía"
+                    : "No hay libros con estos filtros"}
+                </h3>
+                <p className="text-sm text-[#8E8E93] max-w-md mx-auto">
+                  {books.length === 0
+                    ? "Importa libros PDF, EPUB, MOBI, CBZ, Word o Markdown arrastrándolos aquí."
+                    : "Prueba cambiando el filtro de formato, materia o búsqueda."}
+                </p>
+              </div>
+            ) : (
+              <section className="bg-white rounded-3xl border border-black/5 shadow-xs divide-y divide-black/5 overflow-hidden">
+                {filteredBooks.map((book) => (
                   <div
-                    className={`rounded-3xl p-4 sm:p-6 pt-6 sm:pt-8 border transition-colors ${
-                      shelfFinish === "walnut"
-                        ? "bg-[#ECE6DF] border-[#D8CEC2] shadow-inner"
-                        : shelfFinish === "oak"
-                        ? "bg-[#F5F0E8] border-[#E7DEC8] shadow-inner"
-                        : "bg-[#EAEAEF]/75 border-black/[0.06] shadow-inner"
-                    } space-y-8`}
+                    key={book.id}
+                    className="flex items-center justify-between gap-4 p-4 hover:bg-[#F2F2F7]/50 transition-colors"
                   >
-                    {rows.map((rowBooks, rowIdx) => (
-                      <div key={`${group.key}_${rowIdx}`} className="relative">
-                        {viewMode === "shelf" ? (
-                          <>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-2 sm:px-5 items-end">
-                              {rowBooks.map((book, idx) => (
-                                <BookVolume3D
-                                  key={book.id}
-                                  book={book}
-                                  isOpening={openingBookId === book.id}
-                                  animIndex={rowIdx * rowSize + idx}
-                                  openMenuId={openMenuId}
-                                  setOpenMenuId={setOpenMenuId}
-                                  onOpen={handleOpenBook}
-                                  onToggleFavorite={handleToggleFavorite}
-                                  onEdit={handleOpenEdit}
-                                  onExportHighlights={handleExportHighlights}
-                                  onDelete={setBookToDelete}
-                                />
-                              ))}
-                            </div>
-                            <div className="relative z-10 pointer-events-none -mt-1">
-                              <PhysicalShelfPlank finish={shelfFinish} />
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-2 sm:px-5 items-start">
-                              {rowBooks.map((book) => (
-                                <BookShelfLabel
-                                  key={`${book.id}_lbl`}
-                                  book={book}
-                                  onOpen={handleOpenBook}
-                                />
-                              ))}
-                            </div>
-                          </>
+                    <Link
+                      href={`/books/${book.id}`}
+                      className="flex items-center gap-3.5 min-w-0 flex-1"
+                    >
+                      <div className="w-11 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-[#007AFF] to-[#5856D6] shrink-0 flex items-center justify-center text-white text-[10px] font-bold">
+                        {book.coverDataUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={book.coverDataUrl}
+                            alt={book.title}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
-                          <>
-                            <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-3 sm:px-6 pt-16 overflow-x-auto">
-                              {rowBooks.map((book, idx) => (
-                                <BookSpine3D
-                                  key={book.id}
-                                  book={book}
-                                  isOpening={openingBookId === book.id}
-                                  animIndex={rowIdx * rowSize + idx}
-                                  onOpen={handleOpenBook}
-                                />
-                              ))}
-                            </div>
-                            <div className="relative z-10 pointer-events-none">
-                              <PhysicalShelfPlank finish={shelfFinish} />
-                            </div>
-                          </>
+                          book.format
                         )}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-        ) : (
-          <section className="bg-white rounded-3xl border border-black/5 shadow-xs divide-y divide-black/5 overflow-hidden">
-            {filteredBooks.map((book) => (
-              <div
-                key={book.id}
-                className="flex items-center justify-between gap-4 p-4 hover:bg-[#F2F2F7]/50 transition-colors"
-              >
-                <Link
-                  href={`/books/${book.id}`}
-                  className="flex items-center gap-3.5 min-w-0 flex-1"
-                >
-                  <div className="w-11 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-[#007AFF] to-[#5856D6] shrink-0 flex items-center justify-center text-white text-[10px] font-bold">
-                    {book.coverDataUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={book.coverDataUrl}
-                        alt={book.title}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      book.format
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-semibold text-[#1C1C1E] truncate">
-                      {book.title}
-                    </h3>
-                    <p className="text-xs text-[#8E8E93] truncate">
-                      {book.author || "Sin autor"} · {book.format} ·{" "}
-                      {Math.round(book.progressPercent)}% ·{" "}
-                      {book._count.highlights} subrayados
-                    </p>
-                  </div>
-                </Link>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-semibold text-[#1C1C1E] truncate">
+                          {book.title}
+                        </h3>
+                        <p className="text-xs text-[#8E8E93] truncate">
+                          {book.author || "Sin autor"} · {book.format} ·{" "}
+                          {Math.round(book.progressPercent)}% ·{" "}
+                          {book._count.highlights} subrayados
+                        </p>
+                      </div>
+                    </Link>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFavorite(book)}
-                    className={`min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center ${
-                      book.isFavorite ? "text-[#FF9500]" : "text-[#8E8E93]"
-                    }`}
-                  >
-                    <Star
-                      className="w-4 h-4"
-                      fill={book.isFavorite ? "currentColor" : "none"}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(book)}
-                    className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#8E8E93] hover:bg-black/5"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBookToDelete(book)}
-                    className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#FF3B30] hover:bg-red-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </section>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFavorite(book)}
+                        className={`min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center ${
+                          book.isFavorite ? "text-[#FF9500]" : "text-[#8E8E93]"
+                        }`}
+                      >
+                        <Star
+                          className="w-4 h-4"
+                          fill={book.isFavorite ? "currentColor" : "none"}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(book)}
+                        className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#8E8E93] hover:bg-black/5"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookToDelete(book)}
+                        className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#FF3B30] hover:bg-red-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+        ) : (
+          /* Estantería física a sección completa (cornisa + parales laterales + repisas de madera + zócalo) */
+          <div className="flex-1 flex flex-col w-full">
+            {/* Cornisa superior */}
+            <div className={`h-3.5 sm:h-4 w-full shrink-0 ${frameCls}`} />
+
+            <div className="flex-1 flex w-full min-h-0">
+              {/* Paral izquierdo */}
+              <div className={`w-3 sm:w-5 shrink-0 ${frameCls}`} />
+
+              {/* Fondo interior de la estantería */}
+              <section
+                data-testid="physical-bookshelf"
+                className={`flex-1 flex flex-col justify-between py-6 sm:py-8 ${backCls} space-y-8`}
+              >
+                {groupBooksForShelves(filteredBooks, groupBy).map((group) => {
+                  const rowSize =
+                    viewMode === "spines" ? perShelfCount * 3 : perShelfCount;
+                  const baseRows = chunkBooksIntoShelves(group.books, rowSize);
+                  const rows: LibraryBookItem[][] = [...baseRows];
+                  if (groupBy === "none") {
+                    while (rows.length < 3) {
+                      rows.push([]);
+                    }
+                  } else if (rows.length === 0) {
+                    rows.push([]);
+                  }
+
+                  const ghostRowIndex =
+                    groupBy === "none"
+                      ? Math.min(
+                          rows.length - 1,
+                          baseRows.length === 0
+                            ? 0
+                            : baseRows[baseRows.length - 1].length < rowSize
+                            ? baseRows.length - 1
+                            : baseRows.length
+                        )
+                      : -1;
+
+                  return (
+                    <div key={group.key} className="space-y-4">
+                      {groupBy !== "none" && (
+                        <div className="flex items-center gap-2 px-4 sm:px-7">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 border border-black/10 shadow-xs text-xs font-semibold text-[#1C1C1E]">
+                            {group.emoji && <span>{group.emoji}</span>}
+                            <span>{group.label}</span>
+                            <span className="text-[#8E8E93] font-normal">
+                              ({group.books.length})
+                            </span>
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="space-y-7">
+                        {rows.map((rowBooks, rowIdx) => {
+                          const showGhost =
+                            viewMode === "shelf" &&
+                            groupBy === "none" &&
+                            rowIdx === ghostRowIndex &&
+                            searchQuery.trim() === "";
+                          return (
+                            <div key={`${group.key}_${rowIdx}`} className="relative">
+                              {viewMode === "shelf" ? (
+                                <>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-4 sm:px-8 items-end min-h-[190px] sm:min-h-[225px]">
+                                    {rowBooks.map((book, idx) => (
+                                      <BookVolume3D
+                                        key={book.id}
+                                        book={book}
+                                        isOpening={openingBookId === book.id}
+                                        animIndex={rowIdx * rowSize + idx}
+                                        openMenuId={openMenuId}
+                                        setOpenMenuId={setOpenMenuId}
+                                        onOpen={handleOpenBook}
+                                        onToggleFavorite={handleToggleFavorite}
+                                        onEdit={handleOpenEdit}
+                                        onExportHighlights={handleExportHighlights}
+                                        onDelete={setBookToDelete}
+                                      />
+                                    ))}
+                                    {showGhost && (
+                                      <EmptyShelfBookSlot
+                                        finish={shelfFinish}
+                                        onClick={() => {
+                                          setDroppedFiles([]);
+                                          setShowImportModal(true);
+                                        }}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="relative z-10 pointer-events-none -mt-1">
+                                    <PhysicalShelfPlank finish={shelfFinish} />
+                                  </div>
+                                  {rowBooks.length > 0 && (
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 sm:gap-x-7 px-4 sm:px-8 items-start">
+                                      {rowBooks.map((book) => (
+                                        <BookShelfLabel
+                                          key={`${book.id}_lbl`}
+                                          book={book}
+                                          finish={shelfFinish}
+                                          onOpen={handleOpenBook}
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <div className="flex items-end justify-start gap-1.5 sm:gap-2 px-4 sm:px-8 pt-16 min-h-[245px] overflow-x-auto">
+                                    {rowBooks.map((book, idx) => (
+                                      <BookSpine3D
+                                        key={book.id}
+                                        book={book}
+                                        isOpening={openingBookId === book.id}
+                                        animIndex={rowIdx * rowSize + idx}
+                                        onOpen={handleOpenBook}
+                                      />
+                                    ))}
+                                  </div>
+                                  <div className="relative z-10 pointer-events-none">
+                                    <PhysicalShelfPlank finish={shelfFinish} />
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+
+              {/* Paral derecho */}
+              <div className={`w-3 sm:w-5 shrink-0 ${frameCls}`} />
+            </div>
+
+            {/* Zócalo inferior */}
+            <div className={`h-5 sm:h-6 w-full shrink-0 ${frameCls}`} />
+          </div>
         )}
       </main>
 

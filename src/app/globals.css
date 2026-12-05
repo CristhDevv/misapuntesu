@@ -275,46 +275,125 @@ button, a, input, select, textarea {
   }
 }
 
-@keyframes bookLeafTurnNext {
+/* Real Double-Sided 3D Book Page-Turn Physics */
+.real-page-flip-stage {
+  perspective: 2400px;
+  transform-style: preserve-3d;
+}
+
+@keyframes realPageFlipNext {
   0% {
-    opacity: 0.96;
-    transform: perspective(2200px) rotateY(0deg) skewY(0deg);
-  }
-  40% {
-    opacity: 0.92;
-    transform: perspective(2200px) rotateY(-88deg) skewY(-2deg);
+    transform: rotateY(0deg);
   }
   100% {
-    opacity: 0;
-    transform: perspective(2200px) rotateY(-175deg) skewY(0deg);
+    transform: rotateY(-180deg);
   }
 }
 
-@keyframes bookLeafTurnPrev {
+@keyframes realPageFlipPrev {
   0% {
-    opacity: 0.96;
-    transform: perspective(2200px) rotateY(0deg) skewY(0deg);
-  }
-  40% {
-    opacity: 0.92;
-    transform: perspective(2200px) rotateY(88deg) skewY(2deg);
+    transform: rotateY(0deg);
   }
   100% {
-    opacity: 0;
-    transform: perspective(2200px) rotateY(175deg) skewY(0deg);
+    transform: rotateY(180deg);
   }
 }
 
-@keyframes bookLeafShadowSweep {
+.real-page-leaf-next {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  animation: realPageFlipNext 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+}
+
+.real-page-leaf-prev {
+  transform-origin: right center;
+  transform-style: preserve-3d;
+  animation: realPageFlipPrev 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+}
+
+.real-page-face-front {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.real-page-face-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+@keyframes realPageUnderShadowNext {
   0% {
     opacity: 0.42;
+    transform: translateX(0%);
   }
-  50% {
-    opacity: 0.18;
+  65% {
+    opacity: 0.16;
+    transform: translateX(-45%);
   }
   100% {
     opacity: 0;
+    transform: translateX(-85%);
   }
+}
+
+@keyframes realPageUnderShadowPrev {
+  0% {
+    opacity: 0.42;
+    transform: translateX(0%);
+  }
+  65% {
+    opacity: 0.16;
+    transform: translateX(45%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(85%);
+  }
+}
+
+.animate-real-page-shadow-next {
+  animation: realPageUnderShadowNext 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+}
+
+.animate-real-page-shadow-prev {
+  animation: realPageUnderShadowPrev 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+}
+
+@keyframes epubCurlSheenNext {
+  0% {
+    opacity: 0;
+    transform: translateX(110%) scaleX(0.9);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-110%) scaleX(1.1);
+  }
+}
+
+@keyframes epubCurlSheenPrev {
+  0% {
+    opacity: 0;
+    transform: translateX(-110%) scaleX(0.9);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(110%) scaleX(1.1);
+  }
+}
+
+.animate-epub-curl-next {
+  animation: epubCurlSheenNext 380ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+
+.animate-epub-curl-prev {
+  animation: epubCurlSheenPrev 380ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
 }
 
 @keyframes bookSlideNext {
@@ -337,32 +416,6 @@ button, a, input, select, textarea {
     opacity: 1;
     transform: translateX(0);
   }
-}
-
-.animate-book-flip-next {
-  transform-origin: left center;
-  animation: bookFlipNext 460ms cubic-bezier(0.22, 0.85, 0.32, 1);
-}
-
-.animate-book-flip-prev {
-  transform-origin: right center;
-  animation: bookFlipPrev 460ms cubic-bezier(0.22, 0.85, 0.32, 1);
-}
-
-.animate-book-leaf-next {
-  transform-origin: left center;
-  backface-visibility: hidden;
-  animation: bookLeafTurnNext 520ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
-}
-
-.animate-book-leaf-prev {
-  transform-origin: right center;
-  backface-visibility: hidden;
-  animation: bookLeafTurnPrev 520ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
-}
-
-.animate-book-leaf-shadow {
-  animation: bookLeafShadowSweep 520ms ease-out forwards;
 }
 
 .animate-book-slide-next {
@@ -443,29 +496,118 @@ button, a, input, select, textarea {
   transform: rotateZ(-6deg) translateY(2px);
 }
 
+.bookcase-frame-oak {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(90, 52, 18, 0.04) 0px,
+      rgba(90, 52, 18, 0.04) 2px,
+      transparent 2px,
+      transparent 11px
+    ),
+    linear-gradient(135deg, #d9b482 0%, #c69963 48%, #b0804a 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 226, 0.5);
+}
+
+.bookcase-frame-walnut {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(15, 7, 2, 0.14) 0px,
+      rgba(15, 7, 2, 0.14) 2px,
+      transparent 2px,
+      transparent 13px
+    ),
+    linear-gradient(135deg, #6b4930 0%, #513420 50%, #3b2415 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 190, 0.2);
+}
+
+.bookcase-frame-gallery {
+  background: linear-gradient(180deg, #ffffff 0%, #f3f3f6 55%, #e3e3e8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.bookcase-back-oak {
+  background-color: #ebd9bf;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(110, 72, 32, 0.07) 0px,
+      rgba(110, 72, 32, 0.07) 1px,
+      transparent 1px,
+      transparent 110px
+    ),
+    linear-gradient(180deg, rgba(84, 52, 20, 0.11) 0%, transparent 18%);
+  box-shadow: inset 0 14px 28px -12px rgba(72, 44, 14, 0.24);
+}
+
+.bookcase-back-walnut {
+  background-color: #3d2a1d;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.18) 0px,
+      rgba(0, 0, 0, 0.18) 1px,
+      transparent 1px,
+      transparent 110px
+    ),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.28) 0%, rgba(74, 51, 36, 0.18) 28%);
+  box-shadow: inset 0 16px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+.bookcase-back-gallery {
+  background-color: #ececf1;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.035) 0px,
+      rgba(0, 0, 0, 0.035) 1px,
+      transparent 1px,
+      transparent 110px
+    ),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.045) 0%, transparent 18%);
+  box-shadow: inset 0 14px 26px -12px rgba(0, 0, 0, 0.14);
+}
+
 .shelf-plank-gallery {
-  background: linear-gradient(180deg, #ffffff 0%, #f5f5f7 68%, #e4e4e9 100%);
-  border-top: 1px solid rgba(255, 255, 255, 0.95);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  background: linear-gradient(180deg, #ffffff 0%, #f4f4f7 58%, #dfdfe5 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.98);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow:
-    0 18px 28px -14px rgba(0, 0, 0, 0.16),
-    0 4px 10px -4px rgba(0, 0, 0, 0.08);
+    0 20px 30px -12px rgba(0, 0, 0, 0.22),
+    0 6px 12px -4px rgba(0, 0, 0, 0.12);
 }
 
 .shelf-plank-oak {
-  background: linear-gradient(180deg, #ebd8bc 0%, #dfc49e 68%, #c7a679 100%);
-  border-top: 1px solid rgba(255, 248, 236, 0.75);
-  border-bottom: 1px solid rgba(98, 70, 35, 0.25);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(105, 65, 22, 0.05) 0px,
+      rgba(105, 65, 22, 0.05) 3px,
+      transparent 3px,
+      transparent 19px
+    ),
+    linear-gradient(180deg, #e5c394 0%, #cf9f63 58%, #b37e42 100%);
+  border-top: 1px solid rgba(255, 246, 228, 0.85);
+  border-bottom: 1px solid rgba(74, 46, 16, 0.35);
   box-shadow:
-    0 18px 28px -14px rgba(68, 45, 18, 0.24),
-    0 4px 10px -4px rgba(68, 45, 18, 0.14);
+    0 20px 32px -10px rgba(60, 34, 8, 0.36),
+    0 7px 14px -4px rgba(60, 34, 8, 0.22);
 }
 
 .shelf-plank-walnut {
-  background: linear-gradient(180deg, #74543d 0%, #5c402c 68%, #412b1c 100%);
-  border-top: 1px solid rgba(255, 230, 200, 0.22);
-  border-bottom: 1px solid rgba(20, 10, 4, 0.45);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(12, 5, 1, 0.14) 0px,
+      rgba(12, 5, 1, 0.14) 3px,
+      transparent 3px,
+      transparent 21px
+    ),
+    linear-gradient(180deg, #755139 0%, #583823 58%, #3c2313 100%);
+  border-top: 1px solid rgba(255, 228, 196, 0.24);
+  border-bottom: 1px solid rgba(15, 7, 2, 0.55);
   box-shadow:
-    0 18px 30px -14px rgba(24, 14, 6, 0.34),
-    0 4px 12px -4px rgba(24, 14, 6, 0.22);
+    0 20px 34px -10px rgba(10, 4, 1, 0.52),
+    0 8px 16px -4px rgba(10, 4, 1, 0.34);
 }

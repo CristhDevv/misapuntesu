@@ -8,6 +8,7 @@ import {
   Trash2,
   Cloud,
   HardDrive,
+  Plus,
 } from "lucide-react";
 import type { LibraryBookItem } from "./LibraryView";
 import {
@@ -250,21 +251,37 @@ export function BookVolume3D({
 
 export function BookShelfLabel({
   book,
+  finish = "oak",
   onOpen,
 }: {
   book: LibraryBookItem;
+  finish?: ShelfFinish;
   onOpen: (book: LibraryBookItem) => void;
 }) {
+  const titleCls =
+    finish === "walnut"
+      ? "text-[#F5ECE2] hover:text-[#93C5FD]"
+      : finish === "oak"
+      ? "text-[#2C1E12] hover:text-[#0051A8]"
+      : "text-[#1C1C1E] hover:text-[#007AFF]";
+
+  const metaCls =
+    finish === "walnut"
+      ? "text-[#D4C3B2]"
+      : finish === "oak"
+      ? "text-[#6E5338]"
+      : "text-[#6E6E73]";
+
   return (
     <div className="w-full max-w-[164px] mx-auto pt-2.5 px-1 text-center space-y-0.5">
       <button
         type="button"
         onClick={() => onOpen(book)}
-        className="text-xs font-semibold text-[#1C1C1E] line-clamp-2 leading-snug hover:text-[#007AFF] transition-colors block w-full"
+        className={`text-xs font-semibold line-clamp-2 leading-snug transition-colors block w-full ${titleCls}`}
       >
         {book.title}
       </button>
-      <div className="flex items-center justify-center gap-1.5 text-[10px] text-[#8E8E93]">
+      <div className={`flex items-center justify-center gap-1.5 text-[10px] ${metaCls}`}>
         <span className="truncate max-w-[100px]">
           {book.subject ? `${book.subject.emoji} ${book.subject.name}` : book.format}
         </span>
@@ -285,6 +302,39 @@ export function BookShelfLabel({
           {Math.round(book.progressPercent)}%
         </span>
       </div>
+    </div>
+  );
+}
+
+export function EmptyShelfBookSlot({
+  finish = "oak",
+  onClick,
+}: {
+  finish?: ShelfFinish;
+  onClick: () => void;
+}) {
+  const borderCls =
+    finish === "walnut"
+      ? "border-white/25 text-[#EFE3D6]/80 hover:border-white/50 hover:bg-white/5"
+      : finish === "oak"
+      ? "border-[#7A542E]/30 text-[#5C3D1E]/80 hover:border-[#7A542E]/55 hover:bg-black/5"
+      : "border-black/15 text-[#6E6E73] hover:border-[#007AFF]/50 hover:bg-white/60";
+
+  return (
+    <div className="flex flex-col items-center w-full max-w-[164px] mx-auto">
+      <button
+        type="button"
+        onClick={onClick}
+        className={`w-full aspect-[2/3] rounded-r-xl rounded-l-[5px] border-2 border-dashed flex flex-col items-center justify-center gap-2 transition-all duration-300 hover:-translate-y-1 ${borderCls}`}
+      >
+        <span className="w-9 h-9 rounded-full bg-black/10 flex items-center justify-center">
+          <Plus className="w-4 h-4" />
+        </span>
+        <span className="text-[11px] font-semibold px-2 text-center">
+          Importar libro
+        </span>
+      </button>
+      <div className="pointer-events-none w-[82%] h-1.5 -mt-0.5 rounded-full bg-black/15 blur-[2px]" />
     </div>
   );
 }
@@ -382,10 +432,10 @@ export function BookSpine3D({
 export function PhysicalShelfPlank({ finish }: { finish: ShelfFinish }) {
   const topSurface =
     finish === "oak"
-      ? "linear-gradient(180deg, #D5B58A 0%, #EAD6B8 100%)"
+      ? "linear-gradient(180deg, #BA8950 0%, #DFBC8A 55%, #ECCEA0 100%)"
       : finish === "walnut"
-      ? "linear-gradient(180deg, #4B3322 0%, #6D4E38 100%)"
-      : "linear-gradient(180deg, #EAEAEE 0%, #FFFFFF 100%)";
+      ? "linear-gradient(180deg, #321E11 0%, #533622 55%, #6B4930 100%)"
+      : "linear-gradient(180deg, #DCDCE2 0%, #F4F4F7 55%, #FFFFFF 100%)";
 
   const plankCls =
     finish === "oak"
@@ -395,17 +445,19 @@ export function PhysicalShelfPlank({ finish }: { finish: ShelfFinish }) {
       : "shelf-plank-gallery";
 
   return (
-    <div className="relative w-full select-none">
-      {/* Plano superior de la repisa donde apoyan los libros */}
+    <div data-testid="shelf-plank" className="relative w-full select-none">
+      {/* Plano superior en perspectiva donde apoyan los libros */}
       <div
-        className="h-3 w-full rounded-t-sm"
+        className="h-3.5 w-full"
         style={{
           background: topSurface,
-          boxShadow: "inset 0 2px 4px rgba(0,0,0,0.06)",
+          boxShadow: "inset 0 3px 6px rgba(0,0,0,0.12)",
         }}
       />
-      {/* Canto frontal físico de la repisa */}
-      <div className={`h-3.5 w-full rounded-b-md ${plankCls}`} />
+      {/* Canto frontal grueso de madera/acabado */}
+      <div className={`h-4.5 w-full ${plankCls}`} />
+      {/* Sombra proyectada debajo de la repisa sobre el fondo */}
+      <div className="h-4 w-full bg-gradient-to-b from-black/20 to-transparent pointer-events-none" />
     </div>
   );
 }

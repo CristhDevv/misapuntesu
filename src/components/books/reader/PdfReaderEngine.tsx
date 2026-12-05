@@ -288,6 +288,14 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
     const prevPageRef = useRef(Math.max(1, initialPage));
     const [computedScale, setComputedScale] = useState(prefs.pdfZoom || 1.15);
     const [error, setError] = useState<string | null>(null);
+    const [flipSnapshot, setFlipSnapshot] = useState<{
+      key: number;
+      imageUrl: string;
+      dir: "next" | "prev";
+      width: number;
+      height: number;
+    } | null>(null);
+    const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
     const thumbsRef = useRef<Record<number, string>>({});
 
@@ -430,9 +438,47 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
         setCurrentPage(p);
       },
       prevPage() {
+        if (currentPage <= 1) return;
+        if (prefs.layout !== "scroll" && (prefs.pageTransition || "flip") === "flip") {
+          try {
+            const c = wrapperRef.current?.querySelector("canvas");
+            if (c && c.width > 0 && c.height > 0) {
+              if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+              setFlipSnapshot({
+                key: Date.now(),
+                imageUrl: c.toDataURL("image/jpeg", 0.88),
+                dir: "prev",
+                width: c.clientWidth || c.width,
+                height: c.clientHeight || c.height,
+              });
+              flipTimerRef.current = setTimeout(() => setFlipSnapshot(null), 660);
+            }
+          } catch {
+            // Ignore canvas capture errors
+          }
+        }
         setCurrentPage((p) => Math.max(1, p - step));
       },
       nextPage() {
+        if (currentPage >= numPages) return;
+        if (prefs.layout !== "scroll" && (prefs.pageTransition || "flip") === "flip") {
+          try {
+            const c = wrapperRef.current?.querySelector("canvas");
+            if (c && c.width > 0 && c.height > 0) {
+              if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+              setFlipSnapshot({
+                key: Date.now(),
+                imageUrl: c.toDataURL("image/jpeg", 0.88),
+                dir: "next",
+                width: c.clientWidth || c.width,
+                height: c.clientHeight || c.height,
+              });
+              flipTimerRef.current = setTimeout(() => setFlipSnapshot(null), 660);
+            }
+          } catch {
+            // Ignore canvas capture errors
+          }
+        }
         setCurrentPage((p) => Math.min(numPages, p + step));
       },
       async search(query) {
@@ -599,21 +645,15 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
           `}</style>
           <div
             key={prefs.layout === "scroll" ? "scroll" : `page_${currentPage}_${prefs.layout}`}
-            className={`book-stage flex ${
+            className={`relative flex ${
               prefs.layout === "spread"
-                ? "flex-row flex-wrap items-start justify-center gap-0 relative"
+                ? "flex-row flex-wrap items-start justify-center gap-0"
                 : "flex-col items-center gap-4"
             } ${
-              prefs.layout !== "scroll"
-                ? (prefs.pageTransition || "flip") === "flip"
-                  ? pageDirection === "next"
-                    ? "animate-book-flip-next"
-                    : "animate-book-flip-prev"
-                  : (prefs.pageTransition || "flip") === "slide"
-                  ? pageDirection === "next"
-                    ? "animate-book-slide-next"
-                    : "animate-book-slide-prev"
-                  : ""
+              prefs.layout !== "scroll" && (prefs.pageTransition || "flip") === "slide"
+                ? pageDirection === "next"
+                  ? "animate-book-slide-next"
+                  : "animate-book-slide-prev"
                 : ""
             }`}
           >
@@ -634,6 +674,72 @@ export const PdfReaderEngine = forwardRef<ReaderEngineHandle, PdfReaderEnginePro
                 />
               </div>
             ))}
+
+            {/* Hoja 3D real con el contenido capturado de la página anterior */}
+            {flipSnapshot && (
+              <div
+                key={flipSnapshot.key}
+                data-testid="real-pdf-page-flip"
+                style={{
+                  width: flipSnapshot.width,
+                  height: flipSnapshot.height,
+                }}
+                className="real-page-flip-stage pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 overflow-visible"
+              >
+                <div
+                  className={`absolute inset-0 rounded-lg pointer-events-none ${
+                    flipSnapshot.dir === "next"
+                      ? "animate-real-page-shadow-next bg-gradient-to-r from-black/35 via-black/15 to-transparent"
+                      : "animate-real-page-shadow-prev bg-gradient-to-l from-black/35 via-black/15 to-transparent"
+                  }`}
+                />
+                <div
+                  className={`relative w-full h-full ${
+                    flipSnapshot.dir === "next"
+                      ? "real-page-leaf-next"
+                      : "real-page-leaf-prev"
+                  }`}
+                >
+                  {/* Cara frontal: página exacta que se estaba leyendo */}
+                  <div className="real-page-face-front absolute inset-0 rounded-lg overflow-hidden shadow-2xl bg-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={flipSnapshot.imageUrl}
+                      alt=""
+                      className="w-full h-full object-contain block"
+                    />
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background:
+                          flipSnapshot.dir === "next"
+                            ? "linear-gradient(90deg, rgba(0,0,0,0.08) 0%, transparent 18%, rgba(255,255,255,0.22) 78%, rgba(0,0,0,0.14) 100%)"
+                            : "linear-gradient(270deg, rgba(0,0,0,0.08) 0%, transparent 18%, rgba(255,255,255,0.22) 78%, rgba(0,0,0,0.14) 100%)",
+                      }}
+                    />
+                  </div>
+
+                  {/* Cara posterior: papel cálido con traslucidez invertida */}
+                  <div className="real-page-face-back absolute inset-0 rounded-lg overflow-hidden shadow-2xl bg-[#FAF6EE]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={flipSnapshot.imageUrl}
+                      alt=""
+                      className="w-full h-full object-contain block scale-x-[-1] opacity-[0.14]"
+                    />
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background:
+                          flipSnapshot.dir === "next"
+                            ? "linear-gradient(270deg, rgba(0,0,0,0.12) 0%, transparent 25%, rgba(0,0,0,0.06) 100%)"
+                            : "linear-gradient(90deg, rgba(0,0,0,0.12) 0%, transparent 25%, rgba(0,0,0,0.06) 100%)",
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
