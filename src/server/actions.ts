@@ -7,7 +7,7 @@ import {
   combineNoteFieldsForLinks,
   parseTagsJson,
 } from "@/lib/note-links";
-import { isHtmlContent, sanitizeRichHtml } from "@/lib/rich-text";
+import { isHtmlContent, normalizeInlineLatexSymbols, sanitizeRichHtml } from "@/lib/rich-text";
 import { generateMcpApiKey } from "@/lib/mcp-auth";
 import {
   subjectSchema,
@@ -441,7 +441,7 @@ export async function updateNotePageAction(
         ? {
             freeContent: isHtmlContent(validated.freeContent)
               ? sanitizeRichHtml(validated.freeContent)
-              : validated.freeContent,
+              : normalizeInlineLatexSymbols(validated.freeContent),
           }
         : {}),
     };

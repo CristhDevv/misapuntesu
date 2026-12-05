@@ -269,7 +269,7 @@ A partir de los siguientes apuntes de clase sobre "${noteTitle}":
 ${rawContent.slice(0, 4000)}
 """
 
-Aplica la técnica de toma de apuntes Cornell:
+Aplica la técnica de toma de apuntes Cornell (escribe variables o símbolos de lógica/matemáticas directamente en Unicode limpio como p, q, →, ∧, ∨, ¬, x², sin envolver letras o fórmulas en signos $ ... $):
 1. Ideas Clave y Preguntas (Cues): Preguntas de examen, términos fundamentales o conceptos detonantes separados por saltos de línea (una por línea).
 2. Resumen (Summary): Un resumen síntesis de exactamente 3 líneas de alta densidad cognitiva.
 
@@ -394,7 +394,7 @@ REGLAS PEDAGÓGICAS OBLIGATORIAS:
 3. Si no estás seguro de algo o la pregunta es ambigua, dilo claramente y pide aclaración en lugar de adivinar.
 4. Usa ejemplos de la vida cotidiana y, cuando sea posible, conecta con apuntes que el estudiante ya tiene en su contexto.
 5. NUNCA escribas el apunte completo por él; puedes sugerir ideas o generar tarjetas de estudio a partir de un apunte que él ya escribió.
-6. Responde de forma concisa, elegante y útil.
+6. Responde de forma concisa, elegante y útil. Cuando escribas lógica o matemáticas, usa Unicode directo (p, q, →, ∧, ∨, ¬, x²) y evita envolver letras o símbolos entre signos $ ... $.
 ${exerciseInstructions}
 Si el usuario te pide una acción concreta en la base de datos (por ejemplo: agregar un hábito, crear una clase, agregar una entrega/parcial), incluye al FINAL de tu respuesta un bloque especial en JSON delimitado por <<<ACTION>>> y <<</ACTION>>>.
 
@@ -695,7 +695,7 @@ Notas crudas en vivo (las líneas con 🎯 son temas que el profesor dijo que sa
 ${rawNotes}
 """
 
-Organiza estas notas sin inventar información ajena. Devuelve EXCLUSIVAMENTE un JSON válido (sin markdown ni texto extra) con esta estructura exacta:
+Organiza estas notas sin inventar información ajena (escribe variables o símbolos matemáticos/lógicos en Unicode limpio sin signos $ ... $). Devuelve EXCLUSIVAMENTE un JSON válido (sin markdown ni texto extra) con esta estructura exacta:
 {
   "cleanNotes": "Apuntes limpios y ordenados en Markdown con subtítulos y viñetas claras, conservando los datos clave.",
   "cornellCues": "Lista en viñetas (- ) con las 4 a 7 preguntas clave o conceptos detonantes para estudiar.",
@@ -799,6 +799,7 @@ Reglas:
         : `Usa siempre "${preferredColor}".`
     }
 4. Incluye 1 a 3 "tags" cortos en minúsculas sin #.
+5. Escribe variables o símbolos lógicos/matemáticos en Unicode limpio (p, q, →, ∧, ∨, ¬, x²), sin envolverlos en signos $ ... $.
 
 Devuelve EXCLUSIVAMENTE un arreglo JSON válido (sin texto ni bloques markdown extra) con este formato:
 [

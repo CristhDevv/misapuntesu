@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { normalizeInlineLatexSymbols } from "@/lib/rich-text";
 import { chatCopilotAction, createErrorLogAction } from "@/server/actions";
 
 interface SuggestedErrorPayload {
@@ -291,7 +292,7 @@ export function CopilotDrawer({ isOpen, onClose, onOpenSettings }: CopilotDrawer
                           p: ({ children }) => <p className="leading-relaxed mb-1.5 last:mb-0">{children}</p>,
                         }}
                       >
-                        {m.content}
+                        {normalizeInlineLatexSymbols(m.content)}
                       </ReactMarkdown>
                     </div>
                   )}

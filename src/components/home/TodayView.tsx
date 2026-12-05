@@ -37,6 +37,7 @@ import {
   generateDailyBriefingAction,
 } from "@/server/actions";
 import { AINotificationsBell } from "@/components/ai/AINotificationsBell";
+import { normalizeInlineLatexSymbols } from "@/lib/rich-text";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -353,7 +354,7 @@ export function TodayView({ data }: TodayViewProps) {
                   p: ({ children }) => <p className="mb-1.5 last:mb-0 leading-relaxed">{children}</p>,
                 }}
               >
-                {briefing}
+                {normalizeInlineLatexSymbols(briefing)}
               </ReactMarkdown>
             </div>
           )}

@@ -69,3 +69,36 @@ test("Unit - RichText: normaliza símbolos LaTeX inline como $\\rightarrow$ a fl
   assert.ok(normalized.includes("≠"));
   assert.ok(!normalized.includes("$\\rightarrow$"));
 });
+
+test("Unit - RichText: limpia variables y fórmulas LaTeX ($p$, $p \\land q$, $x^2$) preservando precios en dinero", () => {
+  const logicRaw = [
+    "• $p$: El equipo jugó con 10 jugadores. ($Sí \\rightarrow Atómica$)",
+    "• $q$: Expulsaron al arquero.",
+    "• $r$: Perdió 2-0. Fórmula: $p \\land q \\rightarrow \\neg r$, potencia $x^2 + y_1$, fracción $\\frac{a}{b}$.",
+  ].join("\n");
+
+  const clean = normalizeInlineLatexSymbols(logicRaw);
+  assert.ok(clean.includes("• p: El equipo jugó con 10 jugadores."));
+  assert.ok(clean.includes("• q: Expulsaron al arquero."));
+  assert.ok(clean.includes("• r: Perdió 2-0. Fórmula: p ∧ q → ¬r, potencia x² + y₁, fracción a/b."));
+  assert.ok(!clean.includes("$p$"));
+  assert.ok(!clean.includes("$q$"));
+  assert.ok(!clean.includes("$r$"));
+
+  const html = plainTextOrMarkdownToHtml("- $p$: Proposición simple\n- $q$: Otra proposición");
+  assert.ok(html.includes("<li><p>p: Proposición simple</p></li>"));
+  assert.ok(!html.includes("$p$"));
+
+  const sanitizedHtml = sanitizeRichHtml("<ul><li><p>$p$: El equipo jugó</p></li></ul>");
+  assert.equal(sanitizedHtml, "<ul><li><p>p: El equipo jugó</p></li></ul>");
+
+  // Los precios reales con $ NO deben verse alterados
+  const prices = [
+    "Pasó de $20 a $50 en una semana.",
+    "El libro cuesta $20.000 COP y la copia $5.000.",
+    "Gasté $15 en almuerzo y $5 en transporte.",
+  ];
+  for (const p of prices) {
+    assert.equal(normalizeInlineLatexSymbols(p), p);
+  }
+});

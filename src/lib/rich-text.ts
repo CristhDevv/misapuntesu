@@ -203,19 +203,154 @@ const LATEX_SYMBOL_MAP: Record<string, string> = {
   forall: "∀",
   exists: "∃",
   land: "∧",
+  wedge: "∧",
   lor: "∨",
+  vee: "∨",
   neg: "¬",
+  lnot: "¬",
   therefore: "∴",
+  sim: "∼",
+  equiv: "≡",
+  cup: "∪",
+  cap: "∩",
+  emptyset: "∅",
+  le: "≤",
+  ge: "≥",
+  ne: "≠",
+  vdash: "⊢",
+  models: "⊨",
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  Delta: "Δ",
+  epsilon: "ε",
+  theta: "θ",
+  lambda: "λ",
+  mu: "μ",
+  pi: "π",
+  sigma: "σ",
+  Sigma: "Σ",
+  omega: "ω",
+  Omega: "Ω",
 };
 
-export function normalizeInlineLatexSymbols(text: string): string {
-  if (!text || !text.includes("\\")) return text;
-  let out = text.replace(/\$\s*\\([a-zA-Z]+)\s*\$/g, (full, cmd: string) => {
-    return LATEX_SYMBOL_MAP[cmd] ?? full;
-  });
+const SUPERSCRIPT_CHAR_MAP: Record<string, string> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  n: "ⁿ",
+  i: "ⁱ",
+  "+": "⁺",
+  "-": "⁻",
+};
+
+const SUBSCRIPT_CHAR_MAP: Record<string, string> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  i: "ᵢ",
+  j: "ⱼ",
+  k: "ₖ",
+  n: "ₙ",
+  "+": "₊",
+  "-": "₋",
+};
+
+function formatLatexMathExpression(expr: string): string {
+  let out = expr.trim();
+  out = out.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]+)\}/g, "$1");
+  out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "$1/$2");
+  out = out.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+
   out = out.replace(/\\([a-zA-Z]+)\b/g, (full, cmd: string) => {
     return LATEX_SYMBOL_MAP[cmd] ?? full;
   });
+
+  out = out.replace(/\^\{([0-9ni+\-])\}/g, (full, ch: string) => SUPERSCRIPT_CHAR_MAP[ch] ?? full);
+  out = out.replace(/\^([0-9ni+\-])\b/g, (full, ch: string) => SUPERSCRIPT_CHAR_MAP[ch] ?? full);
+  out = out.replace(/_\{([0-9ijkn+\-])\}/g, (full, ch: string) => SUBSCRIPT_CHAR_MAP[ch] ?? full);
+  out = out.replace(/_([0-9ijkn])\b/g, (full, ch: string) => SUBSCRIPT_CHAR_MAP[ch] ?? full);
+
+  out = out.replace(/<->/g, "↔").replace(/->/g, "→").replace(/=>/g, "⇒");
+  out = out.replace(/\{([^{}]+)\}/g, "$1");
+  out = out.replace(/¬\s+([a-zA-Z0-9(])/g, "¬$1");
+  out = out.replace(/\s{2,}/g, " ");
+  return out.trim();
+}
+
+function isLikelyInlineLatexMath(expr: string): boolean {
+  if (!expr) return false;
+  if (/[\n<>]/.test(expr)) return false;
+  if (expr.length > 120) return false;
+  if (/^\s|\s$/.test(expr)) return false;
+
+  // Proteger montos reales en dinero ($50, $20.000, "Pasó de $20 a $50")
+  if (/^\d/.test(expr)) {
+    if (/^\d[\d.,]*$/.test(expr)) return false;
+    if (/^\d[\d.,]*\s+[a-zA-ZáéíóúñÁÉÍÓÚÑ]/.test(expr)) return false;
+    return /[\\^_=+\-*/×÷→←↔⇒⇔∧∨¬]/.test(expr);
+  }
+
+  // Variables simples o indexadas ($p$, $q$, $r$, $x^2$, $a_1$, $f'$)
+  if (/^[a-zA-Z](?:_[a-zA-Z0-9{}]+|\^[a-zA-Z0-9{}]+)?'?$/.test(expr)) {
+    return true;
+  }
+
+  // Comandos LaTeX explícitos (\land, \neg, \frac, \alpha, etc.)
+  if (/\\[a-zA-Z]+/.test(expr)) {
+    return true;
+  }
+
+  // Expresiones matemáticas/lógicas con operadores explícitos
+  const hasMathOperator = /[=+\-*/^_×÷≤≥≠≈→←↔⇒⇔∧∨¬∀∃∈∉⊂⊆]/.test(expr);
+  if (!hasMathOperator) return false;
+
+  const plainWords = expr.match(/[a-zA-ZáéíóúñÁÉÍÓÚÑ]{3,}/g) || [];
+  if (plainWords.length >= 4 && !expr.includes("\\")) return false;
+
+  return true;
+}
+
+export function normalizeInlineLatexSymbols(text: string): string {
+  if (!text || (!text.includes("\\") && !text.includes("$"))) return text;
+
+  // 1. Bloques $$...$$ en una o pocas líneas
+  let out = text.replace(/\$\$([^\n<>]{1,200}?)\$\$/g, (full, expr: string) => {
+    const trimmed = expr.trim();
+    if (!trimmed) return full;
+    return formatLatexMathExpression(trimmed);
+  });
+
+  // 2. Comandos simples con o sin espacios internos ($ \rightarrow $)
+  out = out.replace(/\$\s*\\([a-zA-Z]+)\s*\$/g, (full, cmd: string) => {
+    return LATEX_SYMBOL_MAP[cmd] ?? full;
+  });
+
+  // 3. Expresiones inline $...$ ($p$, $q$, $p \land q$, $x^2$) protegiendo precios
+  out = out.replace(/\$([^\n$<>]{1,120}?)\$/g, (full, expr: string) => {
+    return isLikelyInlineLatexMath(expr) ? formatLatexMathExpression(expr) : full;
+  });
+
+  // 4. Comandos LaTeX sueltos sin delimitadores
+  out = out.replace(/\\([a-zA-Z]+)\b/g, (full, cmd: string) => {
+    return LATEX_SYMBOL_MAP[cmd] ?? full;
+  });
+
   return out;
 }
 
