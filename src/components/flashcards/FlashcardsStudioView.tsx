@@ -4,9 +4,6 @@ import { useMemo, useState } from "react";
 import {
   Layers,
   Plus,
-  Sparkles,
-  Play,
-  Shuffle,
   Search,
   Star,
   Pencil,
@@ -43,8 +40,6 @@ import {
   StudioSubjectOption,
 } from "./FlashcardFormModal";
 import { DeckFormModal } from "./DeckFormModal";
-import { AiFlashcardGeneratorModal } from "./AiFlashcardGeneratorModal";
-import { FlashcardStudyOverlay, StudyMode } from "./FlashcardStudyOverlay";
 
 interface FlashcardsStudioViewProps {
   initialData: {
@@ -83,13 +78,6 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
   const [editingCard, setEditingCard] = useState<StudioFlashcard | null>(null);
   const [deckModalOpen, setDeckModalOpen] = useState(false);
   const [editingDeck, setEditingDeck] = useState<StudioDeckSummary | null>(null);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
-
-  // Estudio inmersivo
-  const [studyOpen, setStudyOpen] = useState(false);
-  const [studyMode, setStudyMode] = useState<StudyMode>("spaced");
-  const [studyCards, setStudyCards] = useState<StudioFlashcard[]>([]);
-  const [studyTitle, setStudyTitle] = useState<string | undefined>(undefined);
 
   // Confirmación de borrado
   const [confirmTarget, setConfirmTarget] = useState<
@@ -156,11 +144,6 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
     });
   }, [cards, statusFilter, subjectFilter, deckFilter, colorFilter, searchQuery, todayIso]);
 
-  const filteredDueCards = useMemo(
-    () => filteredCards.filter((c) => isFlashcardDue(c, todayIso)),
-    [filteredCards, todayIso]
-  );
-
   const deckCounts = useMemo(() => {
     const map: Record<string, { total: number; due: number }> = {};
     for (const c of cards) {
@@ -171,17 +154,6 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
     }
     return map;
   }, [cards, todayIso]);
-
-  const startStudySession = (
-    targetCards: StudioFlashcard[],
-    mode: StudyMode,
-    sessionTitle?: string
-  ) => {
-    setStudyCards(targetCards);
-    setStudyMode(mode);
-    setStudyTitle(sessionTitle);
-    setStudyOpen(true);
-  };
 
   const handleCardSaved = (saved: StudioFlashcard, isEdit: boolean) => {
     setCards((prev) =>
@@ -282,49 +254,6 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={filteredCards.length === 0}
-              onClick={() =>
-                startStudySession(
-                  filteredDueCards.length > 0 ? filteredDueCards : filteredCards,
-                  filteredDueCards.length > 0 ? "spaced" : "free",
-                  deckFilter !== "ALL"
-                    ? decks.find((d) => d.id === deckFilter)?.title
-                    : undefined
-                )
-              }
-              className="min-h-[44px] px-4 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-transform active:scale-95 disabled:opacity-40"
-            >
-              <Play className="w-4 h-4" />
-              <span>
-                {filteredDueCards.length > 0
-                  ? `Repasar (${filteredDueCards.length})`
-                  : "Empezar repaso"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={filteredCards.length === 0}
-              onClick={() =>
-                startStudySession(filteredCards, "free", "Estudio libre aleatorio")
-              }
-              className="min-h-[44px] px-4 rounded-2xl bg-white border border-black/10 text-[#1C1C1E] hover:bg-black/5 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs disabled:opacity-40"
-            >
-              <Shuffle className="w-3.5 h-3.5 text-[#5856D6]" />
-              <span>Estudio libre</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAiModalOpen(true)}
-              className="min-h-[44px] px-4 rounded-2xl bg-[#F5F3FF] border border-[#DDD6FE] text-[#6D28D9] hover:bg-[#EDE9FE] text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Generar con Gemini</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setEditingDeck(null);
                 setDeckModalOpen(true);
@@ -413,21 +342,17 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
             return (
               <div
                 key={deck.id}
+                data-pastel={theme.key}
                 onClick={() => setDeckFilter(active ? "ALL" : deck.id)}
                 role="button"
                 tabIndex={0}
-                className={`min-w-[210px] max-w-[240px] rounded-2xl p-3.5 border text-left transition-all cursor-pointer shrink-0 flex flex-col justify-between gap-2 ${
+                className={`fc-pastel-card min-w-[210px] max-w-[240px] rounded-2xl p-3.5 border text-left transition-all cursor-pointer shrink-0 flex flex-col justify-between gap-2 ${
                   active ? "ring-2 ring-[#007AFF] shadow-sm" : "hover:shadow-xs"
                 }`}
-                style={{
-                  backgroundColor: theme.bg,
-                  borderColor: theme.border,
-                }}
               >
                 <div className="flex items-start justify-between gap-2">
                   <span
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-base shrink-0"
-                    style={{ backgroundColor: theme.surface }}
+                    className="fc-pastel-surface w-8 h-8 rounded-xl flex items-center justify-center text-base shrink-0"
                   >
                     {deck.emoji}
                   </span>
@@ -465,7 +390,7 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] font-semibold">
-                  <span style={{ color: theme.accent }}>
+                  <span className="fc-pastel-accent">
                     {counts.total} {counts.total === 1 ? "tarjeta" : "tarjetas"}
                   </span>
                   {counts.due > 0 && (
@@ -521,45 +446,24 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           </div>
         </div>
 
-        {/* Filtro por Materia (incluye Sin materia) y Colores Pastel */}
+        {/* Filtro por Materia (<select> escalable) y Colores Pastel */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-black/5">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            <button
-              type="button"
-              onClick={() => setSubjectFilter("ALL")}
-              className={`min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
-                subjectFilter === "ALL"
-                  ? "bg-[#007AFF] text-white border-[#007AFF]"
-                  : "bg-[#F2F2F7] text-[#3A3A3C] border-transparent hover:bg-black/5"
-              }`}
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filtrar por materia"
+              data-testid="flashcards-subject-filter"
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#F2F2F7] border border-black/5 text-xs font-semibold text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/25 w-full sm:w-auto sm:min-w-[220px]"
             >
-              Todas las materias
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubjectFilter("NONE")}
-              className={`min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
-                subjectFilter === "NONE"
-                  ? "bg-[#007AFF] text-white border-[#007AFF]"
-                  : "bg-[#F2F2F7] text-[#3A3A3C] border-transparent hover:bg-black/5"
-              }`}
-            >
-              ✨ Sin materia
-            </button>
-            {subjects.map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => setSubjectFilter(subjectFilter === sub.id ? "ALL" : sub.id)}
-                className={`min-h-[32px] px-3 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
-                  subjectFilter === sub.id
-                    ? "bg-[#007AFF] text-white border-[#007AFF]"
-                    : "bg-[#F2F2F7] text-[#3A3A3C] border-transparent hover:bg-black/5"
-                }`}
-              >
-                {sub.emoji} {sub.name}
-              </button>
-            ))}
+              <option value="ALL">Todas las materias</option>
+              <option value="NONE">✨ Sin materia (General)</option>
+              {subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.emoji} {sub.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Dots de Filtro Pastel */}
@@ -609,27 +513,17 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
           </div>
           <div className="flex flex-wrap justify-center gap-2.5">
             {cards.length === 0 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAiModalOpen(true)}
-                  className="min-h-[44px] px-4 rounded-2xl bg-[#F5F3FF] text-[#6D28D9] text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Generar con Gemini</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingCard(null);
-                    setCardModalOpen(true);
-                  }}
-                  className="min-h-[44px] px-5 rounded-2xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Crear primera flashcard</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCard(null);
+                  setCardModalOpen(true);
+                }}
+                className="min-h-[44px] px-5 rounded-2xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Crear primera flashcard</span>
+              </button>
             ) : (
               <button
                 type="button"
@@ -658,22 +552,15 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
             return (
               <article
                 key={card.id}
+                data-pastel={theme.key}
                 data-testid={`flashcard-tile-${card.id}`}
-                className="rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-3 transition-all hover:shadow-md min-h-[210px]"
-                style={{
-                  backgroundColor: theme.bg,
-                  borderColor: theme.border,
-                }}
+                className="fc-pastel-card rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-3 transition-all hover:shadow-md min-h-[210px]"
               >
                 {/* Header de tarjeta */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                     <span
-                      className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[160px]"
-                      style={{
-                        backgroundColor: theme.surface,
-                        color: theme.accent,
-                      }}
+                      className="fc-pastel-surface fc-pastel-accent text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[160px]"
                     >
                       {card.subject
                         ? `${card.subject.emoji} ${card.subject.name}`
@@ -713,7 +600,7 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
                   className="flex-1 py-1 cursor-pointer space-y-2"
                 >
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                    <span style={{ color: theme.accent }}>
+                    <span className="fc-pastel-accent">
                       {isFlipped ? "Reverso" : "Frente"}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[#8E8E93]">
@@ -826,37 +713,6 @@ export function FlashcardsStudioView({ initialData }: FlashcardsStudioViewProps)
         subjects={subjects}
         initialDeck={editingDeck}
         onSaved={handleDeckSaved}
-      />
-
-      <AiFlashcardGeneratorModal
-        isOpen={aiModalOpen}
-        onClose={() => setAiModalOpen(false)}
-        subjects={subjects}
-        decks={decks}
-        defaultDeckId={deckFilter !== "ALL" ? deckFilter : null}
-        defaultSubjectId={
-          subjectFilter !== "ALL" && subjectFilter !== "NONE" ? subjectFilter : null
-        }
-        onGenerated={(newCards, usedAI) => {
-          setCards((prev) => [...newCards, ...prev]);
-          showToast(
-            `${newCards.length} flashcards creadas ${
-              usedAI ? "con Gemini AI" : "en modo básico"
-            }`
-          );
-        }}
-      />
-
-      <FlashcardStudyOverlay
-        isOpen={studyOpen}
-        onClose={() => setStudyOpen(false)}
-        cards={studyCards}
-        mode={studyMode}
-        todayIso={todayIso}
-        title={studyTitle}
-        onCardUpdated={(updated) => {
-          setCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        }}
       />
 
       <ConfirmModal

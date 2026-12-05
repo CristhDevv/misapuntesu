@@ -16,6 +16,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import { loginUserAction, registerUserAction } from "@/server/actions";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 interface AuthViewProps {
   initialMode?: "login" | "register";
@@ -85,12 +86,15 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
             <span>Volver al inicio</span>
           </Link>
 
-          <Link href="/" className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-[#007AFF] text-white flex items-center justify-center text-sm">
-              🎓
-            </span>
-            <span className="text-sm font-bold tracking-tight">MisApuntesU</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <ThemeToggle variant="icon" />
+            <Link href="/" className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-[#007AFF] text-white flex items-center justify-center text-sm">
+                🎓
+              </span>
+              <span className="text-sm font-bold tracking-tight">MisApuntesU</span>
+            </Link>
+          </div>
         </div>
       </header>
 

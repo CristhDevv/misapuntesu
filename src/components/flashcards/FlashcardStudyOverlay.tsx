@@ -281,20 +281,13 @@ export function FlashcardStudyOverlay({
               >
                 {/* Cara Frontal */}
                 <div
-                  className="flashcard-face rounded-3xl border-2 p-6 sm:p-8 shadow-md flex flex-col justify-between overflow-y-auto"
-                  style={{
-                    backgroundColor: theme.bg,
-                    borderColor: theme.border,
-                  }}
+                  data-pastel={theme.key}
+                  className="flashcard-face fc-pastel-card rounded-3xl border-2 p-6 sm:p-8 shadow-md flex flex-col justify-between overflow-y-auto"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
-                        className="px-2.5 py-1 rounded-full font-semibold"
-                        style={{
-                          backgroundColor: theme.surface,
-                          color: theme.accent,
-                        }}
+                        className="fc-pastel-surface fc-pastel-accent px-2.5 py-1 rounded-full font-semibold"
                       >
                         {currentCard.subject
                           ? `${currentCard.subject.emoji} ${currentCard.subject.name}`
@@ -307,8 +300,7 @@ export function FlashcardStudyOverlay({
                       )}
                     </div>
                     <span
-                      className="text-[11px] font-bold uppercase tracking-wider"
-                      style={{ color: theme.accent }}
+                      className="fc-pastel-accent text-[11px] font-bold uppercase tracking-wider"
                     >
                       Pregunta
                     </span>
@@ -323,11 +315,7 @@ export function FlashcardStudyOverlay({
 
                     {showHint && currentCard.hint && (
                       <div
-                        className="inline-block px-3.5 py-2 rounded-2xl text-xs font-medium text-[#3A3A3C] border"
-                        style={{
-                          backgroundColor: theme.surface,
-                          borderColor: theme.border,
-                        }}
+                        className="fc-pastel-surface inline-block px-3.5 py-2 rounded-2xl text-xs font-medium text-[#3A3A3C] border"
                         onClick={(e) => e.stopPropagation()}
                       >
                         💡 {currentCard.hint}
@@ -357,19 +345,15 @@ export function FlashcardStudyOverlay({
 
                 {/* Cara Posterior */}
                 <div
-                  className="flashcard-face flashcard-face-back rounded-3xl border-2 p-6 sm:p-8 shadow-md flex flex-col justify-between overflow-y-auto"
-                  style={{
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                  }}
+                  data-pastel={theme.key}
+                  className="flashcard-face flashcard-face-back fc-pastel-surface rounded-3xl border-2 p-6 sm:p-8 shadow-md flex flex-col justify-between overflow-y-auto"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-[#636366] truncate">
                       {currentCard.front}
                     </span>
                     <span
-                      className="text-[11px] font-bold uppercase tracking-wider shrink-0"
-                      style={{ color: theme.accent }}
+                      className="fc-pastel-accent text-[11px] font-bold uppercase tracking-wider shrink-0"
                     >
                       Respuesta
                     </span>

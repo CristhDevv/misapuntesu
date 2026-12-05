@@ -1,12 +1,124 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --background: #F2F2F7;
   --foreground: #1C1C1E;
   --surface: #FFFFFF;
+  --surface-elevated: #F2F2F7;
   --border: rgba(0, 0, 0, 0.06);
   --muted: #8E8E93;
   --apple-blue: #007AFF;
+}
+
+html.dark {
+  --background: #0B0B0F;
+  --foreground: #F5F5F7;
+  --surface: #1C1C1E;
+  --surface-elevated: #2C2C2E;
+  --border: rgba(255, 255, 255, 0.1);
+  --muted: #98989D;
+  --apple-blue: #0A84FF;
+  color-scheme: dark;
+}
+
+/* Paleta Pastel Adaptativa para Flashcards (Claro y Modo Noche) */
+[data-pastel="pearl"] {
+  --fc-bg: #FFFFFF;
+  --fc-surface: #F9F9FB;
+  --fc-border: #E5E5EA;
+  --fc-accent: #636366;
+}
+[data-pastel="sky"] {
+  --fc-bg: #EFF6FF;
+  --fc-surface: #E0EEFF;
+  --fc-border: #BFDBFE;
+  --fc-accent: #007AFF;
+}
+[data-pastel="mint"] {
+  --fc-bg: #ECFDF5;
+  --fc-surface: #DCFCE7;
+  --fc-border: #A7F3D0;
+  --fc-accent: #15803D;
+}
+[data-pastel="lavender"] {
+  --fc-bg: #F5F3FF;
+  --fc-surface: #EDE9FE;
+  --fc-border: #DDD6FE;
+  --fc-accent: #6D28D9;
+}
+[data-pastel="peach"] {
+  --fc-bg: #FFF7ED;
+  --fc-surface: #FFEDD5;
+  --fc-border: #FED7AA;
+  --fc-accent: #C2410C;
+}
+[data-pastel="rose"] {
+  --fc-bg: #FFF1F2;
+  --fc-surface: #FFE4E6;
+  --fc-border: #FECDD3;
+  --fc-accent: #BE123C;
+}
+[data-pastel="lemon"] {
+  --fc-bg: #FEFCE8;
+  --fc-surface: #FEF9C3;
+  --fc-border: #FDE68A;
+  --fc-accent: #A16207;
+}
+
+html.dark [data-pastel="pearl"] {
+  --fc-bg: #1C1C1E;
+  --fc-surface: #2C2C2E;
+  --fc-border: rgba(255, 255, 255, 0.12);
+  --fc-accent: #AEAEB2;
+}
+html.dark [data-pastel="sky"] {
+  --fc-bg: #122033;
+  --fc-surface: #1A2F4B;
+  --fc-border: #274872;
+  --fc-accent: #60A5FA;
+}
+html.dark [data-pastel="mint"] {
+  --fc-bg: #0F261F;
+  --fc-surface: #16382D;
+  --fc-border: #215443;
+  --fc-accent: #34D399;
+}
+html.dark [data-pastel="lavender"] {
+  --fc-bg: #1E1733;
+  --fc-surface: #2B2149;
+  --fc-border: #423370;
+  --fc-accent: #C084FC;
+}
+html.dark [data-pastel="peach"] {
+  --fc-bg: #2A1A12;
+  --fc-surface: #3D261A;
+  --fc-border: #5E3A26;
+  --fc-accent: #FB923C;
+}
+html.dark [data-pastel="rose"] {
+  --fc-bg: #2B141C;
+  --fc-surface: #401D29;
+  --fc-border: #632B3E;
+  --fc-accent: #FB7185;
+}
+html.dark [data-pastel="lemon"] {
+  --fc-bg: #26210F;
+  --fc-surface: #383015;
+  --fc-border: #574B1F;
+  --fc-accent: #FACC15;
+}
+
+.fc-pastel-card {
+  background-color: var(--fc-bg);
+  border-color: var(--fc-border);
+}
+.fc-pastel-surface {
+  background-color: var(--fc-surface);
+  border-color: var(--fc-border);
+}
+.fc-pastel-accent {
+  color: var(--fc-accent);
 }
 
 body {
@@ -634,4 +746,261 @@ button, a, input, select, textarea {
 
 .flashcard-face-back {
   transform: rotateY(180deg);
+}
+
+/* ============================================================================
+   MODO NOCHE GLOBAL (APPLE HIG DARK MODE)
+   ============================================================================ */
+
+html.dark body {
+  background-color: #0B0B0F;
+  color: #F5F5F7;
+}
+
+html.dark .apple-card {
+  background-color: #1C1C1E;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+html.dark .glass-nav {
+  background: rgba(28, 28, 30, 0.84);
+}
+
+html.dark .segmented-control {
+  background-color: #2C2C2E;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* Editor TipTap y Markdown en Modo Noche */
+html.dark .tiptap-editor-content {
+  color: #F5F5F7;
+}
+
+html.dark .tiptap-editor-content blockquote {
+  background: rgba(10, 132, 255, 0.12);
+  color: #D1D1D6;
+}
+
+html.dark .tiptap-editor-content hr {
+  border-top-color: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .tiptap-editor-content th,
+html.dark .tiptap-editor-content td {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .tiptap-editor-content th {
+  background-color: #2C2C2E;
+}
+
+html.dark .tiptap-editor-content p.is-editor-empty:first-child::before {
+  color: rgba(152, 152, 157, 0.75);
+}
+
+html.dark .prose {
+  color: #F5F5F7;
+}
+
+html.dark .prose strong,
+html.dark .prose h1,
+html.dark .prose h2,
+html.dark .prose h3,
+html.dark .prose h4 {
+  color: #FFFFFF;
+}
+
+html.dark .prose code {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Fondos y Superficies Apple Dark */
+html.dark .bg-\[\#F2F2F7\],
+html.dark .bg-\[\#F2F2F7\]\/96 {
+  background-color: #0B0B0F;
+}
+
+html.dark .bg-white .bg-\[\#F2F2F7\],
+html.dark .apple-card .bg-\[\#F2F2F7\],
+html.dark form .bg-\[\#F2F2F7\],
+html.dark [role="dialog"] .bg-\[\#F2F2F7\] {
+  background-color: #2C2C2E;
+}
+
+html.dark .bg-\[\#E5E5EA\],
+html.dark .bg-\[\#E5E5EA\]\/80 {
+  background-color: #2C2C2E;
+}
+
+html.dark .bg-white {
+  background-color: #1C1C1E;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(28, 28, 30, 0.95);
+}
+
+html.dark .bg-white\/90 {
+  background-color: rgba(28, 28, 30, 0.9);
+}
+
+html.dark .bg-white\/85 {
+  background-color: rgba(28, 28, 30, 0.85);
+}
+
+html.dark .bg-white\/80 {
+  background-color: rgba(28, 28, 30, 0.82);
+}
+
+html.dark .bg-white\/75 {
+  background-color: rgba(44, 44, 46, 0.8);
+}
+
+html.dark .bg-white\/70 {
+  background-color: rgba(44, 44, 46, 0.75);
+}
+
+html.dark .bg-white\/60 {
+  background-color: rgba(44, 44, 46, 0.65);
+}
+
+html.dark .bg-white\/40 {
+  background-color: rgba(44, 44, 46, 0.5);
+}
+
+html.dark .bg-\[\#1C1C1E\] {
+  background-color: #2C2C2E;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* Textos y Contrastes */
+html.dark .text-\[\#1C1C1E\] {
+  color: #F5F5F7;
+}
+
+html.dark .text-\[\#3A3A3C\] {
+  color: #D1D1D6;
+}
+
+html.dark .text-\[\#636366\] {
+  color: #AEAEB2;
+}
+
+html.dark .text-\[\#8E8E93\] {
+  color: #98989D;
+}
+
+/* Bordes y Divisores */
+html.dark .border-black\/5 {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html.dark .border-black\/10 {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .border-black\/15 {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+html.dark .divide-black\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* Estados Interactivo / Hover */
+html.dark .bg-black\/5 {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+html.dark .bg-black\/10 {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .hover\:bg-black\/5:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+html.dark .hover\:bg-black\/10:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+html.dark .hover\:bg-white:hover {
+  background-color: #2C2C2E;
+}
+
+html.dark .hover\:bg-white\/70:hover,
+html.dark .hover\:bg-white\/60:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+html.dark .hover\:text-\[\#1C1C1E\]:hover {
+  color: #FFFFFF;
+}
+
+/* Superficies Semánticas Suaves */
+html.dark .bg-amber-50\/50,
+html.dark .bg-amber-50 {
+  background-color: rgba(255, 159, 10, 0.12);
+}
+
+html.dark .border-amber-200\/80,
+html.dark .border-amber-200\/60 {
+  border-color: rgba(255, 159, 10, 0.28);
+}
+
+html.dark .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+
+html.dark .bg-blue-50,
+html.dark .bg-\[\#EFF6FF\] {
+  background-color: rgba(10, 132, 255, 0.16);
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(48, 209, 88, 0.15);
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(255, 69, 58, 0.15);
+}
+
+html.dark .bg-purple-50,
+html.dark .bg-\[\#F5F3FF\] {
+  background-color: rgba(175, 82, 222, 0.16);
+}
+
+html.dark .border-\[\#DDD6FE\] {
+  border-color: rgba(175, 82, 222, 0.32);
+}
+
+html.dark .text-\[\#6D28D9\] {
+  color: #C084FC;
+}
+
+html.dark .text-\[\#248A3D\],
+html.dark .text-\[\#1E7E34\],
+html.dark .text-emerald-700 {
+  color: #34D399;
+}
+
+html.dark .text-\[\#D70015\] {
+  color: #FF6961;
+}
+
+html.dark .text-\[\#B25E00\] {
+  color: #FFB340;
+}
+
+html.dark select,
+html.dark option {
+  background-color: #1C1C1E;
+  color: #F5F5F7;
 }

@@ -16,6 +16,7 @@ import {
   Flame,
   GraduationCap,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 const HERO_TABS = [
   {
@@ -113,6 +114,7 @@ export function LandingPage() {
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <ThemeToggle variant="icon" />
             <Link
               href="/login"
               className="min-h-[44px] px-4 inline-flex items-center justify-center rounded-2xl text-sm font-semibold text-[#1C1C1E] hover:bg-black/5 transition-colors"

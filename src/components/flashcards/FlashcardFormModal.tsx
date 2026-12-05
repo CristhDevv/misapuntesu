@@ -185,19 +185,12 @@ export function FlashcardFormModal({
 
         {/* Vista previa en vivo con color pastel */}
         <div
-          className="rounded-2xl p-4 border transition-colors duration-200 space-y-2"
-          style={{
-            backgroundColor: previewTheme.bg,
-            borderColor: previewTheme.border,
-          }}
+          data-pastel={previewTheme.key}
+          className="fc-pastel-card rounded-2xl p-4 border transition-colors duration-200 space-y-2"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
             <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full"
-              style={{
-                backgroundColor: previewTheme.surface,
-                color: previewTheme.accent,
-              }}
+              className="fc-pastel-surface fc-pastel-accent inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full"
             >
               {selectedSubject ? (
                 <>

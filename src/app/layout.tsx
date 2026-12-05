@@ -3,6 +3,7 @@ import "./globals.css";
 import { AppleAppShell } from "@/components/layout/AppleAppShell";
 import { PwaSupport } from "@/components/pwa/PwaSupport";
 import { getCurrentUser } from "@/lib/auth";
+import { buildThemeInitScript } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "MisApuntesU | App Universitaria",
@@ -72,6 +73,11 @@ export default async function RootLayout({
                 }
               })();
             `,
+          }}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: buildThemeInitScript(),
           }}
         />
       </head>

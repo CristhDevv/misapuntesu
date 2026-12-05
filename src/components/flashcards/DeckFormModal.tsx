@@ -122,12 +122,11 @@ export function DeckFormModal({
 
         {/* Preview */}
         <div
-          className="rounded-2xl p-3.5 border flex items-center gap-3"
-          style={{ backgroundColor: theme.bg, borderColor: theme.border }}
+          data-pastel={theme.key}
+          className="fc-pastel-card rounded-2xl p-3.5 border flex items-center gap-3"
         >
           <span
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"
-            style={{ backgroundColor: theme.surface }}
+            className="fc-pastel-surface w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"
           >
             {emoji}
           </span>

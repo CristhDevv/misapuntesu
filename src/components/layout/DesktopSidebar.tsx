@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
 } from "lucide-react";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
+import { ThemeToggle } from "../theme/ThemeToggle";
 import { getSidebarSubjectsAction, logoutUserAction } from "@/server/actions";
 
 interface DesktopSidebarProps {
@@ -226,6 +227,8 @@ export function DesktopSidebar({
 
       {/* Bottom Profile / Quick Info & AI Actions */}
       <div className="space-y-2 pt-2 border-t border-black/5">
+        <ThemeToggle variant="pill" />
+
         {onOpenCopilot && (
           <button
             onClick={onOpenCopilot}

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Sparkles, LogOut, PanelLeftOpen, Layers } from "lucide-react";
+import { Search, Sparkles, PanelLeftOpen } from "lucide-react";
 import { logoutUserAction } from "@/server/actions";
 import { BottomTabBar } from "./BottomTabBar";
 import { DesktopSidebar } from "./DesktopSidebar";
@@ -11,6 +11,7 @@ import { SpotlightSearchModal } from "./SpotlightSearchModal";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
 import { CopilotDrawer } from "../ai/CopilotDrawer";
 import { AISettingsModal } from "../ai/AISettingsModal";
+import { ThemeToggle } from "../theme/ThemeToggle";
 
 // Silenciar falsos positivos de extensiones del navegador y boundary de metadata en Turbopack
 if (typeof window !== "undefined") {
@@ -199,16 +200,7 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
 
             <div className="flex items-center gap-1.5">
               <PomodoroWidget />
-              <Link
-                href="/flashcards"
-                className={`min-w-[36px] min-h-[36px] p-2 rounded-full hover:bg-black/5 inline-flex items-center justify-center transition-transform active:scale-90 ${
-                  pathname?.startsWith("/flashcards") ? "text-[#007AFF] bg-[#007AFF]/10" : "text-[#1C1C1E]"
-                }`}
-                title="Flashcards"
-                aria-label="Flashcards"
-              >
-                <Layers className="w-4.5 h-4.5" />
-              </Link>
+              <ThemeToggle variant="icon" />
               <button
                 onClick={() => setCopilotOpen(true)}
                 className="p-2 rounded-full text-indigo-600 hover:bg-black/5 transition-transform active:scale-90"
@@ -223,15 +215,6 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
               >
                 <Search className="w-5 h-5" />
               </button>
-              {user && (
-                <button
-                  onClick={handleMobileLogout}
-                  className="p-2 rounded-full text-[#8E8E93] hover:text-[#FF3B30] hover:bg-black/5 transition-colors"
-                  title="Cerrar sesión"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              )}
             </div>
           </header>
         )}
@@ -251,7 +234,14 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
       </div>
 
       {/* 3. Mobile Bottom Tab Bar - Hidden during book reading */}
-      {!isBookReader && <BottomTabBar />}
+      {!isBookReader && (
+        <BottomTabBar
+          onOpenAISettings={() => setAiSettingsOpen(true)}
+          onLogout={handleMobileLogout}
+          user={user}
+          subjects={subjects}
+        />
+      )}
 
       {/* 4. Global Spotlight Search Modal */}
       <SpotlightSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
