@@ -311,6 +311,38 @@ button, a, input, select, textarea {
   animation: realPageFlipPrev 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
 }
 
+@keyframes mobilePagePeelNext {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-105%, 0, 0);
+  }
+}
+
+@keyframes mobilePagePeelPrev {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(105%, 0, 0);
+  }
+}
+
+@media (max-width: 767px) {
+  .real-page-leaf-next {
+    transform-style: flat;
+    animation: mobilePagePeelNext 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    box-shadow: 14px 0 32px rgba(0, 0, 0, 0.22);
+  }
+
+  .real-page-leaf-prev {
+    transform-style: flat;
+    animation: mobilePagePeelPrev 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    box-shadow: -14px 0 32px rgba(0, 0, 0, 0.22);
+  }
+}
+
 .real-page-face-front {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
@@ -358,42 +390,6 @@ button, a, input, select, textarea {
 
 .animate-real-page-shadow-prev {
   animation: realPageUnderShadowPrev 640ms cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
-}
-
-@keyframes epubCurlSheenNext {
-  0% {
-    opacity: 0;
-    transform: translateX(110%) scaleX(0.9);
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(-110%) scaleX(1.1);
-  }
-}
-
-@keyframes epubCurlSheenPrev {
-  0% {
-    opacity: 0;
-    transform: translateX(-110%) scaleX(0.9);
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(110%) scaleX(1.1);
-  }
-}
-
-.animate-epub-curl-next {
-  animation: epubCurlSheenNext 380ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
-}
-
-.animate-epub-curl-prev {
-  animation: epubCurlSheenPrev 380ms cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
 }
 
 @keyframes bookSlideNext {

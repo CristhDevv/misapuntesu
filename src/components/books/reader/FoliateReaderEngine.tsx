@@ -74,17 +74,28 @@ export const FoliateReaderEngine = forwardRef<
   const viewRef = useRef<FoliateViewElement | null>(null);
   const highlightsRef = useRef<HighlightItem[]>(highlights);
   highlightsRef.current = highlights;
+  const prefsRef = useRef<ReaderPrefs>(prefs);
+  prefsRef.current = prefs;
   const syncedHighlightsRef = useRef<Map<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [curlAnim, setCurlAnim] = useState<{ key: number; dir: "next" | "prev" } | null>(null);
-  const curlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const triggerCurlSheen = (dir: "next" | "prev") => {
-    if (prefs.layout === "scroll" || (prefs.pageTransition || "flip") !== "flip") return;
-    if (curlTimerRef.current) clearTimeout(curlTimerRef.current);
-    setCurlAnim({ key: Date.now(), dir });
-    curlTimerRef.current = setTimeout(() => setCurlAnim(null), 400);
+  const applyPaginatorPrefs = (viewEl: FoliateViewElement, p: ReaderPrefs) => {
+    const r = viewEl.renderer;
+    r?.setStyles?.(buildFoliateCss(p));
+    if (!r?.setAttribute) return;
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    r.setAttribute("flow", p.layout === "scroll" ? "scrolled" : "paginated");
+    r.setAttribute(
+      "max-column-count",
+      p.layout === "spread" && !isMobile ? "2" : "1"
+    );
+    r.setAttribute("gap", isMobile ? "4%" : "6%");
+    if ((p.pageTransition || "flip") === "none") {
+      r.removeAttribute?.("animated");
+    } else {
+      r.setAttribute("animated", "");
+    }
   };
 
   useEffect(() => {
@@ -209,8 +220,36 @@ export const FoliateReaderEngine = forwardRef<
             });
           };
 
+          let touchStart: { x: number; y: number } | null = null;
+          doc.addEventListener(
+            "touchstart",
+            (ev) => {
+              if (ev.touches.length === 1) {
+                touchStart = {
+                  x: ev.touches[0].clientX,
+                  y: ev.touches[0].clientY,
+                };
+              }
+            },
+            { passive: true }
+          );
+
           doc.addEventListener("mouseup", emitSelection);
-          doc.addEventListener("touchend", () => setTimeout(emitSelection, 80));
+          doc.addEventListener("touchend", (ev) => {
+            setTimeout(emitSelection, 80);
+            if (!touchStart || prefsRef.current.layout === "scroll") return;
+            const t = ev.changedTouches[0];
+            if (!t) return;
+            const dx = t.clientX - touchStart.x;
+            const dy = t.clientY - touchStart.y;
+            touchStart = null;
+            const sel = doc.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+            if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4 && viewEl) {
+              if (dx < 0) viewEl.next().catch(() => {});
+              else viewEl.prev().catch(() => {});
+            }
+          });
           doc.addEventListener("contextmenu", (ev) => {
             const sel = doc.getSelection();
             if (sel && !sel.isCollapsed && sel.toString().trim()) {
@@ -225,8 +264,8 @@ export const FoliateReaderEngine = forwardRef<
           showTextStart: !initialLocation,
         });
 
-        // Aplicar estilos iniciales
-        viewEl.renderer?.setStyles?.(buildFoliateCss(prefs));
+        // Aplicar configuración inicial directamente sobre viewEl.renderer (<foliate-paginator>)
+        applyPaginatorPrefs(viewEl, prefsRef.current);
         setLoading(false);
       } catch (err: unknown) {
         if (!cancelled) {
@@ -245,22 +284,11 @@ export const FoliateReaderEngine = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blob, fileName]);
 
-  // Actualizar estilos en caliente cuando cambian las preferencias
+  // Actualizar estilos y atributos de <foliate-paginator> en caliente cuando cambian las preferencias
   useEffect(() => {
     const viewEl = viewRef.current;
     if (!viewEl) return;
-    viewEl.renderer?.setStyles?.(buildFoliateCss(prefs));
-    if (prefs.layout === "scroll") {
-      viewEl.setAttribute("flow", "scrolled");
-    } else {
-      viewEl.setAttribute("flow", "paginated");
-      viewEl.setAttribute("max-column-count", prefs.layout === "spread" ? "2" : "1");
-    }
-    if ((prefs.pageTransition || "flip") === "none") {
-      viewEl.removeAttribute("animated");
-    } else {
-      viewEl.setAttribute("animated", "");
-    }
+    applyPaginatorPrefs(viewEl, prefs);
   }, [prefs]);
 
   // Sincronizar subrayados guardados (añadir, actualizar color y eliminar borrados)
@@ -319,7 +347,6 @@ export const FoliateReaderEngine = forwardRef<
       viewRef.current?.goToFraction(Math.min(1, Math.max(0, percent / 100))).catch(() => {});
     },
     prevPage() {
-      triggerCurlSheen("prev");
       if (format === "CBZ" && prefs.mangaMode) {
         viewRef.current?.next().catch(() => {});
       } else {
@@ -327,7 +354,6 @@ export const FoliateReaderEngine = forwardRef<
       }
     },
     nextPage() {
-      triggerCurlSheen("next");
       if (format === "CBZ" && prefs.mangaMode) {
         viewRef.current?.prev().catch(() => {});
       } else {
@@ -373,11 +399,11 @@ export const FoliateReaderEngine = forwardRef<
 
   return (
     <div
-      className="flex-1 relative overflow-hidden p-2 sm:p-4 flex"
+      className="flex-1 relative overflow-hidden p-0 sm:p-4 flex"
       style={{ backgroundColor: theme.surface }}
     >
       <div
-        className="flex-1 relative overflow-hidden rounded-2xl shadow-lg border border-black/10"
+        className="flex-1 relative overflow-hidden rounded-none sm:rounded-2xl shadow-none sm:shadow-lg border-0 sm:border border-black/10"
         style={{ backgroundColor: theme.bg }}
       >
         {loading && (
@@ -395,28 +421,6 @@ export const FoliateReaderEngine = forwardRef<
         {/* Sombra sutil del lomo central en vista de 2 páginas */}
         {prefs.layout === "spread" && (
           <div className="pointer-events-none hidden md:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-6 book-spine-shadow z-10" />
-        )}
-
-        {/* Barrido translúcido de luz y sombra sobre la hoja real al pasar página */}
-        {curlAnim && (
-          <div
-            key={curlAnim.key}
-            className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
-          >
-            <div
-              className={`absolute inset-y-0 w-[28%] ${
-                curlAnim.dir === "next"
-                  ? "right-0 animate-epub-curl-next"
-                  : "left-0 animate-epub-curl-prev"
-              }`}
-              style={{
-                background:
-                  curlAnim.dir === "next"
-                    ? "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.14) 38%, rgba(255,255,255,0.28) 58%, rgba(0,0,0,0.08) 80%, transparent 100%)"
-                    : "linear-gradient(270deg, transparent 0%, rgba(0,0,0,0.14) 38%, rgba(255,255,255,0.28) 58%, rgba(0,0,0,0.08) 80%, transparent 100%)",
-              }}
-            />
-          </div>
         )}
       </div>
     </div>

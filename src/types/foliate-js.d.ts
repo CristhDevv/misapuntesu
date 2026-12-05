@@ -31,6 +31,8 @@ declare module "foliate-js/view.js" {
     renderer: {
       setStyles?: (css: string) => void;
       getContents?: () => Array<{ doc: Document; index: number; overlayer?: unknown }>;
+      setAttribute?: (name: string, value: string) => void;
+      removeAttribute?: (name: string) => void;
     };
     open: (book: unknown) => Promise<void>;
     init: (opts: { lastLocation?: string; showTextStart?: boolean }) => Promise<void>;
