@@ -44,11 +44,9 @@ import {
   addSessionMomentAction,
   deleteSessionMomentAction,
   generateNoteFromSessionAction,
-  generateFlashcardsFromSessionAction,
   generateSessionMiniExamAction,
   askSessionsCopilotAction,
   lookupSelectionMeaningAction,
-  createFlashcardAction,
 } from "@/server/actions";
 import type { MeaningResult } from "@/lib/books/quote-export";
 import { DictionaryModal } from "@/components/books/reader/DictionaryModal";
@@ -147,7 +145,6 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
   const [analyzing, setAnalyzing] = useState(false);
   const [approvingTaskId, setApprovingTaskId] = useState<string | null>(null);
   const [creatingNoteMode, setCreatingNoteMode] = useState<string | null>(null);
-  const [generatingCards, setGeneratingCards] = useState(false);
 
   // Diccionario instantáneo
   const [dictOpen, setDictOpen] = useState(false);
@@ -240,17 +237,6 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       setLinkedNote({ id: res.data.noteId, title: res.data.title });
       showToast(`Apunte ${mode} creado y vinculado`);
       router.refresh();
-    } else {
-      showToast(res.error);
-    }
-  };
-
-  const handleGenerateFlashcards = async () => {
-    setGeneratingCards(true);
-    const res = await generateFlashcardsFromSessionAction(session.id);
-    setGeneratingCards(false);
-    if (res.success) {
-      showToast(`${res.data.count} tarjetas creadas para tu repaso`);
     } else {
       showToast(res.error);
     }
@@ -486,16 +472,6 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
           >
             <BookOpen className="w-3.5 h-3.5 text-[#5856D6]" />
             <span>{creatingNoteMode === "FEYNMAN" ? "Creando..." : "Apunte Feynman"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={generatingCards}
-            onClick={handleGenerateFlashcards}
-            className="min-h-[38px] px-3 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7] inline-flex items-center gap-1.5"
-          >
-            <Layers className="w-3.5 h-3.5 text-[#34C759]" />
-            <span>{generatingCards ? "Generando..." : "Generar Tarjetas"}</span>
           </button>
 
           <button
@@ -1116,24 +1092,6 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={async () => {
-              const q = selectedQuote.text;
-              setSelectedQuote(null);
-              const res = await createFlashcardAction({
-                subjectId: session.subjectId,
-                topic: session.title.slice(0, 60),
-                question: `¿Qué explicó el profesor sobre: "${q.slice(0, 140)}"?`,
-                answer: q,
-              });
-              showToast(res.success ? "Tarjeta creada" : res.error);
-            }}
-            className="px-2.5 py-1.5 rounded-xl bg-[#34C759]/12 text-[#248A3D] text-[11px] font-semibold"
-          >
-            Tarjeta
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setAskQuestion(`Explica este fragmento del min ${selectedQuote.minute}: "${selectedQuote.text.slice(0, 220)}"`);
               setSelectedQuote(null);
@@ -1161,16 +1119,6 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         loading={dictLoading}
         result={dictResult}
         error={dictError}
-        onSaveAsFlashcard={async (term, definition) => {
-          const res = await createFlashcardAction({
-            subjectId: session.subjectId,
-            topic: session.title.slice(0, 60),
-            question: `¿Qué es "${term}"?`,
-            answer: definition,
-          });
-          setDictOpen(false);
-          showToast(res.success ? "Guardado en Tarjetas" : res.error);
-        }}
       />
 
       <SessionMiniExamModal

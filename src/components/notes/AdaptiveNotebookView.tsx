@@ -50,21 +50,10 @@ import {
   structureCornellAction,
   evaluateFeynmanAction,
   saveRecallAttemptAction,
-  createFlashcardAction,
   deleteNotePageAction,
 } from "@/server/actions";
 import { ShareNoteModal } from "./ShareNoteModal";
 import { ConfirmModal } from "../ui/ConfirmModal";
-import {
-  SpacedFlashcard,
-  SpacedOutcome,
-  normalizeFlashcard,
-  applySpacedRepetitionResult,
-  getTodayIsoDate,
-  isFlashcardDueToday,
-} from "@/lib/spaced-repetition";
-
-type Flashcard = SpacedFlashcard;
 
 interface Attachment {
   id: string;
@@ -87,7 +76,6 @@ interface AdaptiveNotebookProps {
     feynmanSimple: string;
     feynmanGaps: string;
     feynmanExample: string;
-    flashcardsJson: string;
     attachmentsJson: string;
     tagsJson?: string;
     recallAttempts?: Array<{
@@ -135,8 +123,8 @@ export function AdaptiveNotebookView({
   // Estado del apunte
   const [title, setTitle] = useState(note.title);
   const [studyMethod, setStudyMethod] = useState<StudyMethodKey>(() => {
-    const m = (note.studyMethod as StudyMethodKey) || "FREE";
-    return m === "ACTIVE_RECALL" ? "FREE" : m;
+    const m = note.studyMethod;
+    return m === "CORNELL" || m === "FEYNMAN" ? m : "FREE";
   });
   const [masteryLevel, setMasteryLevel] = useState<MasteryLevelKey>(
     (note.masteryLevel as MasteryLevelKey) || "YELLOW_MEDIUM"
@@ -150,16 +138,7 @@ export function AdaptiveNotebookView({
   const [feynmanGaps, setFeynmanGaps] = useState(note.feynmanGaps || "");
   const [feynmanExample, setFeynmanExample] = useState(note.feynmanExample || "");
 
-  // Flashcards y Enlaces
-  const [flashcards, setFlashcards] = useState<Flashcard[]>(() => {
-    try {
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      return Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
-    } catch {
-      return [];
-    }
-  });
-
+  // Enlaces
   const [attachments, setAttachments] = useState<Attachment[]>(() => {
     try {
       return JSON.parse(note.attachmentsJson || "[]");
@@ -178,7 +157,6 @@ export function AdaptiveNotebookView({
   const [conceptFields, setConceptFields] = useState<ConceptTemplateFields>(() =>
     parseConceptTemplate(note.freeContent || "")
   );
-  const [conceptCardCreated, setConceptCardCreated] = useState(false);
   const [wikiMenu, setWikiMenu] = useState<{
     field:
       | "freeContent"
@@ -227,7 +205,6 @@ export function AdaptiveNotebookView({
         feynmanSimple,
         feynmanGaps,
         feynmanExample,
-        flashcards,
         attachments,
         ...updatedFields,
         updatedAt: Date.now(),
@@ -253,7 +230,6 @@ export function AdaptiveNotebookView({
           if (draft.feynmanSimple !== undefined) setFeynmanSimple(draft.feynmanSimple);
           if (draft.feynmanGaps !== undefined) setFeynmanGaps(draft.feynmanGaps);
           if (draft.feynmanExample !== undefined) setFeynmanExample(draft.feynmanExample);
-          if (Array.isArray(draft.flashcards)) setFlashcards(draft.flashcards);
           if (Array.isArray(draft.attachments)) setAttachments(draft.attachments);
         }
       }
@@ -279,7 +255,6 @@ export function AdaptiveNotebookView({
               feynmanSimple: draft.feynmanSimple,
               feynmanGaps: draft.feynmanGaps,
               feynmanExample: draft.feynmanExample,
-              flashcardsJson: JSON.stringify(draft.flashcards || []),
               attachmentsJson: JSON.stringify(draft.attachments || []),
             });
             if (res.success) {
@@ -482,30 +457,6 @@ export function AdaptiveNotebookView({
     triggerAutoSave({ freeContent: serialized });
   };
 
-  const handleConvertQuestionToCard = async () => {
-    const q = conceptFields.reviewQuestion.trim();
-    if (!q) return;
-    const answerParts = [
-      conceptFields.whatIs.trim(),
-      conceptFields.ownExample.trim() ? `Ejemplo: ${conceptFields.ownExample.trim()}` : "",
-    ].filter(Boolean);
-    const answer = answerParts.join("\n") || "Revisa la definición en tu apunte.";
-
-    const res = await createFlashcardAction({
-      subjectId: note.subjectId,
-      noteId: note.id,
-      topic: title.trim() || undefined,
-      question: q,
-      answer,
-    });
-
-    if (res.success) {
-      setConceptCardCreated(true);
-      setTimeout(() => setConceptCardCreated(false), 3000);
-      router.refresh();
-    }
-  };
-
   const outgoingWikiTitles = extractWikiLinks(
     [freeContent, cornellCues, cornellSummary, feynmanSimple, feynmanGaps, feynmanExample].join("\n")
   );
@@ -566,12 +517,6 @@ export function AdaptiveNotebookView({
     if (feynmanExample.trim()) {
       sections.push({ label: "Ejemplo / Analogía", text: feynmanExample.trim() });
     }
-    if (flashcards.length > 0 && sections.length === 0) {
-      sections.push({
-        label: "Tarjetas Pregunta-Respuesta",
-        text: flashcards.map((c) => `• ${c.question}\n  → ${c.answer}`).join("\n\n"),
-      });
-    }
     return sections;
   };
 
@@ -592,14 +537,6 @@ export function AdaptiveNotebookView({
       return "";
     }
   };
-
-  // Estado de Active Recall (revelar respuestas)
-  const [revealedCards, setRevealedCards] = useState<Record<string, boolean>>({});
-
-  // Inputs para agregar flashcard rápida
-  const [newQuestion, setNewQuestion] = useState("");
-  const [newAnswer, setNewAnswer] = useState("");
-  const [isAddingCard, setIsAddingCard] = useState(false);
 
   // Input para agregar enlace
   const [newAttachTitle, setNewAttachTitle] = useState("");
@@ -736,45 +673,6 @@ export function AdaptiveNotebookView({
     });
   };
 
-  // Guardado de flashcards
-  const updateAndSaveFlashcards = (newCards: Flashcard[]) => {
-    setFlashcards(newCards);
-    triggerAutoSave({ flashcardsJson: JSON.stringify(newCards) });
-  };
-
-  const handleAddFlashcard = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newQuestion.trim() || !newAnswer.trim()) return;
-
-    const newCard: Flashcard = {
-      id: "fc_" + Date.now(),
-      question: newQuestion.trim(),
-      answer: newAnswer.trim(),
-      learned: false,
-      proxima_fecha_repaso: getTodayIsoDate(),
-      intervalo_en_dias: 1,
-    };
-
-    const updated = [...flashcards, newCard];
-    updateAndSaveFlashcards(updated);
-    setNewQuestion("");
-    setNewAnswer("");
-    setIsAddingCard(false);
-  };
-
-  const handleReviewCard = (cardId: string, outcome: SpacedOutcome) => {
-    const today = getTodayIsoDate();
-    const updated = flashcards.map((c) =>
-      c.id === cardId ? applySpacedRepetitionResult(c, outcome, today) : c
-    );
-    updateAndSaveFlashcards(updated);
-  };
-
-  const handleDeleteCard = (cardId: string) => {
-    const updated = flashcards.filter((c) => c.id !== cardId);
-    updateAndSaveFlashcards(updated);
-  };
-
   // Guardado de adjuntos
   const updateAndSaveAttachments = (newAttaches: Attachment[]) => {
     setAttachments(newAttaches);
@@ -803,11 +701,6 @@ export function AdaptiveNotebookView({
     const updated = attachments.filter((a) => a.id !== id);
     updateAndSaveAttachments(updated);
   };
-
-  // Progreso de Active Recall
-  const learnedCardsCount = flashcards.filter((c) => c.learned).length;
-  const activeRecallPercent =
-    flashcards.length > 0 ? Math.round((learnedCardsCount / flashcards.length) * 100) : 0;
 
   const currentMastery = MASTERY_LEVELS[masteryLevel];
 
@@ -1333,24 +1226,6 @@ export function AdaptiveNotebookView({
                     <label className="text-xs font-bold text-[#007AFF]">
                       Pregunta de repaso
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleConvertQuestionToCard}
-                      disabled={!conceptFields.reviewQuestion.trim()}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      {conceptCardCreated ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Tarjeta creada</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Convertir en tarjeta</span>
-                        </>
-                      )}
-                    </button>
                   </div>
                   <input
                     type="text"
@@ -1584,230 +1459,6 @@ export function AdaptiveNotebookView({
         </div>
       )}
 
-      {/* =====================================================================
-          MÉTODO 4: ACTIVE RECALL / PREGUNTA-RESPUESTA
-         ===================================================================== */}
-      {studyMethod === "ACTIVE_RECALL" && (
-        <div className="space-y-4 animate-in fade-in duration-150">
-          {/* Barra de Dominio de Preguntas */}
-          <div className="apple-card p-4 rounded-3xl border border-black/5 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-[#1C1C1E] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#007AFF]" />
-                <span>Dominio de Preguntas de Examen</span>
-              </span>
-              <span className="font-bold text-[#007AFF]">
-                {learnedCardsCount} de {flashcards.length} dominadas ({activeRecallPercent}%)
-              </span>
-            </div>
-            <div className="w-full bg-[#E5E5EA] rounded-full h-2 overflow-hidden">
-              <div
-                className="bg-[#34C759] h-2 rounded-full transition-all duration-300"
-                style={{ width: `${activeRecallPercent}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Botón Añadir Pregunta */}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
-              Tarjetas de Autoevaluación
-            </span>
-            <button
-              onClick={() => setIsAddingCard((prev) => !prev)}
-              className="text-xs font-bold text-[#007AFF] hover:underline flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isAddingCard ? "Cancelar" : "Nueva Pregunta"}</span>
-            </button>
-          </div>
-
-          {/* Formulario Nueva Pregunta */}
-          {isAddingCard && (
-            <form onSubmit={handleAddFlashcard} className="apple-card p-4 rounded-3xl border border-black/10 space-y-3 bg-white">
-              <h4 className="text-xs font-bold text-[#1C1C1E]">Agregar Pregunta para el Parcial</h4>
-              <div>
-                <label className="text-[11px] font-semibold text-[#8E8E93] block mb-1">
-                  Pregunta
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej. ¿Cuál es la derivada de sen(x)?"
-                  value={newQuestion}
-                  onChange={(e) => setNewQuestion(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-xl border border-black/10 bg-[#F2F2F7]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-[#8E8E93] block mb-1">
-                  Respuesta Correcta
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Ej. cos(x)"
-                  value={newAnswer}
-                  onChange={(e) => setNewAnswer(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-xl border border-black/10 bg-[#F2F2F7]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingCard(false)}
-                  className="px-3 py-1.5 rounded-xl text-xs text-[#8E8E93]"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-xl bg-[#007AFF] text-white text-xs font-semibold shadow-xs"
-                >
-                  Guardar Tarjeta
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Lista de Flashcards con efecto Vidrio Borroso */}
-          {flashcards.length === 0 ? (
-            <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 space-y-2">
-              <p className="font-bold text-[#1C1C1E]">¡Sin preguntas de autoevaluación aún!</p>
-              <p>Agrega preguntas clave para poner a prueba tu memoria antes del examen.</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {flashcards.map((card, idx) => {
-                const isRevealed = Boolean(revealedCards[card.id]);
-
-                return (
-                  <div
-                    key={card.id}
-                    className={`apple-card p-4 sm:p-5 rounded-3xl border transition-all duration-200 ${
-                      card.learned ? "border-[#34C759]/30 bg-[#34C759]/2" : "border-black/5"
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      {/* Cabecera Tarjeta */}
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-[#8E8E93] uppercase tracking-wider text-[10px]">
-                            Pregunta {idx + 1}
-                          </span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#636366]">
-                            {card.intervalo_en_dias === 1
-                              ? "Cada 1 día"
-                              : `Cada ${card.intervalo_en_dias} días`}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                              isFlashcardDueToday(card)
-                                ? "bg-[#007AFF]/10 text-[#007AFF]"
-                                : "bg-[#34C759]/10 text-[#1E7E34]"
-                            }`}
-                          >
-                            {isFlashcardDueToday(card)
-                              ? "Repasar hoy"
-                              : `Próximo: ${card.proxima_fecha_repaso}`}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRevealedCards((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
-                            }
-                            className="text-xs font-semibold text-[#007AFF] flex items-center gap-1 hover:underline"
-                          >
-                            {isRevealed ? (
-                              <>
-                                <EyeOff className="w-3.5 h-3.5" />
-                                <span>Ocultar</span>
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Revelar</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCard(card.id)}
-                            className="text-[#8E8E93] hover:text-red-500 p-1"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Pregunta */}
-                      <p className="text-sm sm:text-base font-bold text-[#1C1C1E]">
-                        {card.question}
-                      </p>
-
-                      {/* Respuesta con Efecto Vidrio Borroso */}
-                      <div
-                        onClick={() =>
-                          setRevealedCards((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
-                        }
-                        className={`p-3.5 rounded-2xl cursor-pointer transition-all duration-300 relative select-none ${
-                          isRevealed
-                            ? "bg-[#F2F2F7] text-[#1C1C1E]"
-                            : "bg-[#E5E5EA]/80 backdrop-blur-md text-transparent hover:bg-[#E5E5EA]"
-                        }`}
-                      >
-                        <p className={`text-xs sm:text-sm font-medium leading-relaxed ${!isRevealed ? "blur-xs" : ""}`}>
-                          {card.answer}
-                        </p>
-
-                        {!isRevealed && (
-                          <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-[#007AFF] bg-white/40 rounded-2xl backdrop-blur-2xs">
-                            👆 Toca para revelar respuesta
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Botones de Repaso Espaciado */}
-                      <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewCard(card.id, "forgot")}
-                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#FF3B30]/10 hover:bg-[#FF3B30]/15 text-[#D70015] transition-all active:scale-95"
-                        >
-                          No me acordé
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleReviewCard(card.id, "hesitated")}
-                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#FF9500]/12 hover:bg-[#FF9500]/20 text-[#B25E00] transition-all active:scale-95"
-                        >
-                          Dudé
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleReviewCard(card.id, "knew")}
-                          className="min-h-[40px] px-2.5 py-2 rounded-xl font-semibold bg-[#34C759]/12 hover:bg-[#34C759]/20 text-[#1E7E34] transition-all active:scale-95"
-                        >
-                          Lo sabía
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Modal Pasar el Apunte */}
       <ShareNoteModal
         isOpen={shareModalOpen}
@@ -1820,7 +1471,6 @@ export function AdaptiveNotebookView({
           cornellSummary,
           feynmanSimple,
           feynmanExample,
-          flashcardsJson: JSON.stringify(flashcards),
           subject: note.subject,
         }}
       />

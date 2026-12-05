@@ -33,7 +33,6 @@ model User {
   aiSettings      AISettings?
   errorLogs       ErrorLog[]
   mcpApiKeys      McpApiKey[]
-  flashcards      Flashcard[]
   classSessions   ClassSession[]
 
   @@map("users")
@@ -73,7 +72,6 @@ model Subject {
   grades       GradeItem[]
   libraryBooks LibraryBook[]
   errorLogs    ErrorLog[]
-  flashcards   Flashcard[]
   sessions     ClassSession[]
 
   @@index([userId])
@@ -132,7 +130,7 @@ model NotePage {
   subjectId       String
   subject         Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   title           String   // ej. "Clase 4: Derivadas y Regla de la Cadena"
-  studyMethod     String   @default("FREE") // FREE, CORNELL, FEYNMAN, ACTIVE_RECALL
+  studyMethod     String   @default("FREE") // FREE, CORNELL, FEYNMAN
   isFavorite      Boolean  @default(false)
   masteryLevel    String   @default("YELLOW_MEDIUM") // RED_HARD ("Me cuesta"), YELLOW_MEDIUM ("Repasando"), GREEN_READY ("Listo para el parcial")
 
@@ -143,7 +141,6 @@ model NotePage {
   feynmanSimple   String   @default("") // "Explícalo a alguien de 12 años"
   feynmanGaps     String   @default("") // "¿En qué me enredé o qué debo preguntar?"
   feynmanExample  String   @default("") // "Ejemplo de la vida real o analogía"
-  flashcardsJson  String   @default("[]") // JSON string de [{ id, question, answer, learned }]
   attachmentsJson String   @default("[]") // JSON string de [{ id, title, url, type }]
   tagsJson        String   @default("[]") // JSON string de etiquetas libres ["lectura-crítica"]
 
@@ -153,7 +150,6 @@ model NotePage {
   recallAttempts  RecallAttempt[]
   errorLogs       ErrorLog[]
   guideForTasks   TaskAssignment[]
-  flashcards      Flashcard[]
   classSessions   ClassSession[]
 
   @@index([subjectId])
@@ -375,29 +371,6 @@ model McpApiKey {
 
   @@index([userId])
   @@map("mcp_api_keys")
-}
-
-// 13. Tarjetas de Estudio Independientes por Materia (100% Manuales + Repaso Espaciado)
-model Flashcard {
-  id                  String    @id @default(cuid())
-  userId              String?
-  user                User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  subjectId           String
-  subject             Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  noteId              String?
-  note                NotePage? @relation(fields: [noteId], references: [id], onDelete: SetNull)
-  topic               String?
-  question            String
-  answer              String
-  proximaFechaRepaso  String    // YYYY-MM-DD
-  intervaloEnDias     Int       @default(1)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-
-  @@index([userId])
-  @@index([subjectId, proximaFechaRepaso])
-  @@index([noteId])
-  @@map("flashcards")
 }
 
 // 14. Sesiones de Clase Grabadas y Transcritas (solo texto, sin audio en servidor)

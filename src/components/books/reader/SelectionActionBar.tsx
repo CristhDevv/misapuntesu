@@ -25,7 +25,6 @@ interface SelectionActionBarProps {
   onLookupMeaning: () => void;
   onShareQuoteImage: () => void;
   onSendToNote: () => void;
-  onCreateFlashcard: () => void;
   onAskGemini: () => void;
   onSpeakSelection: () => void;
 }
@@ -40,7 +39,6 @@ export function SelectionActionBar({
   onLookupMeaning,
   onShareQuoteImage,
   onSendToNote,
-  onCreateFlashcard,
   onAskGemini,
   onSpeakSelection,
 }: SelectionActionBarProps) {
@@ -207,15 +205,6 @@ export function SelectionActionBar({
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Apuntes</span>
-            </button>
-            <button
-              type="button"
-              onMouseDown={preventSelectionClear}
-              onClick={onCreateFlashcard}
-              className="px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] hover:bg-[#34C759]/10 hover:text-[#248A3D] text-[11px] font-semibold text-[#1C1C1E] inline-flex items-center gap-1"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Tarjeta</span>
             </button>
             <button
               type="button"

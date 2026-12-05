@@ -26,7 +26,6 @@ import {
   deleteBookBookmarkAction,
   sendQuoteToNoteAction,
   sendAllHighlightsToNoteAction,
-  createFlashcardFromBookAction,
   askGeminiAboutSelectionAction,
   lookupSelectionMeaningAction,
 } from "@/server/actions";
@@ -483,18 +482,6 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
       setGeminiAnswer(res.data.answer);
     } else {
       setGeminiAnswer(`Error: ${res.error}`);
-    }
-  };
-
-  const handleCreateFlashcard = async () => {
-    if (!selection) return;
-    const quote = selection.quote;
-    setSelection(null);
-    const res = await createFlashcardFromBookAction(book.id, quote);
-    if (res.success) {
-      showToast("Tarjeta de estudio creada");
-    } else {
-      showToast(res.error);
     }
   };
 
@@ -971,7 +958,6 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
           setNoteModalOpen(true);
           setSelection(null);
         }}
-        onCreateFlashcard={handleCreateFlashcard}
         onAskGemini={handleAskGemini}
         onSpeakSelection={() => {
           if (!selection) return;
@@ -994,15 +980,6 @@ export function UniversalReaderView({ book, subjects }: UniversalReaderViewProps
         loading={dictionaryLoading}
         result={dictionaryResult}
         error={dictionaryError}
-        onSaveAsFlashcard={async (term, definition) => {
-          const res = await createFlashcardFromBookAction(book.id, term, definition);
-          if (res.success) {
-            setDictionaryOpen(false);
-            showToast("Término guardado en Tarjetas");
-          } else {
-            showToast(res.error);
-          }
-        }}
       />
 
       <QuoteImageModal

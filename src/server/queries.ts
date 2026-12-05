@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { formatDateFull } from "@/lib/utils";
 import { getCurrentUser } from "@/lib/auth";
-import { getTodayIsoDate, isFlashcardDueToday, normalizeFlashcard } from "@/lib/spaced-repetition";
 import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 
@@ -30,9 +29,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const todayIso = getTodayIsoDate(now);
-
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, standaloneDueCards, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
+  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -99,23 +96,6 @@ export async function getTodayOverview(explicitUserId?: string) {
       where: { isRead: false, ...userScope },
     }),
 
-    // Tarjetas independientes vencidas hoy para repaso espaciado
-    prisma.flashcard.findMany({
-      where: {
-        ...subjectRelationScope,
-        proximaFechaRepaso: { lte: todayIso },
-      },
-      orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
-      include: {
-        subject: {
-          select: { id: true, name: true, emoji: true, color: true },
-        },
-        note: {
-          select: { id: true, title: true },
-        },
-      },
-    }),
-
     // Lista ligera de apuntes para vincular rápido en Bitácora "Mis errores"
     prisma.notePage.findMany({
       where: subjectRelationScope,
@@ -148,21 +128,6 @@ export async function getTodayOverview(explicitUserId?: string) {
       },
     }),
   ]);
-
-  const dueFlashcards = standaloneDueCards.map((card) => ({
-    id: card.id,
-    noteId: card.noteId || "",
-    noteTitle: card.note?.title || card.topic || "Tarjeta de materia",
-    topic: card.topic || null,
-    subjectId: card.subject.id,
-    subjectName: card.subject.name,
-    subjectEmoji: card.subject.emoji,
-    subjectColor: card.subject.color,
-    question: card.question,
-    answer: card.answer,
-    proxima_fecha_repaso: card.proximaFechaRepaso,
-    intervalo_en_dias: card.intervaloEnDias,
-  }));
 
   // Formatear bloques de hoy calculando si están completados hoy
   const formattedTodayBlocks = todaySchedules.map((block) => {
@@ -212,8 +177,6 @@ export async function getTodayOverview(explicitUserId?: string) {
     subjectsCount: allSubjects.length,
     allSubjects,
     unreadNotificationsCount,
-    dueFlashcards,
-    dueFlashcardsCount: dueFlashcards.length,
     subjectNotesOptions,
     upcomingExamErrorLogs,
   };
@@ -348,14 +311,6 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
       },
       errorLogs: {
         orderBy: { createdAt: "desc" },
-        include: {
-          note: {
-            select: { id: true, title: true },
-          },
-        },
-      },
-      flashcards: {
-        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
         include: {
           note: {
             select: { id: true, title: true },
@@ -554,14 +509,6 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
       },
       errorLogs: {
         orderBy: { createdAt: "desc" },
-        include: {
-          note: {
-            select: { id: true, title: true },
-          },
-        },
-      },
-      flashcards: {
-        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
         include: {
           note: {
             select: { id: true, title: true },

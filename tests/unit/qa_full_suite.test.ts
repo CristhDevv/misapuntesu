@@ -203,21 +203,6 @@ test("QA Suite - 3. Adaptive Notes: Cornell, Feynman & Active Recall Mastery", a
     assert.equal(feynmanNote.success, true);
     if (!feynmanNote.success) return;
 
-    // 3. Crear apunte Active Recall con Flashcards
-    const flashcardsData = [
-      { id: "fc-1", front: "¿Qué es el learning rate?", back: "El tamaño del paso en el descenso del gradiente.", confidence: 4 },
-      { id: "fc-2", front: "¿Qué es dropout?", back: "Técnica de regularización que apaga neuronas aleatorias.", confidence: 5 },
-    ];
-    const recallNote = await createNotePageAction({
-      subjectId,
-      title: "Optimizadores en Deep Learning",
-      studyMethod: "ACTIVE_RECALL",
-      trafficLight: "GREEN",
-      activeRecallCards: JSON.stringify(flashcardsData),
-    });
-    assert.equal(recallNote.success, true);
-    if (!recallNote.success) return;
-
     // 4. Actualizar semáforo de estudio a Verde tras dominar el tema
     const updateMastery = await updateNoteMasteryAction(cornellNote.data.id, "GREEN_READY");
     assert.equal(updateMastery.success, true);
@@ -229,7 +214,6 @@ test("QA Suite - 3. Adaptive Notes: Cornell, Feynman & Active Recall Mastery", a
     // Limpieza
     await deleteNotePageAction(cornellNote.data.id);
     await deleteNotePageAction(feynmanNote.data.id);
-    await deleteNotePageAction(recallNote.data.id);
   } finally {
     await deleteSubjectAction(subjectId);
   }

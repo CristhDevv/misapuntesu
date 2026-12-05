@@ -21,11 +21,9 @@ import {
   X,
   Loader2,
   Radio,
-  Zap,
   AlertTriangle,
   ClipboardList,
 } from "lucide-react";
-import { SpacedReviewModal, DueFlashcardItem } from "./SpacedReviewModal";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
 import { formatDate, formatDateFull, formatDueTime, getCountdownBadge } from "@/lib/utils";
@@ -139,8 +137,6 @@ interface TodayViewProps {
       _count: { notes: number; tasks: number };
     }>;
     unreadNotificationsCount?: number;
-    dueFlashcards?: DueFlashcardItem[];
-    dueFlashcardsCount?: number;
     subjectNotesOptions?: Array<{
       id: string;
       title: string;
@@ -169,33 +165,9 @@ export function TodayView({ data }: TodayViewProps) {
   const [isBriefingLoading, setIsBriefingLoading] = useState(false);
   const [briefingError, setBriefingError] = useState<string | null>(null);
 
-  // Repaso espaciado
-  const [dueCards, setDueCards] = useState<DueFlashcardItem[]>(data.dueFlashcards || []);
-  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
-
   // Bitácora rápida de errores y detalle de tarea
   const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
-
-  useEffect(() => {
-    setDueCards(data.dueFlashcards || []);
-  }, [data.dueFlashcards]);
-
-  useEffect(() => {
-    const openReview = () => {
-      if ((data.dueFlashcards || []).length > 0) {
-        setIsReviewModalOpen(true);
-      }
-    };
-    window.addEventListener("misapuntesu:open-spaced-review", openReview);
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("review") === "due" && (data.dueFlashcards || []).length > 0) {
-        setIsReviewModalOpen(true);
-      }
-    }
-    return () => window.removeEventListener("misapuntesu:open-spaced-review", openReview);
-  }, [data.dueFlashcards]);
 
   // Modal para agregar tarea rápida
   const [isAddingTask, setIsAddingTask] = useState(false);
@@ -543,45 +515,6 @@ export function TodayView({ data }: TodayViewProps) {
         )}
       </section>
 
-      {/* 3.5 Tarjetas para repasar hoy (Repaso Espaciado) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-[#007AFF]" />
-            <span>Tarjetas para repasar hoy</span>
-          </span>
-        </div>
-
-        <div className="bg-white rounded-3xl p-5 border border-black/5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          {dueCards.length > 0 ? (
-            <>
-              <div className="space-y-1">
-                <p className="text-base font-bold text-[#1C1C1E]">
-                  {dueCards.length}{" "}
-                  {dueCards.length === 1 ? "tarjeta pendiente" : "tarjetas pendientes"}
-                </p>
-                <p className="text-xs text-[#636366]">
-                  Repasa ahora para reforzar tu memoria antes de los próximos parciales.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsReviewModalOpen(true)}
-                className="min-h-[44px] px-5 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95 shrink-0"
-              >
-                <Zap className="w-4 h-4" />
-                <span>Empezar repaso</span>
-              </button>
-            </>
-          ) : (
-            <div className="flex items-center gap-3 text-sm text-[#3A3A3C]">
-              <CheckCircle2 className="w-5 h-5 text-[#34C759] shrink-0" />
-              <span>Todo está al día. No tienes tarjetas pendientes por repasar hoy.</span>
-            </div>
-          )}
-        </div>
-      </section>
-
       {/* 3.6 Repaso de errores antes del parcial */}
       {data.upcomingExamErrorLogs && data.upcomingExamErrorLogs.length > 0 && (
         <section className="space-y-3">
@@ -834,8 +767,6 @@ export function TodayView({ data }: TodayViewProps) {
                         ? "🗂️ Cornell"
                         : note.studyMethod === "FEYNMAN"
                         ? "🧠 Feynman"
-                        : note.studyMethod === "ACTIVE_RECALL"
-                        ? "⚡ Active Recall"
                         : "📝 Modo Libre"}
                     </span>
                     <span className="flex items-center gap-1 font-semibold text-[#007AFF] group-hover:translate-x-0.5 transition-transform">
@@ -1066,17 +997,6 @@ export function TodayView({ data }: TodayViewProps) {
           </div>
         </div>
       )}
-      <SpacedReviewModal
-        cards={dueCards}
-        isOpen={isReviewModalOpen}
-        onClose={() => {
-          setIsReviewModalOpen(false);
-          router.refresh();
-        }}
-        onCardReviewed={(cardId) => {
-          setDueCards((prev) => prev.filter((c) => c.id !== cardId));
-        }}
-      />
 
       <QuickErrorModal
         isOpen={isQuickErrorOpen}

@@ -84,10 +84,6 @@ Sea $y = (3x^2 + 1)^4$:
 4. Multiplicamos ambas: $4(3x^2 + 1)^3 \\cdot (6x) = 24x(3x^2 + 1)^3$.
 
 > 💡 **Tip para el parcial:** Nunca te olvides de multiplicar por la derivada interna antes de simplificar.`,
-            flashcardsJson: JSON.stringify([
-              { id: "c1", question: "¿Cuál es la derivada de sen(3x)?", answer: "3 · cos(3x)", learned: false },
-              { id: "c2", question: "¿Qué dice la regla del producto?", answer: "(u·v)' = u'v + uv'", learned: true },
-            ]),
             attachmentsJson: JSON.stringify([
               { id: "a1", title: "Diapositivas Profe Carlos - Semana 7.pdf", url: "https://drive.google.com", type: "PDF" },
               { id: "a2", title: "Video explicativo: Khan Academy Regla Cadena", url: "https://youtube.com", type: "VIDEO" },
@@ -153,10 +149,6 @@ Sea $y = (3x^2 + 1)^4$:
               "Como cargar una batería recargable: gastas un poco de corriente eléctrica de la pared al inicio para conectarla, pero luego tienes energía para usar tu celular todo el día.",
             freeContent:
               "## Resumen de Fases\n\n1. **Glucólisis:** Ocurre en el citoplasma. No requiere oxígeno.\n2. **Ciclo de Krebs:** En la matriz mitocondrial. Genera NADH y FADH2.\n3. **Fosforilación Oxidativa:** En la cresta mitocondrial. La gran cosecha de ATP.",
-            flashcardsJson: JSON.stringify([
-              { id: "b1", question: "¿Dónde ocurre la glucólisis?", answer: "En el citoplasma celular", learned: true },
-              { id: "b2", question: "¿Cuántos ATP netos genera la glucólisis?", answer: "2 ATP netos (se gastan 2 y se generan 4)", learned: true },
-            ]),
           },
         ],
       },
@@ -207,37 +199,11 @@ Sea $y = (3x^2 + 1)^4$:
         create: [
           {
             title: "Phrasal Verbs y Conectores de Discurso",
-            studyMethod: "ACTIVE_RECALL",
+            studyMethod: "FREE",
             masteryLevel: "GREEN_READY",
             isFavorite: false,
             freeContent:
-              "## Active Recall de Phrasal Verbs Clave\n\nPractica con las tarjetas de autoevaluación antes del examen oral.",
-            flashcardsJson: JSON.stringify([
-              {
-                id: "i1",
-                question: "¿Qué significa 'Bring up' en una conversación formal?",
-                answer: "Mencionar o introducir un tema nuevo (ej. 'He brought up a good point').",
-                learned: true,
-              },
-              {
-                id: "i2",
-                question: "Diferencia entre 'Look into' y 'Run into'",
-                answer: "'Look into' es investigar a fondo. 'Run into' es encontrarse con alguien por sorpresa.",
-                learned: true,
-              },
-              {
-                id: "i3",
-                question: "¿Cuáles son 3 conectores formales para reemplazar 'Also'?",
-                answer: "Furthermore, Moreover, y In addition.",
-                learned: true,
-              },
-              {
-                id: "i4",
-                question: "¿Qué significa 'Figure out'?",
-                answer: "Descubrir la solución o entender cómo resolver un problema.",
-                learned: false,
-              },
-            ]),
+              "## Phrasal Verbs y Conectores Clave\n\n- **Bring up**: Mencionar o introducir un tema nuevo.\n- **Look into** vs **Run into**: Investigar a fondo vs encontrarse por sorpresa.\n- **Conectores**: Furthermore, Moreover, In addition.",
           },
         ],
       },

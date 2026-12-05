@@ -38,17 +38,9 @@ import {
   claimOrphanAcademicDataForFirstUser,
   AuthenticatedUser,
 } from "@/lib/auth";
-import {
-  SpacedFlashcard,
-  SpacedOutcome,
-  applySpacedRepetitionResult,
-  getTodayIsoDate,
-  normalizeFlashcard,
-} from "@/lib/spaced-repetition";
 import { searchSpotlight } from "./queries";
 import {
   generateDailyBriefingAI,
-  generateFlashcardsAI,
   structureCornellAI,
   evaluateFeynmanAI,
   chatWithCopilotAI,
@@ -744,94 +736,6 @@ export async function generateDailyBriefingAction(): Promise<ActionResponse<stri
   }
 }
 
-export async function generateFlashcardsAction(noteId: string): Promise<
-  ActionResponse<SpacedFlashcard[]>
-> {
-  try {
-    const note = await prisma.notePage.findUnique({ where: { id: noteId } });
-    if (!note) throw new Error("Apunte no encontrado");
-
-    const rawContent = note.freeContent || note.cornellCues || note.feynmanSimple || note.title;
-    if (!rawContent.trim()) {
-      throw new Error("El apunte debe tener algún contenido escrito para que Gemini pueda generar preguntas.");
-    }
-
-    const rawNewCards = await generateFlashcardsAI(note.title, rawContent);
-    const newCards = rawNewCards.map((c) => normalizeFlashcard(c));
-
-    // Guardar en la base de datos
-    let existingCards: SpacedFlashcard[] = [];
-    try {
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      existingCards = Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
-    } catch {}
-
-    const updated = [...existingCards, ...newCards];
-    await prisma.notePage.update({
-      where: { id: noteId },
-      data: {
-        flashcardsJson: JSON.stringify(updated),
-        studyMethod: "ACTIVE_RECALL", // Cambiar a la vista de active recall
-      },
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
-    return { success: true, data: updated };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function reviewFlashcardAction(
-  noteId: string,
-  cardId: string,
-  outcome: SpacedOutcome
-): Promise<ActionResponse<SpacedFlashcard>> {
-  try {
-    const user = await getCurrentUser();
-    const note = await prisma.notePage.findUnique({
-      where: { id: noteId },
-      include: { subject: { select: { id: true, userId: true } } },
-    });
-
-    if (!note || (user && note.subject.userId && note.subject.userId !== user.id)) {
-      return { success: false, error: "Apunte no encontrado." };
-    }
-
-    let cards: SpacedFlashcard[] = [];
-    try {
-      const parsed = JSON.parse(note.flashcardsJson || "[]");
-      cards = Array.isArray(parsed) ? parsed.map((c) => normalizeFlashcard(c)) : [];
-    } catch {
-      cards = [];
-    }
-
-    let updatedCard: SpacedFlashcard | null = null;
-    const nextCards = cards.map((card) => {
-      if (card.id !== cardId) return card;
-      updatedCard = applySpacedRepetitionResult(card, outcome);
-      return updatedCard;
-    });
-
-    if (!updatedCard) {
-      return { success: false, error: "Tarjeta no encontrada." };
-    }
-
-    await prisma.notePage.update({
-      where: { id: note.id },
-      data: { flashcardsJson: JSON.stringify(nextCards) },
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${note.subjectId}`);
-    safeRevalidate(`/subjects/${note.subjectId}/notes/${note.id}`);
-    return { success: true, data: updatedCard };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
 export async function structureCornellAction(noteId: string): Promise<
   ActionResponse<{ cornellCues: string; cornellSummary: string }>
 > {
@@ -1456,51 +1360,6 @@ export async function sendQuoteToNoteAction(
   }
 }
 
-export async function createFlashcardFromBookAction(
-  bookId: string,
-  quote: string,
-  answerOrExplanation?: string,
-  subjectIdOverride?: string,
-  explicitUserId?: string
-): Promise<ActionResponse<{ id: string; subjectId: string }>> {
-  try {
-    const userId = await resolveActionUserId(explicitUserId);
-    const book = await prisma.libraryBook.findUnique({
-      where: { id: bookId },
-      select: { id: true, userId: true, title: true, subjectId: true },
-    });
-    if (!book || (userId && book.userId !== userId)) {
-      return { success: false, error: "Libro no encontrado." };
-    }
-
-    const targetSubjectId = subjectIdOverride || book.subjectId;
-    if (!targetSubjectId) {
-      return {
-        success: false,
-        error: "Vincula este libro a una materia para crear tarjetas de estudio.",
-      };
-    }
-
-    const card = await prisma.flashcard.create({
-      data: {
-        userId: book.userId,
-        subjectId: targetSubjectId,
-        topic: book.title.slice(0, 80),
-        question: `¿Qué explica o significa este fragmento de "${book.title}"?\n\n"${quote.slice(0, 320)}"`,
-        answer: answerOrExplanation?.trim() || quote,
-        proximaFechaRepaso: getTodayIsoDate(),
-        intervaloEnDias: 1,
-      },
-      select: { id: true, subjectId: true },
-    });
-
-    safeRevalidate(`/subjects/${targetSubjectId}`);
-    return { success: true, data: card };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
 export async function askGeminiAboutSelectionAction(
   bookTitle: string,
   selectedText: string,
@@ -1660,7 +1519,6 @@ export async function organizeLiveClassAction(
   ActionResponse<{
     noteId: string;
     subjectId: string;
-    flashcardsCount: number;
     usedAI: boolean;
   }>
 > {
@@ -1702,7 +1560,6 @@ export async function organizeLiveClassAction(
       data: {
         noteId: note.id,
         subjectId: note.subjectId,
-        flashcardsCount: organized.flashcards.length,
         usedAI: organized.usedAI,
       },
     };
@@ -1992,215 +1849,6 @@ export async function revokeMcpKeyAction(keyId: string): Promise<ActionResponse<
 }
 
 // ============================================================================
-// 12. TARJETAS DE ESTUDIO INDEPENDIENTES POR MATERIA (100% MANUALES)
-// ============================================================================
-
-export async function createFlashcardAction(input: {
-  subjectId: string;
-  noteId?: string | null;
-  topic?: string;
-  question: string;
-  answer: string;
-}): Promise<
-  ActionResponse<{
-    id: string;
-    subjectId: string;
-    noteId: string | null;
-    topic: string | null;
-    question: string;
-    answer: string;
-    proximaFechaRepaso: string;
-    intervaloEnDias: number;
-  }>
-> {
-  try {
-    const user = await getCurrentUser();
-    const subject = await prisma.subject.findUnique({
-      where: { id: input.subjectId },
-      select: { id: true, userId: true },
-    });
-
-    if (!subject || (user && subject.userId && subject.userId !== user.id)) {
-      return { success: false, error: "Materia no encontrada." };
-    }
-
-    const question = input.question.trim();
-    const answer = input.answer.trim();
-    if (!question || !answer) {
-      return { success: false, error: "La pregunta y la respuesta son obligatorias." };
-    }
-
-    let validNoteId: string | null = null;
-    if (input.noteId) {
-      const note = await prisma.notePage.findUnique({
-        where: { id: input.noteId },
-        select: { id: true, subjectId: true },
-      });
-      if (note && note.subjectId === subject.id) {
-        validNoteId = note.id;
-      }
-    }
-
-    const todayIso = getTodayIsoDate();
-    const created = await prisma.flashcard.create({
-      data: {
-        userId: user?.id ?? subject.userId ?? null,
-        subjectId: subject.id,
-        noteId: validNoteId,
-        topic: input.topic?.trim() || null,
-        question,
-        answer,
-        proximaFechaRepaso: todayIso,
-        intervaloEnDias: 1,
-      },
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${subject.id}`);
-
-    return {
-      success: true,
-      data: {
-        id: created.id,
-        subjectId: created.subjectId,
-        noteId: created.noteId,
-        topic: created.topic,
-        question: created.question,
-        answer: created.answer,
-        proximaFechaRepaso: created.proximaFechaRepaso,
-        intervaloEnDias: created.intervaloEnDias,
-      },
-    };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function updateFlashcardAction(
-  id: string,
-  input: {
-    topic?: string | null;
-    noteId?: string | null;
-    question?: string;
-    answer?: string;
-  }
-): Promise<ActionResponse<{ id: string }>> {
-  try {
-    const user = await getCurrentUser();
-    const existing = await prisma.flashcard.findUnique({
-      where: { id },
-      include: { subject: { select: { id: true, userId: true } } },
-    });
-
-    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
-      return { success: false, error: "Tarjeta no encontrada." };
-    }
-
-    let nextNoteId: string | null | undefined = undefined;
-    if (input.noteId !== undefined) {
-      if (!input.noteId) {
-        nextNoteId = null;
-      } else {
-        const note = await prisma.notePage.findUnique({
-          where: { id: input.noteId },
-          select: { id: true, subjectId: true },
-        });
-        nextNoteId = note && note.subjectId === existing.subjectId ? note.id : null;
-      }
-    }
-
-    await prisma.flashcard.update({
-      where: { id },
-      data: {
-        ...(input.topic !== undefined ? { topic: input.topic?.trim() || null } : {}),
-        ...(nextNoteId !== undefined ? { noteId: nextNoteId } : {}),
-        ...(input.question !== undefined ? { question: input.question.trim() } : {}),
-        ...(input.answer !== undefined ? { answer: input.answer.trim() } : {}),
-      },
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${existing.subjectId}`);
-
-    return { success: true, data: { id } };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function deleteFlashcardAction(id: string): Promise<ActionResponse<null>> {
-  try {
-    const user = await getCurrentUser();
-    const existing = await prisma.flashcard.findUnique({
-      where: { id },
-      include: { subject: { select: { id: true, userId: true } } },
-    });
-
-    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
-      return { success: false, error: "Tarjeta no encontrada." };
-    }
-
-    await prisma.flashcard.delete({ where: { id } });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${existing.subjectId}`);
-
-    return { success: true, data: null };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function reviewStandaloneFlashcardAction(
-  id: string,
-  outcome: SpacedOutcome
-): Promise<ActionResponse<{ proximaFechaRepaso: string; intervaloEnDias: number }>> {
-  try {
-    const user = await getCurrentUser();
-    const existing = await prisma.flashcard.findUnique({
-      where: { id },
-      include: { subject: { select: { id: true, userId: true } } },
-    });
-
-    if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
-      return { success: false, error: "Tarjeta no encontrada." };
-    }
-
-    const updated = applySpacedRepetitionResult(
-      {
-        id: existing.id,
-        question: existing.question,
-        answer: existing.answer,
-        learned: existing.intervaloEnDias >= 30,
-        proxima_fecha_repaso: existing.proximaFechaRepaso,
-        intervalo_en_dias: existing.intervaloEnDias,
-      },
-      outcome
-    );
-
-    await prisma.flashcard.update({
-      where: { id },
-      data: {
-        proximaFechaRepaso: updated.proxima_fecha_repaso,
-        intervaloEnDias: updated.intervalo_en_dias,
-      },
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${existing.subjectId}`);
-
-    return {
-      success: true,
-      data: {
-        proximaFechaRepaso: updated.proxima_fecha_repaso,
-        intervaloEnDias: updated.intervalo_en_dias,
-      },
-    };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
 // ============================================================================
 // 13. SESIONES DE CLASE GRABADAS Y TRANSCRITAS (SOLO TEXTO)
 // ============================================================================
@@ -2619,93 +2267,6 @@ export async function generateNoteFromSessionAction(
       success: true,
       data: { noteId: created.id, subjectId: created.subjectId, title: created.title },
     };
-  } catch (err: unknown) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export async function generateFlashcardsFromSessionAction(
-  sessionId: string,
-  explicitUserId?: string
-): Promise<ActionResponse<{ count: number }>> {
-  try {
-    const session = await resolveOwnedClassSession(sessionId, explicitUserId);
-    if (!session) return { success: false, error: "Sesión no encontrada." };
-
-    const { parseSessionGlossary, parseSessionTopics } = await import("@/lib/sessions");
-    const ownerId = session.userId || session.subject.userId;
-    if (!ownerId) return { success: false, error: "Estudiante no identificado." };
-
-    let cards: Array<{ question: string; answer: string }> = [];
-
-    if (session.transcript.trim()) {
-      try {
-        const { generateContentResilient } = await import("@/lib/gemini");
-        const prompt = `Genera entre 5 y 8 tarjetas de estudio (pregunta/respuesta) en español basadas únicamente en esta clase de "${session.subject.name}" ("${session.title}").
-Transcripción:
-"""
-${session.transcript.slice(0, 18000)}
-"""
-Responde ÚNICAMENTE con un array JSON válido:
-[{"question": "Pregunta clara y concisa", "answer": "Respuesta directa y precisa"}]`;
-        const raw = await generateContentResilient(prompt);
-        const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-        const parsed = JSON.parse(cleaned);
-        if (Array.isArray(parsed)) {
-          cards = parsed
-            .map((c) => ({
-              question: String(c?.question || "").trim(),
-              answer: String(c?.answer || "").trim(),
-            }))
-            .filter((c) => c.question && c.answer)
-            .slice(0, 10);
-        }
-      } catch {
-        // Fallback below
-      }
-    }
-
-    if (cards.length === 0) {
-      const glossary = parseSessionGlossary(session.glossaryJson);
-      const topics = parseSessionTopics(session.topicsJson);
-      cards = [
-        ...glossary.map((g) => ({
-          question: `¿Qué significa "${g.term}" según la clase "${session.title}"?`,
-          answer: g.definition,
-        })),
-        ...topics
-          .filter((t) => t.easyExplanation)
-          .map((t) => ({
-            question: `Explica el tema "${t.title}" visto en "${session.title}".`,
-            answer: t.easyExplanation,
-          })),
-      ].slice(0, 10);
-    }
-
-    if (cards.length === 0) {
-      return {
-        success: false,
-        error: "Procesa la clase o añade transcripción primero para generar tarjetas.",
-      };
-    }
-
-    const today = getTodayIsoDate();
-    await prisma.flashcard.createMany({
-      data: cards.map((c) => ({
-        userId: ownerId,
-        subjectId: session.subjectId,
-        noteId: session.sourceNoteId || null,
-        topic: session.title.slice(0, 80),
-        question: c.question,
-        answer: c.answer,
-        proximaFechaRepaso: today,
-        intervaloEnDias: 1,
-      })),
-    });
-
-    safeRevalidate("/");
-    safeRevalidate(`/subjects/${session.subjectId}`);
-    return { success: true, data: { count: cards.length } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }

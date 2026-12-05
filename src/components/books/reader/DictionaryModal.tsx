@@ -10,7 +10,6 @@ interface DictionaryModalProps {
   loading: boolean;
   result: MeaningResult | null;
   error: string | null;
-  onSaveAsFlashcard?: (term: string, definition: string) => void;
 }
 
 export function DictionaryModal({
@@ -20,7 +19,6 @@ export function DictionaryModal({
   loading,
   result,
   error,
-  onSaveAsFlashcard,
 }: DictionaryModalProps) {
   if (!isOpen) return null;
 
@@ -120,16 +118,6 @@ export function DictionaryModal({
         ) : null}
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-black/5">
-          {result && onSaveAsFlashcard && (
-            <button
-              type="button"
-              onClick={() => onSaveAsFlashcard(result.term, result.definition)}
-              className="min-h-[40px] px-4 rounded-2xl bg-[#34C759]/12 hover:bg-[#34C759]/20 text-[#248A3D] text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Guardar en Tarjetas</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={onClose}

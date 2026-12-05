@@ -18,7 +18,6 @@ import {
   deleteBookBookmarkAction,
   sendQuoteToNoteAction,
   sendAllHighlightsToNoteAction,
-  createFlashcardFromBookAction,
 } from "../../src/server/actions";
 import {
   formatHighlightsAsNoteHtml,
@@ -200,7 +199,7 @@ test("Integration/Unit - LibraryBooks: CRUD, progreso, subrayados, marcadores, S
     );
     assert.equal(bmRes.success, true);
 
-    // 7. Enviar cita a Apuntes y crear Flashcard
+    // 7. Enviar cita a Apuntes
     const noteRes = await sendQuoteToNoteAction(
       bookId,
       "La replicación garantiza disponibilidad.",
@@ -208,15 +207,6 @@ test("Integration/Unit - LibraryBooks: CRUD, progreso, subrayados, marcadores, S
       userA.id
     );
     assert.equal(noteRes.success, true);
-
-    const cardRes = await createFlashcardFromBookAction(
-      bookId,
-      "¿Qué es replicación líder-seguidor?",
-      "Un nodo acepta escrituras y las propaga a réplicas.",
-      subjectA.id,
-      userA.id
-    );
-    assert.equal(cardRes.success, true);
 
     // 8. Spotlight incluye LibraryBook y BookHighlight
     const spot = await searchSpotlight(suffix, userA.id);

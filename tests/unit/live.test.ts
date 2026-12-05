@@ -37,9 +37,6 @@ test("Integration/Unit - LiveClass: iniciar sesión en vivo y organizar en Corne
     assert.equal(updatedNote.studyMethod, "CORNELL");
     assert.ok(updatedNote.cornellCues.length > 0);
     assert.ok(updatedNote.cornellSummary.length > 0);
-
-    const flashcards = JSON.parse(updatedNote.flashcardsJson);
-    assert.ok(Array.isArray(flashcards) && flashcards.length === 0);
   } finally {
     await prisma.subject.delete({ where: { id: subject.id } }).catch(() => {});
   }

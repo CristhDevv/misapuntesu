@@ -50,7 +50,7 @@ const HERO_TABS = [
       },
       {
         type: "callout",
-        text: "🟢 Estado de dominio: Listo para el parcial · 12 tarjetas de repaso activas.",
+        text: "🟢 Estado de dominio: Listo para el parcial · Apunte estructurado y repasado.",
       },
     ],
   },
@@ -299,8 +299,8 @@ export function LandingPage() {
             </div>
             <h3 className="text-lg font-bold">Apuntes Adaptativos</h3>
             <p className="text-sm text-[#636366] leading-relaxed">
-              Cambia cualquier clase entre Modo Libre, Método Cornell, Técnica Feynman o tarjetas
-              de Pregunta-Respuesta sin perder una sola palabra.
+              Cambia cualquier clase entre Modo Libre, Método Cornell o Técnica Feynman
+              sin perder una sola palabra.
             </p>
           </div>
 
@@ -351,15 +351,15 @@ export function LandingPage() {
               Prepara tus parciales con apoyo inteligente sobre tus propios apuntes
             </h2>
             <p className="text-sm sm:text-base text-[#636366] leading-relaxed">
-              Genera tarjetas de repaso automáticamente desde tus clases, organiza tus notas en
+              Genera mini-parciales automáticamente desde tus clases, organiza tus notas en
               estructura Cornell, valida si explicaste bien un concepto con Feynman o pide la
               estructura de capítulos para un nuevo libro.
             </p>
           </div>
           <div className="lg:col-span-5 grid grid-cols-2 gap-3">
             <div className="rounded-2xl bg-[#F2F2F7] p-4 space-y-1">
-              <p className="text-xs font-bold text-[#007AFF]">Flashcards</p>
-              <p className="text-xs text-[#3A3A3C]">Preguntas clave creadas desde tu apunte</p>
+              <p className="text-xs font-bold text-[#007AFF]">Mini-Parciales</p>
+              <p className="text-xs text-[#3A3A3C]">Simulacros creados desde tus sesiones</p>
             </div>
             <div className="rounded-2xl bg-[#F2F2F7] p-4 space-y-1">
               <p className="text-xs font-bold text-[#5856D6]">Cornell IA</p>

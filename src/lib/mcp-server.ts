@@ -17,12 +17,6 @@ import {
   parseTagsJson,
 } from "@/lib/note-links";
 import { isHtmlContent, richHtmlToPlainText, sanitizeRichHtml } from "@/lib/rich-text";
-import {
-  applySpacedRepetitionResult,
-  getTodayIsoDate,
-  normalizeFlashcard,
-  SpacedOutcome,
-} from "@/lib/spaced-repetition";
 
 interface McpToolDef {
   name: string;
@@ -417,7 +411,7 @@ const MCP_TOOLS: McpToolDef[] = [
       properties: {
         subjectId: { type: "string" },
         title: { type: "string" },
-        studyMethod: { type: "string", enum: ["FREE", "CORNELL", "FEYNMAN", "ACTIVE_RECALL"] },
+        studyMethod: { type: "string", enum: ["FREE", "CORNELL", "FEYNMAN"] },
         freeContent: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
       },
@@ -433,7 +427,7 @@ const MCP_TOOLS: McpToolDef[] = [
       properties: {
         noteId: { type: "string" },
         title: { type: "string" },
-        studyMethod: { type: "string", enum: ["FREE", "CORNELL", "FEYNMAN", "ACTIVE_RECALL"] },
+        studyMethod: { type: "string", enum: ["FREE", "CORNELL", "FEYNMAN"] },
         masteryLevel: { type: "string", enum: ["RED_HARD", "YELLOW_MEDIUM", "GREEN_READY"] },
         freeContent: { type: "string" },
         cornellCues: { type: "string" },
@@ -528,63 +522,6 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
-    name: "list_flashcards",
-    description: "Lista las tarjetas independientes de estudio del estudiante (filtrable por materia o solo pendientes hoy).",
-    scope: "read",
-    inputSchema: {
-      type: "object",
-      properties: {
-        subjectId: { type: "string" },
-        dueOnly: { type: "boolean" },
-      },
-    },
-  },
-  {
-    name: "create_flashcard",
-    description: "Crea manualmente una tarjeta de estudio en una materia (con tema y apunte opcional).",
-    scope: "write",
-    inputSchema: {
-      type: "object",
-      properties: {
-        subjectId: { type: "string" },
-        noteId: { type: "string" },
-        topic: { type: "string" },
-        question: { type: "string" },
-        answer: { type: "string" },
-      },
-      required: ["subjectId", "question", "answer"],
-    },
-  },
-  {
-    name: "update_flashcard",
-    description: "Actualiza pregunta, respuesta, tema o apunte relacionado de una tarjeta.",
-    scope: "write",
-    inputSchema: {
-      type: "object",
-      properties: {
-        cardId: { type: "string" },
-        topic: { type: "string" },
-        noteId: { type: ["string", "null"] },
-        question: { type: "string" },
-        answer: { type: "string" },
-      },
-      required: ["cardId"],
-    },
-  },
-  {
-    name: "review_flashcard",
-    description: "Aplica repaso espaciado (forgot, hesitated, knew) a una tarjeta.",
-    scope: "write",
-    inputSchema: {
-      type: "object",
-      properties: {
-        cardId: { type: "string" },
-        outcome: { type: "string", enum: ["forgot", "hesitated", "knew"] },
-      },
-      required: ["cardId", "outcome"],
-    },
-  },
-  {
     name: "save_recall_attempt",
     description: "Guarda un intento de Recuerdo Activo (Probarme) y actualiza el semáforo de dominio.",
     scope: "write",
@@ -626,16 +563,6 @@ const MCP_TOOLS: McpToolDef[] = [
       type: "object",
       properties: { taskId: { type: "string" } },
       required: ["taskId"],
-    },
-  },
-  {
-    name: "delete_flashcard",
-    description: "Elimina una tarjeta de estudio de una materia.",
-    scope: "delete",
-    inputSchema: {
-      type: "object",
-      properties: { cardId: { type: "string" } },
-      required: ["cardId"],
     },
   },
   {
@@ -1352,100 +1279,6 @@ async function executeMcpTool(
       });
     }
 
-    case "list_flashcards": {
-      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
-      const dueOnly = Boolean(args.dueOnly);
-      const todayIso = getTodayIsoDate();
-      return prisma.flashcard.findMany({
-        where: {
-          subject: { userId: auth.userId },
-          ...(subjectId ? { subjectId } : {}),
-          ...(dueOnly ? { proximaFechaRepaso: { lte: todayIso } } : {}),
-        },
-        orderBy: [{ proximaFechaRepaso: "asc" }, { createdAt: "desc" }],
-        include: {
-          subject: { select: { id: true, name: true, emoji: true } },
-          note: { select: { id: true, title: true } },
-        },
-      });
-    }
-
-    case "create_flashcard": {
-      const subject = await prisma.subject.findFirst({
-        where: { id: String(args.subjectId), userId: auth.userId },
-      });
-      if (!subject) throw new Error("Materia no encontrada para este estudiante.");
-      let validNoteId: string | null = null;
-      if (args.noteId) {
-        const note = await prisma.notePage.findUnique({
-          where: { id: String(args.noteId) },
-          select: { id: true, subjectId: true },
-        });
-        if (note && note.subjectId === subject.id) validNoteId = note.id;
-      }
-      return prisma.flashcard.create({
-        data: {
-          userId: auth.userId,
-          subjectId: subject.id,
-          noteId: validNoteId,
-          topic: args.topic ? String(args.topic).trim() : null,
-          question: String(args.question).trim(),
-          answer: String(args.answer).trim(),
-          proximaFechaRepaso: getTodayIsoDate(),
-          intervaloEnDias: 1,
-        },
-      });
-    }
-
-    case "update_flashcard": {
-      const existing = await prisma.flashcard.findUnique({
-        where: { id: String(args.cardId) },
-        include: { subject: { select: { id: true, userId: true } } },
-      });
-      if (!existing || existing.subject.userId !== auth.userId) {
-        throw new Error("Tarjeta no encontrada para este estudiante.");
-      }
-      return prisma.flashcard.update({
-        where: { id: existing.id },
-        data: {
-          ...(args.topic !== undefined ? { topic: args.topic ? String(args.topic).trim() : null } : {}),
-          ...(args.question !== undefined ? { question: String(args.question).trim() } : {}),
-          ...(args.answer !== undefined ? { answer: String(args.answer).trim() } : {}),
-        },
-      });
-    }
-
-    case "review_flashcard": {
-      const card = await prisma.flashcard.findUnique({
-        where: { id: String(args.cardId) },
-        include: { subject: { select: { userId: true } } },
-      });
-      if (!card || card.subject.userId !== auth.userId) {
-        throw new Error("Tarjeta no encontrada para este estudiante.");
-      }
-      const todayIso = getTodayIsoDate();
-      const outcome = String(args.outcome) as SpacedOutcome;
-      const updatedCard = applySpacedRepetitionResult(
-        {
-          id: card.id,
-          question: card.question,
-          answer: card.answer,
-          learned: card.intervaloEnDias >= 30,
-          proxima_fecha_repaso: card.proximaFechaRepaso,
-          intervalo_en_dias: card.intervaloEnDias,
-        },
-        outcome,
-        todayIso
-      );
-      return prisma.flashcard.update({
-        where: { id: card.id },
-        data: {
-          proximaFechaRepaso: updatedCard.proxima_fecha_repaso,
-          intervaloEnDias: updatedCard.intervalo_en_dias,
-        },
-      });
-    }
-
     case "save_recall_attempt": {
       const note = await prisma.notePage.findUnique({
         where: { id: String(args.noteId) },
@@ -1509,18 +1342,6 @@ async function executeMcpTool(
         throw new Error("Entrega no encontrada para este estudiante.");
       }
       await prisma.taskAssignment.delete({ where: { id: existing.id } });
-      return { deleted: true, id: existing.id };
-    }
-
-    case "delete_flashcard": {
-      const existing = await prisma.flashcard.findUnique({
-        where: { id: String(args.cardId) },
-        include: { subject: { select: { userId: true } } },
-      });
-      if (!existing || existing.subject.userId !== auth.userId) {
-        throw new Error("Tarjeta no encontrada para este estudiante.");
-      }
-      await prisma.flashcard.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

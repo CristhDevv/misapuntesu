@@ -55,7 +55,6 @@ import {
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { QuickErrorModal } from "../errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "../tasks/TaskDetailModal";
-import { SubjectFlashcardsTab, SubjectFlashcardItem } from "./SubjectFlashcardsTab";
 
 interface SubjectDetailProps {
   subject: {
@@ -111,7 +110,6 @@ interface SubjectDetailProps {
       feynmanSimple: string;
       feynmanGaps: string;
       feynmanExample: string;
-      flashcardsJson: string;
       attachmentsJson: string;
       tagsJson?: string;
       updatedAt: Date;
@@ -145,7 +143,6 @@ interface SubjectDetailProps {
       createdAt: Date | string;
       note?: { id: string; title: string } | null;
     }>;
-    flashcards?: SubjectFlashcardItem[];
     sessions?: Array<{
       id: string;
       subjectId: string;
@@ -167,14 +164,12 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  // Tab interna: "notes" | "flashcards" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
+  // Tab interna: "notes" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<
-    "notes" | "flashcards" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
+    "notes" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
   >(
-    tabParam === "flashcards"
-      ? "flashcards"
-      : tabParam === "deliverables"
+    tabParam === "deliverables"
       ? "deliverables"
       : tabParam === "sessions"
       ? "sessions"
@@ -189,7 +184,6 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
 
   useEffect(() => {
     if (
-      tabParam === "flashcards" ||
       tabParam === "deliverables" ||
       tabParam === "sessions" ||
       tabParam === "errors" ||
@@ -212,7 +206,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
   const [noteToDelete, setNoteToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isConfirmDeleteSubjectOpen, setIsConfirmDeleteSubjectOpen] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState("");
-  const [newNoteMethod, setNewNoteMethod] = useState<"FREE" | "CORNELL" | "FEYNMAN" | "ACTIVE_RECALL">("CORNELL");
+  const [newNoteMethod, setNewNoteMethod] = useState<"FREE" | "CORNELL" | "FEYNMAN">("CORNELL");
 
   // Modal Editar Materia
   const [isEditingSubject, setIsEditingSubject] = useState(false);
@@ -510,14 +504,6 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             📝 Apuntes ({subject.notes.length})
           </button>
           <button
-            onClick={() => setActiveTab("flashcards")}
-            className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
-              activeTab === "flashcards" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
-            }`}
-          >
-            ⚡ Tarjetas ({subject.flashcards?.length || 0})
-          </button>
-          <button
             onClick={() => setActiveTab("deliverables")}
             className={`flex-1 py-1.5 px-2.5 rounded-lg transition-all whitespace-nowrap ${
               activeTab === "deliverables" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
@@ -637,8 +623,6 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
                             ? "🗂️ Cornell"
                             : note.studyMethod === "FEYNMAN"
                             ? "🧠 Feynman"
-                            : note.studyMethod === "ACTIVE_RECALL"
-                            ? "⚡ Active Recall"
                             : "📝 Libre"}
                         </span>
                       </div>
@@ -677,22 +661,6 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             </div>
           )}
         </div>
-      )}
-
-      {/* =====================================================================
-          PESTAÑA 1.5: TARJETAS MANUALES DE ESTA MATERIA
-         ===================================================================== */}
-      {activeTab === "flashcards" && (
-        <SubjectFlashcardsTab
-          subject={{
-            id: subject.id,
-            name: subject.name,
-            emoji: subject.emoji,
-            color: subject.color,
-          }}
-          flashcards={subject.flashcards || []}
-          notes={subject.notes.map((n) => ({ id: n.id, title: n.title }))}
-        />
       )}
 
       {/* =====================================================================
@@ -1064,13 +1032,12 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
                 <select
                   value={newNoteMethod}
                   onChange={(e) =>
-                    setNewNoteMethod(e.target.value as "FREE" | "CORNELL" | "FEYNMAN" | "ACTIVE_RECALL")
+                    setNewNoteMethod(e.target.value as "FREE" | "CORNELL" | "FEYNMAN")
                   }
                   className="w-full text-xs sm:text-sm px-3 py-2.5 rounded-xl border border-black/10 bg-[#F2F2F7] text-[#1C1C1E] focus:outline-hidden focus:border-[#007AFF]"
                 >
                   <option value="CORNELL">🗂️ Método Cornell (Ideas + Apuntes + Resumen)</option>
                   <option value="FEYNMAN">🧠 Método Feynman (Explicación para niño de 12 años)</option>
-                  <option value="ACTIVE_RECALL">⚡ Pregunta-Respuesta (Active Recall oculto)</option>
                   <option value="FREE">📝 Modo Libre (Apunte fluido)</option>
                 </select>
               </div>

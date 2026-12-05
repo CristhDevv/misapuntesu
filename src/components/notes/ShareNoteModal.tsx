@@ -15,7 +15,6 @@ interface ShareNoteModalProps {
     cornellSummary: string;
     feynmanSimple: string;
     feynmanExample: string;
-    flashcardsJson: string;
     subject: {
       name: string;
       emoji: string;
@@ -54,16 +53,6 @@ export function ShareNoteModal({ isOpen, onClose, note }: ShareNoteModalProps) {
       if (note.feynmanExample) {
         text += `🌍 *EJEMPLO DE LA VIDA REAL:*\n${note.feynmanExample}\n\n`;
       }
-    } else if (note.studyMethod === "ACTIVE_RECALL") {
-      try {
-        const cards = JSON.parse(note.flashcardsJson || "[]");
-        if (cards.length > 0) {
-          text += `⚡ *PREGUNTAS DE PARCIAL:*\n`;
-          cards.forEach((c: { question: string; answer: string }, idx: number) => {
-            text += `*P${idx + 1}:* ${c.question}\n*R:* ${c.answer}\n\n`;
-          });
-        }
-      } catch {}
     } else {
       const plainFree = richHtmlToPlainText(note.freeContent);
       if (plainFree) {

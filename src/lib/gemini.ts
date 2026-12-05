@@ -1,7 +1,13 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { prisma } from "./prisma";
 import { getCurrentUser } from "./auth";
-import { getTodayIsoDate, isFlashcardDueToday } from "./spaced-repetition";
+
+function getLocalIsoDate(d = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 // ============================================================================
 // 1. CONFIGURACIÓN Y CLIENTE GEMINI
@@ -242,48 +248,6 @@ Formato: Markdown con emojis expresivos, sin introducciones largas ni rodeos. M�
 `;
 
   return generateContentResilient(prompt);
-}
-
-// ============================================================================
-// 4. MAGIA EN APUNTES: GENERAR ACTIVE RECALL (FLASHCARDS)
-// ============================================================================
-
-export async function generateFlashcardsAI(
-  noteTitle: string,
-  content: string
-): Promise<Array<{ id: string; question: string; answer: string; learned: boolean }>> {
-  const prompt = `
-Eres un profesor universitario experto en evaluación de aprendizaje y Active Recall.
-A partir de este apunte universitario titulado "${noteTitle}":
-
-"""
-${content.slice(0, 4000)}
-"""
-
-Genera exactamente 5 tarjetas de Pregunta-Respuesta (Active Recall) de nivel universitario:
-- Preguntas conceptuales, aplicadas o de razonamiento que suelen salir en exámenes parciales.
-- Respuestas directas, precisas y memorables (máximo 2 a 3 líneas por respuesta).
-
-Responde ÚNICAMENTE con un JSON válido en este formato exacto, sin bloques de código markdown ni texto adicional:
-[
-  { "question": "¿...?", "answer": "..." }
-]
-`;
-
-  const text = (await generateContentResilient(prompt)).trim();
-  const cleaned = text.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
-
-  try {
-    const parsed = JSON.parse(cleaned);
-    return parsed.map((item: { question: string; answer: string }, idx: number) => ({
-      id: "fc_gen_" + Date.now() + "_" + idx,
-      question: item.question,
-      answer: item.answer,
-      learned: false,
-    }));
-  } catch {
-    throw new Error("No se pudo interpretar el formato JSON de las flashcards generado por Gemini.");
-  }
 }
 
 // ============================================================================
@@ -608,7 +572,7 @@ export async function checkAndGenerateSmartAlerts(): Promise<
   const now = new Date();
   let dayOfWeek = now.getDay();
   if (dayOfWeek === 0) dayOfWeek = 7;
-  const todayStr = getTodayIsoDate(now);
+  const todayStr = getLocalIsoDate(now);
 
   // Verificar bloques próximos en los siguientes 25 minutos
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -660,37 +624,6 @@ export async function checkAndGenerateSmartAlerts(): Promise<
     }
   }
 
-  // Verificar tarjetas de repaso espaciado vencidas hoy
-  const dueCount = await prisma.flashcard.count({
-    where: {
-      ...(user ? { subject: { userId: user.id } } : {}),
-      proximaFechaRepaso: { lte: todayStr },
-    },
-  });
-
-  if (dueCount > 0) {
-    const existingDueAlert = await prisma.aINotification.findFirst({
-      where: {
-        ...userScope,
-        title: { contains: "para repasar hoy" },
-        createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
-      },
-    });
-
-    if (!existingDueAlert) {
-      await prisma.aINotification.create({
-        data: {
-          userId: user?.id ?? null,
-          title: `⚡ Tienes ${dueCount} ${dueCount === 1 ? "tarjeta" : "tarjetas"} para repasar hoy`,
-          message: "Abre 'Tarjetas para repasar hoy' en tu pantalla Hoy y consolida tu memoria antes del parcial.",
-          type: "STUDY_TIP",
-          priority: "HIGH",
-          actionUrl: "/?review=due",
-        },
-      });
-    }
-  }
-
   // Devolver las alertas más recientes del estudiante
   const allRecent = await prisma.aINotification.findMany({
     where: userScope,
@@ -709,7 +642,6 @@ export interface OrganizedLiveClassResult {
   cleanNotes: string;
   cornellCues: string;
   cornellSummary: string;
-  flashcards: Array<{ id: string; question: string; answer: string; learned: boolean }>;
   usedAI: boolean;
 }
 
@@ -732,25 +664,12 @@ export async function organizeLiveClassAI(params: {
       .slice(0, 6)
       .map((l) => `- ${l.replace(/^\[\d{2}:\d{2}\]\s*/, "")}`);
 
-    const flashcards = (examLines.length > 0 ? examLines : defLines.slice(0, 3)).map(
-      (line, idx) => {
-        const clean = line.replace(/^\[\d{2}:\d{2}\]\s*/, "").replace(/[🎯📌❓]\s*/g, "").trim();
-        return {
-          id: `fc_live_${Date.now()}_${idx}`,
-          question: `¿Qué destacó el profesor sobre: "${clean.slice(0, 80)}${clean.length > 80 ? "..." : ""}"?`,
-          answer: clean,
-          learned: false,
-        };
-      }
-    );
-
     return {
       cleanNotes: rawNotes,
       cornellCues: cueBullets.join("\n") || "- Ideas principales de la clase",
       cornellSummary: `Clase de ${subjectName} (${classTitle}). Se registraron ${lines.length} apuntes en vivo${
         examLines.length > 0 ? `, incluyendo ${examLines.length} puntos clave de parcial` : ""
       }.`,
-      flashcards,
       usedAI: false,
     };
   };
@@ -775,10 +694,7 @@ Organiza estas notas sin inventar información ajena. Devuelve EXCLUSIVAMENTE un
 {
   "cleanNotes": "Apuntes limpios y ordenados en Markdown con subtítulos y viñetas claras, conservando los datos clave.",
   "cornellCues": "Lista en viñetas (- ) con las 4 a 7 preguntas clave o conceptos detonantes para estudiar.",
-  "cornellSummary": "Resumen claro de máximo 3 a 4 líneas con la esencia de la clase.",
-  "flashcards": [
-    { "question": "Pregunta concreta estilo parcial", "answer": "Respuesta clara y precisa" }
-  ]
+  "cornellSummary": "Resumen claro de máximo 3 a 4 líneas con la esencia de la clase."
 }`;
 
     const text = await generateContentResilient(prompt);
@@ -786,21 +702,11 @@ Organiza estas notas sin inventar información ajena. Devuelve EXCLUSIVAMENTE un
     if (!jsonMatch) return buildFallback();
 
     const parsed = JSON.parse(jsonMatch[0]);
-    const ts = Date.now();
-    const flashcards = Array.isArray(parsed.flashcards)
-      ? parsed.flashcards.slice(0, 8).map((fc: { question?: string; answer?: string }, i: number) => ({
-          id: `fc_live_${ts}_${i}`,
-          question: String(fc.question || "Pregunta de repaso"),
-          answer: String(fc.answer || ""),
-          learned: false,
-        }))
-      : [];
 
     return {
       cleanNotes: String(parsed.cleanNotes || rawNotes),
       cornellCues: String(parsed.cornellCues || ""),
       cornellSummary: String(parsed.cornellSummary || ""),
-      flashcards,
       usedAI: true,
     };
   } catch {

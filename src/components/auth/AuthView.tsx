@@ -114,7 +114,7 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
 
             <div className="space-y-3 pt-6 border-t border-black/5">
               {[
-                "Cuadernos con Cornell, Feynman y Flashcards",
+                "Cuadernos con Cornell y Feynman",
                 "Libros digitales con paginación automática",
                 "Calculadora de notas y metas por corte",
               ].map((benefit) => (

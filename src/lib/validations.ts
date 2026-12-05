@@ -71,13 +71,6 @@ export const STUDY_METHODS = {
     emoji: "🧠",
     tagline: "La mejor forma de entender algo es explicarlo con tus palabras sin enredos.",
   },
-  ACTIVE_RECALL: {
-    id: "ACTIVE_RECALL",
-    name: "Pregunta-Respuesta",
-    shortName: "Flashcards",
-    emoji: "⚡",
-    tagline: "Pon a prueba tu memoria antes del parcial con respuestas ocultas.",
-  },
 } as const;
 
 export type StudyMethodKey = keyof typeof STUDY_METHODS;
@@ -165,7 +158,7 @@ export const scheduleBlockSchema = z.object({
 export const notePageSchema = z.object({
   subjectId: z.string().min(1),
   title: z.string().trim().min(1, "El título del apunte es obligatorio"),
-  studyMethod: z.enum(["FREE", "CORNELL", "FEYNMAN", "ACTIVE_RECALL"]).default("FREE"),
+  studyMethod: z.enum(["FREE", "CORNELL", "FEYNMAN"]).default("FREE"),
   masteryLevel: z.enum(["RED_HARD", "YELLOW_MEDIUM", "GREEN_READY"]).default("YELLOW_MEDIUM"),
   isFavorite: z.boolean().default(false),
   freeContent: z.string().default(""),
@@ -174,7 +167,6 @@ export const notePageSchema = z.object({
   feynmanSimple: z.string().default(""),
   feynmanGaps: z.string().default(""),
   feynmanExample: z.string().default(""),
-  flashcardsJson: z.string().default("[]"),
   attachmentsJson: z.string().default("[]"),
   tagsJson: z.string().default("[]"),
 });
