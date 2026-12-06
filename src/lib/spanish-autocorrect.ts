@@ -3,12 +3,12 @@ export const AUTOCORRECT_IGNORED_KEY = "misapuntesu_autocorrect_ignored";
 export const AUTOCORRECT_CHANGED_EVENT = "misapuntesu:autocorrect-changed";
 
 const WORD_CHAR_REGEX = /[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]/;
-const DELIMITER_REGEX = /^[ .,;:!?)\]\n]$/;
+const DELIMITER_REGEX = /^[\s.,;:!?)\]]$/;
 const MAX_IGNORED_WORDS = 200;
 
 /**
- * Palabras ambiguas cuyo significado cambia según tilde y contexto verbal.
- * Nunca se autocorrigen de forma aislada, solo bajo contexto determinista explícito.
+ * Palabras ambiguas cuyo significado cambia según tilde y contexto verbal/gramatical.
+ * Nunca se autocorrigen de forma aislada; solo bajo contexto determinista explícito.
  */
 const AMBIGUOUS_SKIP = new Set([
   "el",
@@ -53,51 +53,21 @@ const AMBIGUOUS_SKIP = new Set([
   "estudio",
   "trabajo",
   "registro",
-  "calculo",
-  "formula",
-  "termino",
-  "limite",
-  "publico",
-  "practica",
-  "practico",
-  "tecnica",
-  "tecnico",
-  "critica",
-  "critico",
-  "diagnostico",
-  "catalogo",
-  "dialogo",
+  "inicio",
   "animo",
-  "habito",
-  "credito",
   "deposito",
-  "proposito",
+  "ejercito",
   "transito",
-  "medico",
-  "musico",
-  "bebe",
-  "rio",
-  "anos",
-  "modulo",
-  "titulo",
-  "articulo",
-  "capitulo",
-  "numero",
-  "numero",
   "genero",
-  "valido",
-  "valido",
   "continua",
   "continuo",
   "interprete",
   "celebre",
   "arbitro",
-  "solido",
-  "liquido",
-  "ultimo",
-  "ultima",
-  "proximo",
-  "animo",
+  "bebe",
+  "rio",
+  "anos",
+  "para",
 ]);
 
 /**
@@ -129,6 +99,133 @@ const UNAMBIGUOUS_CORRECTIONS: Record<string, string> = {
   estrategico: "estratégico",
   estrategicas: "estratégicas",
   estrategicos: "estratégicos",
+
+  // Sustantivos y adjetivos académicos promovidos para autocorrección directa (reversibles con Backspace)
+  linea: "línea",
+  lineas: "líneas",
+  area: "área",
+  areas: "áreas",
+  nucleo: "núcleo",
+  nucleos: "núcleos",
+  heroe: "héroe",
+  heroes: "héroes",
+  corazon: "corazón",
+  razon: "razón",
+  nacion: "nación",
+  cancion: "canción",
+  opinion: "opinión",
+  union: "unión",
+  reunion: "reunión",
+  ingles: "inglés",
+  frances: "francés",
+  aleman: "alemán",
+  japones: "japonés",
+  portugues: "portugués",
+  estres: "estrés",
+  oceano: "océano",
+  oceanos: "océanos",
+  piramide: "pirámide",
+  piramides: "pirámides",
+  metafora: "metáfora",
+  metaforas: "metáforas",
+  sinonimo: "sinónimo",
+  sinonimos: "sinónimos",
+  antonimo: "antónimo",
+  antonimos: "antónimos",
+  atmosfera: "atmósfera",
+  linguistica: "lingüística",
+  linguistico: "lingüístico",
+  bilingue: "bilingüe",
+  verguenza: "vergüenza",
+  antiguedad: "antigüedad",
+  ambiguedad: "ambigüedad",
+  pinguino: "pingüino",
+  craneo: "cráneo",
+  numero: "número",
+  titulo: "título",
+  capitulo: "capítulo",
+  articulo: "artículo",
+  modulo: "módulo",
+  ultimo: "último",
+  ultima: "última",
+  proximo: "próximo",
+  calculo: "cálculo",
+  formula: "fórmula",
+  termino: "término",
+  limite: "límite",
+  publico: "público",
+  publica: "pública",
+  publicos: "públicos",
+  publicas: "públicas",
+  practica: "práctica",
+  practico: "práctico",
+  tecnica: "técnica",
+  tecnico: "técnico",
+  diagnostico: "diagnóstico",
+  catalogo: "catálogo",
+  dialogo: "diálogo",
+  monologo: "monólogo",
+  prologo: "prólogo",
+  epilogo: "epílogo",
+  habito: "hábito",
+  credito: "crédito",
+  proposito: "propósito",
+  medico: "médico",
+  musico: "músico",
+  valido: "válido",
+  solido: "sólido",
+  liquido: "líquido",
+  critica: "crítica",
+  critico: "crítico",
+  periodos: "períodos",
+  periodo: "período",
+  regimen: "régimen",
+  martir: "mártir",
+  poster: "póster",
+  tunel: "túnel",
+  fenix: "fénix",
+  torax: "tórax",
+  climax: "clímax",
+  album: "álbum",
+  curriculum: "currículum",
+  memorandum: "memorándum",
+  ultimatum: "ultimátum",
+  coordinacion: "coordinación",
+  cooperacion: "cooperación",
+  automatizacion: "automatización",
+  desinformacion: "desinformación",
+  correlacion: "correlación",
+  argumentacion: "argumentación",
+  organizacion: "organización",
+  clasificacion: "clasificación",
+  identificacion: "identificación",
+  interpretacion: "interpretación",
+  justificacion: "justificación",
+  participacion: "participación",
+  representacion: "representación",
+  verificacion: "verificación",
+  discusion: "discusión",
+  revision: "revisión",
+  automatica: "automática",
+  automatico: "automático",
+  sistematica: "sistemática",
+  sistematico: "sistemático",
+  empirica: "empírica",
+  empirico: "empírico",
+  hipotetica: "hipotética",
+  hipotetico: "hipotético",
+  sintetica: "sintética",
+  sintetico: "sintético",
+  analitica: "analítica",
+  analitico: "analítico",
+  poetico: "poético",
+  poetica: "poética",
+  atomico: "atómico",
+  atomica: "atómica",
+  domestico: "doméstico",
+  domestica: "doméstica",
+  elastico: "elástico",
+  elastica: "elástica",
 
   // Adjetivos frecuentes siempre tildados
   facil: "fácil",
@@ -760,29 +857,48 @@ const NOUN_AFTER_DETERMINER: Record<string, string> = {
   numero: "número",
 };
 
-const NON_SPANISH_DIGRAPH_REGEX = /(ss|th|ph|sh|ck|wh|ee|oo|w)/i;
+const NON_SPANISH_DIGRAPH_REGEX = /(ss|th|ph|sh|ck|wh|w)/i;
 const HAS_ACCENT_REGEX = /[áéíóúü]/i;
-
-const MORPH_ESDRUJULA_EXCEPTIONS = new Set(["critico", "critica", "criticos", "criticas"]);
 
 function applyMorphologicalAccent(lower: string): string | null {
   if (lower.length < 5) return null;
   if (HAS_ACCENT_REGEX.test(lower)) return null;
   if (NON_SPANISH_DIGRAPH_REGEX.test(lower)) return null;
-  if (AMBIGUOUS_SKIP.has(lower) || MORPH_ESDRUJULA_EXCEPTIONS.has(lower)) return null;
+  if (AMBIGUOUS_SKIP.has(lower)) return null;
 
-  if (/^[a-zñ]{3,}cion$/.test(lower)) {
+  if (/^[a-zñ]{3,}cion$/.test(lower) && lower !== "scion") {
     return `${lower.slice(0, -4)}ción`;
   }
   if (/^[a-zñ]{3,}sion$/.test(lower)) {
     return `${lower.slice(0, -4)}sión`;
   }
+  if (/^[a-zñ]{3,}xion$/.test(lower)) {
+    return `${lower.slice(0, -4)}xión`;
+  }
   if (/^[a-zñ]{3,}ogia(s)?$/.test(lower)) {
     return lower.replace(/ogia(s?)$/, "ogía$1");
   }
+  if (/^[a-zñ]{3,}grafia(s)?$/.test(lower)) {
+    return lower.replace(/grafia(s?)$/, "grafía$1");
+  }
+  if (/^[a-zñ]{3,}metria(s)?$/.test(lower)) {
+    return lower.replace(/metria(s?)$/, "metría$1");
+  }
+  if (/^[a-zñ]{3,}nomia(s)?$/.test(lower)) {
+    return lower.replace(/nomia(s?)$/, "nomía$1");
+  }
+  if (/^[a-zñ]{3,}olog[oa](s)?$/.test(lower)) {
+    return lower.replace(/olog([oa])(s?)$/, "ólog$1$2");
+  }
+  if (/^[a-zñ]{3,}ane[oa](s)?$/.test(lower)) {
+    return lower.replace(/ane([oa])(s?)$/, "áne$1$2");
+  }
+  if (/^[a-zñ]{3,}ogene[oa](s)?$/.test(lower)) {
+    return lower.replace(/ogene([oa])(s?)$/, "ogéne$1$2");
+  }
 
   const esdrujulaMatch = lower.match(
-    /^([a-zñ]{3,})(mat|et|it|log|graf|metr)(ico|ica|icos|icas)$/
+    /^([a-zñ]{3,})(mat|et|it|log|graf|metr|nom|fon|ton|bol|ast|ist)(ico|ica|icos|icas)$/
   );
   if (esdrujulaMatch) {
     const [, prefix, stem, ending] = esdrujulaMatch;
@@ -793,6 +909,12 @@ function applyMorphologicalAccent(lower: string): string | null {
       log: "lóg",
       graf: "gráf",
       metr: "métr",
+      nom: "nóm",
+      fon: "fón",
+      ton: "tón",
+      bol: "ból",
+      ast: "ást",
+      ist: "íst",
     };
     const accentedStem = accentedStemMap[stem];
     if (accentedStem) {
@@ -991,6 +1113,51 @@ export function applyAutocorrectToInputValue(
       original: word,
       corrected,
       start: wordStart,
+    },
+  };
+}
+
+/**
+ * Aplica autocorrección a la última palabra del texto (por ejemplo al perder el foco o enviar),
+ * sin requerir un carácter delimitador al final.
+ */
+export function applyAutocorrectAtEnd(
+  text: string,
+  options?: {
+    ignoredWords?: Set<string>;
+    capitalizeSentence?: boolean;
+  }
+): {
+  nextText: string;
+  correction: { original: string; corrected: string } | null;
+} {
+  if (!text) return { nextText: text, correction: null };
+
+  const match = text.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]{2,})([.,;:!?)\]]*)$/);
+  if (!match) return { nextText: text, correction: null };
+
+  const [, word, trailing] = match;
+  const wordStart = text.length - word.length - trailing.length;
+  if (wordStart > 0 && WORD_CHAR_REGEX.test(text.charAt(wordStart - 1))) {
+    return { nextText: text, correction: null };
+  }
+
+  const textBeforeWord = text.slice(0, wordStart);
+  const corrected = autocorrectSpanishWord(word, {
+    textBeforeWord,
+    ignoredWords: options?.ignoredWords,
+    capitalizeSentence: options?.capitalizeSentence ?? true,
+  });
+
+  if (!corrected || corrected === word) {
+    return { nextText: text, correction: null };
+  }
+
+  return {
+    nextText: `${textBeforeWord}${corrected}${trailing}`,
+    correction: {
+      original: word,
+      corrected,
     },
   };
 }

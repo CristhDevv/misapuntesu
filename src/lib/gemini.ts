@@ -6,6 +6,7 @@ import {
   FlashcardPastelKey,
   isValidPastelKey,
 } from "./flashcards";
+import { parseCalendarDate, toCalendarDateIso } from "./utils";
 
 function getLocalIsoDate(d = new Date()): string {
   const year = d.getFullYear();
@@ -196,7 +197,7 @@ export async function buildStudentContext() {
     titulo: t.title,
     materia: t.subject.name,
     tipo: t.type,
-    fechaLimite: t.dueDate.toISOString().slice(0, 10),
+    fechaLimite: toCalendarDateIso(t.dueDate),
   }));
 
   const reviewSummary = reviewNotes.map((n) => ({
@@ -524,8 +525,9 @@ export async function chatWithCopilotAI(
           subjects[0];
 
         if (targetSub) {
-          const due = new Date();
-          due.setDate(due.getDate() + (Number(d.daysFromNow) || 3));
+          const rawDue = new Date();
+          rawDue.setDate(rawDue.getDate() + (Number(d.daysFromNow) || 3));
+          const due = parseCalendarDate(rawDue) ?? rawDue;
           await prisma.taskAssignment.create({
             data: {
               subjectId: targetSub.id,

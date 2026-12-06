@@ -120,7 +120,8 @@ export function AdaptiveNotebookView({
 }: AdaptiveNotebookProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
+  const { createChangeHandler, createKeyDownHandler, createBlurHandler } =
+    useSpanishAutocorrect();
 
   // Estado del apunte
   const [title, setTitle] = useState(note.title);
@@ -849,6 +850,10 @@ export function AdaptiveNotebookView({
             setTitle(nextVal);
             triggerAutoSave({ title: nextVal });
           })}
+          onBlur={createBlurHandler((nextVal) => {
+            setTitle(nextVal);
+            triggerAutoSave({ title: nextVal });
+          })}
           placeholder="Título del apunte de clase..."
           className="w-full text-2xl sm:text-3xl font-bold text-[#1C1C1E] tracking-tight bg-transparent border-none p-0 focus:outline-hidden placeholder:text-[#8E8E93]/60"
         />
@@ -1355,6 +1360,9 @@ export function AdaptiveNotebookView({
                 onKeyDown={createKeyDownHandler(cornellCues, (nextVal) =>
                   commitNoteFieldValue("cornellCues", nextVal)
                 )}
+                onBlur={createBlurHandler((nextVal) =>
+                  commitNoteFieldValue("cornellCues", nextVal)
+                )}
                 placeholder={`¿Qué es...?\n¿Cuál es la fórmula de...?\nDefinición principal:\nCasos especiales:`}
                 className="w-full text-xs leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-2 font-mono"
               />
@@ -1411,6 +1419,9 @@ export function AdaptiveNotebookView({
               onKeyDown={createKeyDownHandler(cornellSummary, (nextVal) =>
                 commitNoteFieldValue("cornellSummary", nextVal)
               )}
+              onBlur={createBlurHandler((nextVal) =>
+                commitNoteFieldValue("cornellSummary", nextVal)
+              )}
               placeholder="En conclusión: esta regla sirve para... y lo más importante a recordar es..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-none border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1 font-medium"
             />
@@ -1442,6 +1453,9 @@ export function AdaptiveNotebookView({
               onKeyDown={createKeyDownHandler(feynmanSimple, (nextVal) =>
                 commitNoteFieldValue("feynmanSimple", nextVal)
               )}
+              onBlur={createBlurHandler((nextVal) =>
+                commitNoteFieldValue("feynmanSimple", nextVal)
+              )}
               placeholder="Imagínate que esto es como cuando vas al supermercado y..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
@@ -1466,6 +1480,9 @@ export function AdaptiveNotebookView({
               onKeyDown={createKeyDownHandler(feynmanGaps, (nextVal) =>
                 commitNoteFieldValue("feynmanGaps", nextVal)
               )}
+              onBlur={createBlurHandler((nextVal) =>
+                commitNoteFieldValue("feynmanGaps", nextVal)
+              )}
               placeholder="Entiendo la idea general, pero todavía me confundo cuando la función tiene una raíz cuadrada..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
@@ -1488,6 +1505,9 @@ export function AdaptiveNotebookView({
               value={feynmanExample}
               onChange={(e) => handleNoteTextChange("feynmanExample", e)}
               onKeyDown={createKeyDownHandler(feynmanExample, (nextVal) =>
+                commitNoteFieldValue("feynmanExample", nextVal)
+              )}
+              onBlur={createBlurHandler((nextVal) =>
                 commitNoteFieldValue("feynmanExample", nextVal)
               )}
               placeholder="Es como una cadena de bicicletas: cada eslabón jala al siguiente con la misma fuerza..."

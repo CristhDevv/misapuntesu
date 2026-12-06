@@ -32,6 +32,7 @@ import {
   sanitizeBackgroundImageUrl,
   serializeFlashcardTags,
 } from "@/lib/flashcards";
+import { parseCalendarDate } from "@/lib/utils";
 
 interface McpToolDef {
   name: string;
@@ -1333,7 +1334,7 @@ async function executeMcpTool(
           subjectId: subject.id,
           title: String(args.title).trim(),
           type: args.type ? String(args.type) : "HOMEWORK",
-          dueDate: new Date(String(args.dueDate)),
+          dueDate: parseCalendarDate(String(args.dueDate)) ?? new Date(String(args.dueDate)),
           dueTime: args.dueTime ? String(args.dueTime) : "23:59",
           description: args.description ? String(args.description) : "",
           resourcesJson: JSON.stringify(resourcesArr),
@@ -1380,7 +1381,9 @@ async function executeMcpTool(
         data: {
           ...(args.title !== undefined ? { title: String(args.title).trim() } : {}),
           ...(args.type !== undefined ? { type: String(args.type) } : {}),
-          ...(args.dueDate !== undefined ? { dueDate: new Date(String(args.dueDate)) } : {}),
+          ...(args.dueDate !== undefined
+            ? { dueDate: parseCalendarDate(String(args.dueDate)) ?? new Date(String(args.dueDate)) }
+            : {}),
           ...(args.dueTime !== undefined ? { dueTime: String(args.dueTime) } : {}),
           ...(args.description !== undefined ? { description: String(args.description) } : {}),
           ...(nextResourcesJson !== undefined ? { resourcesJson: nextResourcesJson } : {}),

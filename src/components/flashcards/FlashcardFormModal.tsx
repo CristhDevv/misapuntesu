@@ -95,7 +95,8 @@ export function FlashcardFormModal({
   const [tagsInput, setTagsInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
+  const { createChangeHandler, createKeyDownHandler, createBlurHandler } =
+    useSpanishAutocorrect();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -465,6 +466,7 @@ export function FlashcardFormModal({
             value={front}
             onChange={createChangeHandler(front, setFront)}
             onKeyDown={createKeyDownHandler(front, setFront)}
+            onBlur={createBlurHandler(setFront)}
             placeholder="Ej. ¿Qué establece el Teorema Fundamental del Cálculo?"
             className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />
@@ -483,6 +485,7 @@ export function FlashcardFormModal({
             value={back}
             onChange={createChangeHandler(back, setBack)}
             onKeyDown={createKeyDownHandler(back, setBack)}
+            onBlur={createBlurHandler(setBack)}
             placeholder="Ej. Conecta derivación e integración: ∫ₐᵇ f(x)dx = F(b) - F(a)."
             className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />
@@ -500,6 +503,7 @@ export function FlashcardFormModal({
             value={hint}
             onChange={createChangeHandler(hint, setHint)}
             onKeyDown={createKeyDownHandler(hint, setHint)}
+            onBlur={createBlurHandler(setHint)}
             placeholder="Ej. Relaciona la antiderivada F en los extremos a y b"
             className="w-full min-h-[42px] px-3.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />

@@ -205,6 +205,7 @@ export function RichTextEditor({
   } | null>(null);
   const autocorrectEnabledRef = useRef(true);
   const ignoredWordsRef = useRef<Set<string>>(new Set());
+  const isApplyingAutocorrectRef = useRef(false);
   const lastCorrectionRef = useRef<{
     original: string;
     corrected: string;
@@ -286,7 +287,7 @@ export function RichTextEditor({
       transformPastedText: (text) => normalizeInlineLatexSymbols(text),
       transformPastedHTML: (html) => normalizeInlineLatexSymbols(html),
       handleTextInput: (view, from, to, text) => {
-        if (!autocorrectEnabledRef.current || from !== to || !/^[ .,;:!?)\]]$/.test(text)) {
+        if (!autocorrectEnabledRef.current || from !== to || !/^[\s.,;:!?)\]]$/.test(text)) {
           lastCorrectionRef.current = null;
           setAutocorrectFeedback(null);
           return false;
@@ -301,7 +302,7 @@ export function RichTextEditor({
         }
 
         const blockStart = $from.start();
-        const textInBlock = view.state.doc.textBetween(blockStart, from, "\n");
+        const textInBlock = view.state.doc.textBetween(blockStart, from, "\n", "\0");
         const match = textInBlock.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
         if (!match) {
           lastCorrectionRef.current = null;
@@ -324,8 +325,20 @@ export function RichTextEditor({
           return false;
         }
 
-        const tr = view.state.tr.insertText(`${corrected}${text}`, wordFrom, to);
-        view.dispatch(tr);
+        const activeMarks = $from.marks();
+        const replacementNode = view.state.schema.text(`${corrected}${text}`, activeMarks);
+        const tr = view.state.tr.replaceWith(wordFrom, to, replacementNode);
+        tr.setSelection(TextSelection.create(tr.doc, wordFrom + corrected.length + text.length));
+        if (view.state.storedMarks) {
+          tr.setStoredMarks(view.state.storedMarks);
+        }
+
+        isApplyingAutocorrectRef.current = true;
+        try {
+          view.dispatch(tr);
+        } finally {
+          isApplyingAutocorrectRef.current = false;
+        }
 
         const record = {
           original: word,
@@ -336,6 +349,66 @@ export function RichTextEditor({
         lastCorrectionRef.current = record;
         setAutocorrectFeedback(record);
         return true;
+      },
+      handleDOMEvents: {
+        blur: (view) => {
+          if (!autocorrectEnabledRef.current || isApplyingAutocorrectRef.current) {
+            return false;
+          }
+          const { from, to } = view.state.selection;
+          if (from !== to) return false;
+
+          const $from = view.state.doc.resolve(from);
+          if (
+            $from.parent.type.name === "codeBlock" ||
+            Boolean(view.state.schema.marks.code?.isInSet($from.marks()))
+          ) {
+            return false;
+          }
+
+          const blockStart = $from.start();
+          const textInBlock = view.state.doc.textBetween(blockStart, from, "\n", "\0");
+          const match = textInBlock.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
+          if (!match) return false;
+
+          const word = match[1];
+          const wordFrom = from - word.length;
+          if (wordFrom < blockStart) return false;
+          if (view.state.doc.textBetween(wordFrom, from, "\n", "\0") !== word) return false;
+
+          const textBeforeWord = textInBlock.slice(0, textInBlock.length - word.length);
+          const corrected = autocorrectSpanishWord(word, {
+            textBeforeWord,
+            ignoredWords: ignoredWordsRef.current,
+            capitalizeSentence: true,
+          });
+          if (!corrected || corrected === word) return false;
+
+          const marks = view.state.doc.resolve(from).marks();
+          const tr = view.state.tr.replaceWith(
+            wordFrom,
+            from,
+            view.state.schema.text(corrected, marks)
+          );
+          tr.setSelection(TextSelection.create(tr.doc, wordFrom + corrected.length));
+
+          isApplyingAutocorrectRef.current = true;
+          try {
+            view.dispatch(tr);
+          } finally {
+            isApplyingAutocorrectRef.current = false;
+          }
+
+          const record = {
+            original: word,
+            corrected,
+            from: wordFrom,
+            to: wordFrom + corrected.length,
+          };
+          lastCorrectionRef.current = record;
+          setAutocorrectFeedback(record);
+          return false;
+        },
       },
       handleKeyDown: (view, event) => {
         if (
@@ -349,10 +422,22 @@ export function RichTextEditor({
             const currentWord = view.state.doc.textBetween(last.from, last.to, "\n");
             if (currentWord === last.corrected) {
               event.preventDefault();
-              view.dispatch(view.state.tr.insertText(last.original, last.from, last.to));
               ignoredWordsRef.current = addIgnoredAutocorrectWord(last.original);
               lastCorrectionRef.current = null;
               setAutocorrectFeedback(null);
+              const marks = view.state.doc.resolve(last.to).marks();
+              const tr = view.state.tr.replaceWith(
+                last.from,
+                last.to,
+                view.state.schema.text(last.original, marks)
+              );
+              tr.setSelection(TextSelection.create(tr.doc, last.from + last.original.length + 1));
+              isApplyingAutocorrectRef.current = true;
+              try {
+                view.dispatch(tr);
+              } finally {
+                isApplyingAutocorrectRef.current = false;
+              }
               return true;
             }
           }
@@ -375,7 +460,7 @@ export function RichTextEditor({
               !view.state.schema.marks.code?.isInSet($from.marks())
             ) {
               const blockStart = $from.start();
-              const textInBlock = view.state.doc.textBetween(blockStart, from, "\n");
+              const textInBlock = view.state.doc.textBetween(blockStart, from, "\n", "\0");
               const match = textInBlock.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
               if (match) {
                 const word = match[1];
@@ -387,7 +472,18 @@ export function RichTextEditor({
                   capitalizeSentence: true,
                 });
                 if (corrected && corrected !== word) {
-                  view.dispatch(view.state.tr.insertText(corrected, wordFrom, from));
+                  const marks = $from.marks();
+                  const tr = view.state.tr.replaceWith(
+                    wordFrom,
+                    from,
+                    view.state.schema.text(corrected, marks)
+                  );
+                  isApplyingAutocorrectRef.current = true;
+                  try {
+                    view.dispatch(tr);
+                  } finally {
+                    isApplyingAutocorrectRef.current = false;
+                  }
                 }
               }
             }
@@ -398,6 +494,68 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor: ed }) => {
+      if (
+        autocorrectEnabledRef.current &&
+        !isApplyingAutocorrectRef.current &&
+        ed.state.selection.empty &&
+        !ed.isActive("codeBlock") &&
+        !ed.isActive("code")
+      ) {
+        const { $from } = ed.state.selection;
+        const blockStart = $from.start();
+        const textInBlock = ed.state.doc.textBetween(blockStart, $from.pos, "\n", "\0");
+        const lastChar = textInBlock.slice(-1);
+        if (textInBlock.length >= 2 && /^[\s.,;:!?)\]]$/.test(lastChar)) {
+          const prefix = textInBlock.slice(0, -1);
+          const match = prefix.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
+          if (match) {
+            const word = match[1];
+            const wordTo = $from.pos - 1;
+            const wordFrom = wordTo - word.length;
+            if (
+              wordFrom >= blockStart &&
+              ed.state.doc.textBetween(wordFrom, wordTo, "\n", "\0") === word
+            ) {
+              const textBeforeWord = prefix.slice(0, prefix.length - word.length);
+              const corrected = autocorrectSpanishWord(word, {
+                textBeforeWord,
+                ignoredWords: ignoredWordsRef.current,
+                capitalizeSentence: true,
+              });
+              if (corrected && corrected !== word) {
+                const storedMarks = ed.state.storedMarks;
+                const marks = ed.state.doc.resolve(wordTo).marks();
+                const tr = ed.state.tr.replaceWith(
+                  wordFrom,
+                  wordTo,
+                  ed.state.schema.text(corrected, marks)
+                );
+                tr.setSelection(TextSelection.create(tr.doc, wordFrom + corrected.length + 1));
+                if (storedMarks) {
+                  tr.setStoredMarks(storedMarks);
+                }
+                const record = {
+                  original: word,
+                  corrected,
+                  from: wordFrom,
+                  to: wordFrom + corrected.length,
+                };
+                lastCorrectionRef.current = record;
+                setAutocorrectFeedback(record);
+
+                isApplyingAutocorrectRef.current = true;
+                try {
+                  ed.view.dispatch(tr);
+                } finally {
+                  isApplyingAutocorrectRef.current = false;
+                }
+                return;
+              }
+            }
+          }
+        }
+      }
+
       const cleanHtml = sanitizeRichHtml(ed.getHTML());
       lastEmittedRef.current = cleanHtml;
       onChange(cleanHtml);

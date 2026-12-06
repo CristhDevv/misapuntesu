@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyAutocorrectAtEnd,
   applyAutocorrectToInputValue,
   autocorrectSpanishWord,
   preserveWordCase,
@@ -43,27 +44,37 @@ test("Unit - SpanishAutocorrect: interrogativos, contexto determinista y typos",
     "qué"
   );
 
-  // Contexto determinista de artículo vs verbo conjugado
+  // Sustantivos académicos promovidos y reglas deterministas
   assert.equal(
     autocorrectSpanishWord("calculo", { textBeforeWord: "el ", capitalizeSentence: false }),
     "cálculo"
-  );
-  assert.equal(
-    autocorrectSpanishWord("calculo", { textBeforeWord: "yo ", capitalizeSentence: false }),
-    null
   );
   assert.equal(
     autocorrectSpanishWord("formula", { textBeforeWord: "la ", capitalizeSentence: false }),
     "fórmula"
   );
   assert.equal(
-    autocorrectSpanishWord("formula", { textBeforeWord: "ella ", capitalizeSentence: false }),
-    null
-  );
-  assert.equal(
     autocorrectSpanishWord("limite", { textBeforeWord: "un ", capitalizeSentence: false }),
     "límite"
   );
+  for (const academic of [
+    ["linea", "línea"],
+    ["lineas", "líneas"],
+    ["coordinacion", "coordinación"],
+    ["cooperacion", "cooperación"],
+    ["numero", "número"],
+    ["titulo", "título"],
+    ["capitulo", "capítulo"],
+    ["formula", "fórmula"],
+    ["practica", "práctica"],
+    ["logica", "lógica"],
+    ["implicita", "implícita"],
+  ] as const) {
+    assert.equal(
+      autocorrectSpanishWord(academic[0], { textBeforeWord: "la ", capitalizeSentence: false }),
+      academic[1]
+    );
+  }
 
   // Typos frecuentes
   assert.equal(autocorrectSpanishWord("qeu", { capitalizeSentence: false }), "que");
@@ -81,7 +92,7 @@ test("Unit - SpanishAutocorrect: mayúsculas, protecciones y helper de inputs", 
   assert.equal(shouldCapitalizeSentenceStart("Final "), false);
 
   // Palabras ambiguas y contextos protegidos no se tocan
-  for (const safe of ["esta", "como", "el", "mas", "solo", "hacia"]) {
+  for (const safe of ["si", "esta", "como", "el", "mas", "que", "solo", "hacia"]) {
     assert.equal(
       autocorrectSpanishWord(safe, { textBeforeWord: "texto ", capitalizeSentence: false }),
       null
@@ -117,4 +128,20 @@ test("Unit - SpanishAutocorrect: mayúsculas, protecciones y helper de inputs", 
   const mid = applyAutocorrectToInputValue("La ecuacion, y ", 12);
   assert.equal(mid.nextValue, "La ecuación, y ");
   assert.equal(mid.nextCursor, 12);
+
+  // Espacio no separable (\u00A0) de Chrome / TipTap en negrita + fin de línea sin delimitador
+  const nbspLine = applyAutocorrectToInputValue("la linea\u00A0", 9);
+  assert.equal(nbspLine.nextValue, "la línea\u00A0");
+  assert.equal(nbspLine.nextCursor, 9);
+
+  const nbspCoord = applyAutocorrectToInputValue("coordinacion\u00A0", 13);
+  assert.equal(nbspCoord.nextValue, "Coordinación\u00A0");
+  assert.equal(nbspCoord.nextCursor, 13);
+
+  const endFix = applyAutocorrectAtEnd("la linea coordinacion");
+  assert.equal(endFix.nextText, "la linea coordinación");
+  assert.deepEqual(endFix.correction, {
+    original: "coordinacion",
+    corrected: "coordinación",
+  });
 });

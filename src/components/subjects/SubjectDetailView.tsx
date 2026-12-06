@@ -28,6 +28,8 @@ import {
   formatDueTime,
   formatGrade,
   getCountdownBadge,
+  parseCalendarDate,
+  toCalendarDateIso,
 } from "@/lib/utils";
 import {
   formatSessionDuration,
@@ -223,11 +225,13 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
   const [taskDueTime, setTaskDueTime] = useState("23:59");
   const [taskDescription, setTaskDescription] = useState("");
   const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
-  const [taskDueDate, setTaskDueDate] = useState(() => {
+  const [taskDueDate, setTaskDueDate] = useState("");
+
+  useEffect(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
-    return d.toISOString().slice(0, 10);
-  });
+    setTaskDueDate((prev) => prev || toCalendarDateIso(d));
+  }, []);
 
   // Modal Crear Corte
   const [isAddingGrade, setIsAddingGrade] = useState(false);
@@ -293,7 +297,8 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
         subjectId: subject.id,
         title: taskTitle.trim(),
         type: taskType,
-        dueDate: new Date(`${taskDueDate}T12:00:00`),
+        dueDate:
+          parseCalendarDate(taskDueDate || toCalendarDateIso(new Date())) ?? new Date(),
         dueTime: taskDueTime || "23:59",
         description: taskDescription.trim(),
         guideNoteId: taskGuideNoteId || null,
@@ -335,7 +340,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
   const examTasks = subject.tasks.filter((t) => isExamTaskType(t.type));
 
   const renderSubjectTaskRow = (task: SubjectDetailProps["subject"]["tasks"][number]) => {
-    const countdown = getCountdownBadge(task.dueDate);
+    const countdown = getCountdownBadge(task.dueDate, task.dueTime);
     const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
     let resourcesCount = 0;
     try {
@@ -394,6 +399,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
         </div>
 
         <span
+          suppressHydrationWarning
           className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
             countdown.isUrgent
               ? "bg-red-50 text-red-600 border border-red-200"

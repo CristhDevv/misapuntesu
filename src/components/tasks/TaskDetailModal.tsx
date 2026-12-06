@@ -17,7 +17,13 @@ import {
   Link2,
 } from "lucide-react";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
-import { formatDate, formatDueTime, getCountdownBadge } from "@/lib/utils";
+import {
+  formatDate,
+  formatDueTime,
+  getCountdownBadge,
+  parseCalendarDate,
+  toCalendarDateIso,
+} from "@/lib/utils";
 import { updateTaskAction, deleteTaskAction } from "@/server/actions";
 
 export interface TaskResourceItem {
@@ -93,8 +99,7 @@ export function TaskDetailModal({
     if (!task || !isOpen) return;
     setTitle(task.title);
     setType((task.type as TaskTypeKey) || "HOMEWORK");
-    const d = new Date(task.dueDate);
-    setDueDate(isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10));
+    setDueDate(toCalendarDateIso(task.dueDate));
     setDueTime(task.dueTime || "23:59");
     setDescription(task.description || "");
     setResources(parseResources(task.resourcesJson));
@@ -115,7 +120,7 @@ export function TaskDetailModal({
   if (!isOpen || !task) return null;
 
   const typeConfig = TASK_TYPES[type] || TASK_TYPES.HOMEWORK;
-  const countdown = getCountdownBadge(task.dueDate);
+  const countdown = getCountdownBadge(task.dueDate, task.dueTime);
   const guideNoteAttachments = parseResources(task.guideNote?.attachmentsJson);
   const filteredNotes = subjectNotes.filter(
     (n) => !n.subjectId || n.subjectId === task.subjectId
@@ -146,7 +151,7 @@ export function TaskDetailModal({
       const res = await updateTaskAction(task.id, {
         title: title.trim(),
         type,
-        dueDate: new Date(`${dueDate}T12:00:00`),
+        dueDate: parseCalendarDate(dueDate) ?? new Date(),
         dueTime: dueTime || "23:59",
         description: description.trim(),
         resourcesJson: JSON.stringify(resources),
@@ -206,6 +211,7 @@ export function TaskDetailModal({
                 </span>
               )}
               <span
+                suppressHydrationWarning
                 className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
                   countdown.isUrgent
                     ? "bg-red-50 text-red-600 border border-red-200"

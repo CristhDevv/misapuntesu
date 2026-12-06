@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AUTOCORRECT_CHANGED_EVENT,
   addIgnoredAutocorrectWord,
+  applyAutocorrectAtEnd,
   applyAutocorrectToInputValue,
   readAutocorrectEnabled,
   readIgnoredAutocorrectWords,
@@ -180,6 +181,23 @@ export function useSpanishAutocorrect() {
     [lastCorrection, ignoreWord]
   );
 
+  const createBlurHandler = useCallback(
+    <T extends HTMLInputElement | HTMLTextAreaElement>(setter: (next: string) => void) => {
+      return (e: React.FocusEvent<T>) => {
+        if (!enabledRef.current) return;
+        const currentVal = e.currentTarget.value;
+        const result = applyAutocorrectAtEnd(currentVal, {
+          ignoredWords: ignoredRef.current,
+          capitalizeSentence: true,
+        });
+        if (result.correction && result.nextText !== currentVal) {
+          setter(result.nextText);
+        }
+      };
+    },
+    []
+  );
+
   return {
     enabled,
     toggleEnabled,
@@ -188,5 +206,6 @@ export function useSpanishAutocorrect() {
     clearLastCorrection,
     createChangeHandler,
     createKeyDownHandler,
+    createBlurHandler,
   };
 }

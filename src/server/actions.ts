@@ -8,6 +8,7 @@ import {
   parseTagsJson,
 } from "@/lib/note-links";
 import { isHtmlContent, normalizeInlineLatexSymbols, sanitizeRichHtml } from "@/lib/rich-text";
+import { parseCalendarDate } from "@/lib/utils";
 import { generateMcpApiKey } from "@/lib/mcp-auth";
 import {
   subjectSchema,
@@ -2098,8 +2099,11 @@ export async function approveDetectedSessionTaskAction(
       };
     }
 
-    const defaultDue = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    const dueDate = override?.dueDate ? new Date(override.dueDate) : defaultDue;
+    const rawDefaultDue = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const defaultDue = parseCalendarDate(rawDefaultDue) ?? rawDefaultDue;
+    const dueDate = override?.dueDate
+      ? parseCalendarDate(override.dueDate) ?? new Date(override.dueDate)
+      : defaultDue;
 
     const createdTask = await prisma.taskAssignment.create({
       data: {

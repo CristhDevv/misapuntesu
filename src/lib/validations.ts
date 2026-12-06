@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FLASHCARD_BG_KEYS, FLASHCARD_PASTEL_KEYS } from "./flashcards";
+import { parseCalendarDate } from "./utils";
 
 // ============================================================================
 // CONSTANTES DE DISEÑO APPLE HIG
@@ -178,7 +179,7 @@ export const taskAssignmentSchema = z.object({
   subjectId: z.string().min(1),
   title: z.string().trim().min(1, "El título de la entrega es obligatorio"),
   type: z.enum(["EXAM", "HOMEWORK", "QUIZ", "READING"]).default("HOMEWORK"),
-  dueDate: z.coerce.date(),
+  dueDate: z.preprocess((val) => parseCalendarDate(val) ?? val, z.date()),
   dueTime: z
     .string()
     .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Formato HH:MM inválido")

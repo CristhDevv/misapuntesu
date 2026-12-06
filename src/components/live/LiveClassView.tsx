@@ -30,6 +30,7 @@ import {
   updateNotePageAction,
 } from "@/server/actions";
 import { TaskTypeKey } from "@/lib/validations";
+import { toCalendarDateIso } from "@/lib/utils";
 import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 
 type LiveTag = "normal" | "exam" | "question" | "definition";
@@ -202,10 +203,8 @@ export function LiveClassView({ note }: LiveClassViewProps) {
 
   // Inicializar fecha por defecto de entrega y soporte de voz en cliente
   useEffect(() => {
-    const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
-    setTaskDueDate(nextWeek);
+    const nextWeekDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    setTaskDueDate(toCalendarDateIso(nextWeekDate));
 
     const w = window as unknown as {
       SpeechRecognition?: unknown;

@@ -27,7 +27,14 @@ import {
 } from "lucide-react";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
-import { formatDate, formatDateFull, formatDueTime, getCountdownBadge } from "@/lib/utils";
+import {
+  formatDate,
+  formatDateFull,
+  formatDueTime,
+  getCountdownBadge,
+  parseCalendarDate,
+  toCalendarDateIso,
+} from "@/lib/utils";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 import { MASTERY_LEVELS, TASK_TYPES, TaskTypeKey, MasteryLevelKey } from "@/lib/validations";
 import {
@@ -188,11 +195,16 @@ export function TodayView({ data }: TodayViewProps) {
   const [taskTitle, setTaskTitle] = useState("");
   const [taskSubjectId, setTaskSubjectId] = useState(data.allSubjects[0]?.id || "");
   const [taskType, setTaskType] = useState<TaskTypeKey>("HOMEWORK");
-  const [taskDueDate, setTaskDueDate] = useState("2026-12-05");
+  const [taskDueDate, setTaskDueDate] = useState("");
   const [taskDueTime, setTaskDueTime] = useState("23:59");
   const [taskDescription, setTaskDescription] = useState("");
   const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
-  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
+  const { createChangeHandler, createKeyDownHandler, createBlurHandler } =
+    useSpanishAutocorrect();
+
+  useEffect(() => {
+    setTaskDueDate((prev) => prev || toCalendarDateIso(new Date()));
+  }, []);
 
   const handleGenerateBriefing = async () => {
     setIsBriefingLoading(true);
@@ -244,7 +256,8 @@ export function TodayView({ data }: TodayViewProps) {
         subjectId: taskSubjectId,
         title: taskTitle.trim(),
         type: taskType,
-        dueDate: new Date(`${taskDueDate}T12:00:00`),
+        dueDate:
+          parseCalendarDate(taskDueDate || toCalendarDateIso(new Date())) ?? new Date(),
         dueTime: taskDueTime || "23:59",
         description: taskDescription.trim(),
         guideNoteId: taskGuideNoteId || null,
@@ -625,7 +638,7 @@ export function TodayView({ data }: TodayViewProps) {
 
         const renderTaskCard = (task: TodayViewProps["data"]["upcomingTasks"][number]) => {
           const isCompleted = optimisticTasks[task.id] ?? task.isCompleted;
-          const countdown = getCountdownBadge(task.dueDate);
+          const countdown = getCountdownBadge(task.dueDate, task.dueTime);
           const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
           let resourcesCount = 0;
           try {
@@ -662,6 +675,7 @@ export function TodayView({ data }: TodayViewProps) {
                   </span>
 
                   <span
+                    suppressHydrationWarning
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                       countdown.isUrgent
                         ? "bg-red-50 text-red-600 border border-red-200"
@@ -953,6 +967,7 @@ export function TodayView({ data }: TodayViewProps) {
                   value={taskTitle}
                   onChange={createChangeHandler(taskTitle, setTaskTitle)}
                   onKeyDown={createKeyDownHandler(taskTitle, setTaskTitle)}
+                  onBlur={createBlurHandler(setTaskTitle)}
                   className="w-full px-3 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]"
                   required
                   autoFocus
@@ -1043,6 +1058,7 @@ export function TodayView({ data }: TodayViewProps) {
                   value={taskDescription}
                   onChange={createChangeHandler(taskDescription, setTaskDescription)}
                   onKeyDown={createKeyDownHandler(taskDescription, setTaskDescription)}
+                  onBlur={createBlurHandler(setTaskDescription)}
                   className="w-full px-3 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] resize-none"
                 />
               </div>
