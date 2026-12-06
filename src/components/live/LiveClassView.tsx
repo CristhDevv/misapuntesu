@@ -390,7 +390,7 @@ export function LiveClassView({ note }: LiveClassViewProps) {
     if (!SpeechRec) return;
 
     const rec = new SpeechRec();
-    rec.lang = "es-ES";
+    rec.lang = "es-CO";
     rec.continuous = true;
     rec.interimResults = false;
 

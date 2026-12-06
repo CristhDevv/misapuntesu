@@ -26,7 +26,7 @@ export default async function LiveClassIndexPage({
       select: { id: true, userId: true },
     });
     if (subject && (!subject.userId || subject.userId === user.id)) {
-      const dateLabel = new Date().toLocaleDateString("es-ES", {
+      const dateLabel = new Date().toLocaleDateString("es-CO", {
         day: "numeric",
         month: "short",
       });

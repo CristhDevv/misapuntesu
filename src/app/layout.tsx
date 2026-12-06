@@ -40,7 +40,7 @@ export default async function RootLayout({
 }) {
   const user = await getCurrentUser();
   return (
-    <html lang="es" className="h-full" suppressHydrationWarning>
+    <html lang="es-CO" className="h-full" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

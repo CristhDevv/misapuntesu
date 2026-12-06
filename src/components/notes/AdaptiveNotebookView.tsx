@@ -538,7 +538,7 @@ export function AdaptiveNotebookView({
 
   const formatAttemptDate = (d: Date | string) => {
     try {
-      return new Date(d).toLocaleDateString("es-ES", {
+      return new Date(d).toLocaleDateString("es-CO", {
         day: "numeric",
         month: "short",
         year: "numeric",

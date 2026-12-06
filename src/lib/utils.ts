@@ -82,7 +82,7 @@ export function formatDate(date: Date | string | null | undefined): string {
   const parts = extractCalendarDateParts(date);
   if (!parts) return "-";
   const localNoon = new Date(parts.year, parts.month - 1, parts.day, 12, 0, 0);
-  return new Intl.DateTimeFormat("es-ES", {
+  return new Intl.DateTimeFormat("es-CO", {
     day: "numeric",
     month: "short",
   }).format(localNoon);
@@ -93,7 +93,7 @@ export function formatDateFull(date: Date | string = new Date()): string {
   const target = parts
     ? new Date(parts.year, parts.month - 1, parts.day, 12, 0, 0)
     : new Date(date);
-  return new Intl.DateTimeFormat("es-ES", {
+  return new Intl.DateTimeFormat("es-CO", {
     weekday: "long",
     day: "numeric",
     month: "long",

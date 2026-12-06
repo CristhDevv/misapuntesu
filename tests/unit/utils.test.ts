@@ -23,8 +23,8 @@ test("Unit - Utils: formatDate, formatDateFull y calendario sin desplazamiento U
   assert.equal(formatDate(null), "-");
 
   // Medianoche UTC nunca retrocede al día anterior en UTC-5 (Bogotá)
-  assert.equal(formatDate("2026-12-06T00:00:00.000Z"), "6 dic");
-  assert.equal(formatDate(new Date("2026-12-06T00:00:00.000Z")), "6 dic");
+  assert.equal(formatDate("2026-12-06T00:00:00.000Z"), "6 de dic");
+  assert.equal(formatDate(new Date("2026-12-06T00:00:00.000Z")), "6 de dic");
   assert.equal(toCalendarDateIso("2026-12-06T00:00:00.000Z"), "2026-12-06");
   assert.equal(parseCalendarDate("2026-12-06")?.toISOString(), "2026-12-06T12:00:00.000Z");
 });

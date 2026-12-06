@@ -281,7 +281,7 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         class: `tiptap-editor-content ${minHeightClass} focus:outline-none`,
-        lang: "es",
+        lang: "es-CO",
         spellcheck: "true",
       },
       transformPastedText: (text) => normalizeInlineLatexSymbols(text),

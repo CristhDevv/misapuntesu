@@ -1502,7 +1502,7 @@ export async function startLiveClassAction(
     }
 
     const now = new Date();
-    const dateLabel = now.toLocaleDateString("es-ES", {
+    const dateLabel = now.toLocaleDateString("es-CO", {
       day: "numeric",
       month: "short",
     });

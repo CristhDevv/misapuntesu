@@ -177,8 +177,6 @@ const UNAMBIGUOUS_CORRECTIONS: Record<string, string> = {
   liquido: "líquido",
   critica: "crítica",
   critico: "crítico",
-  periodos: "períodos",
-  periodo: "período",
   regimen: "régimen",
   martir: "mártir",
   poster: "póster",

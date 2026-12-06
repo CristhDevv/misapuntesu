@@ -91,8 +91,8 @@ test("Unit - SpanishAutocorrect: mayúsculas, protecciones y helper de inputs", 
   assert.equal(shouldCapitalizeSentenceStart("Final de idea. "), true);
   assert.equal(shouldCapitalizeSentenceStart("Final "), false);
 
-  // Palabras ambiguas y contextos protegidos no se tocan
-  for (const safe of ["si", "esta", "como", "el", "mas", "que", "solo", "hacia"]) {
+  // Uso latinoamericano/colombiano: no forzar tildes peninsulares ni cambiar "video"/"periodo"
+  for (const safe of ["si", "esta", "como", "el", "mas", "que", "solo", "hacia", "video", "periodo"]) {
     assert.equal(
       autocorrectSpanishWord(safe, { textBeforeWord: "texto ", capitalizeSentence: false }),
       null
