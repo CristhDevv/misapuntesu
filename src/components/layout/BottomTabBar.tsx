@@ -48,19 +48,37 @@ const ICON_BY_ID: Record<MobileNavItemId, typeof Sparkles> = {
   grades: Calculator,
 };
 
+import { UiMode } from "@/lib/cohort";
+
 interface BottomTabBarProps {
   onOpenAISettings?: () => void;
   onLogout?: () => void;
-  user?: { name: string; email: string } | null;
+  user?: { name: string; email: string; uiMode?: string } | null;
   subjects?: Array<{ id: string; name: string; emoji: string; color: string }>;
+  uiMode?: UiMode;
 }
+
+const SIMPLE_MOBILE_TABS: Array<{
+  id: MobileNavItemId;
+  href: string;
+  label: string;
+}> = [
+  { id: "today", href: "/", label: "Hoy" },
+  { id: "subjects", href: "/subjects", label: "Materias" },
+  { id: "schedule", href: "/schedule", label: "Horario" },
+  { id: "grades", href: "/grades", label: "Notas" },
+];
 
 export function BottomTabBar({
   onOpenAISettings,
   onLogout,
   user = null,
   subjects = [],
+  uiMode,
 }: BottomTabBarProps) {
+  const effectiveUiMode: UiMode =
+    uiMode ?? (user?.uiMode === "SIMPLE" ? "SIMPLE" : "FULL");
+  const isSimpleMode = effectiveUiMode === "SIMPLE";
   const pathname = usePathname() || "/";
   const [pinnedIds, setPinnedIds] = useState<MobileNavItemId[]>([
     ...DEFAULT_PINNED_MOBILE_TABS,
@@ -102,11 +120,13 @@ export function BottomTabBar({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [moreOpen]);
 
-  const pinnedItems = pinnedIds.map((id) => getMobileNavItemById(id));
-  const overflowItems = getOverflowMobileNavItems(pinnedIds);
-  const isOverflowRouteActive = overflowItems.some((item) =>
-    isMobileNavItemActive(item.href, pathname)
-  );
+  const pinnedItems = isSimpleMode
+    ? SIMPLE_MOBILE_TABS
+    : pinnedIds.map((id) => getMobileNavItemById(id));
+  const overflowItems = isSimpleMode ? [] : getOverflowMobileNavItems(pinnedIds);
+  const isOverflowRouteActive =
+    !isSimpleMode &&
+    overflowItems.some((item) => isMobileNavItemActive(item.href, pathname));
 
   const openCustomizeMode = () => {
     setDraftIds([...pinnedIds]);
@@ -149,7 +169,7 @@ export function BottomTabBar({
                   if (tab.href !== pathname) setPendingHref(tab.href);
                 }}
                 data-testid={`mobile-tab-${tab.id}`}
-                className={`flex-1 flex flex-col items-center justify-center py-1 transition-all active:scale-90 ${
+                className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 transition-all active:scale-90 ${
                   active ? "text-[#007AFF]" : "text-[#8E8E93] hover:text-[#1C1C1E]"
                 }`}
               >
@@ -169,36 +189,38 @@ export function BottomTabBar({
             );
           })}
 
-          <button
-            type="button"
-            onClick={() => setMoreOpen((prev) => !prev)}
-            data-testid="mobile-more-tab"
-            aria-expanded={moreOpen}
-            aria-label="Más secciones y personalización"
-            className={`flex-1 flex flex-col items-center justify-center py-1 transition-all active:scale-95 ${
-              moreOpen || isOverflowRouteActive
-                ? "text-[#007AFF]"
-                : "text-[#8E8E93] hover:text-[#1C1C1E]"
-            }`}
-          >
-            <MoreHorizontal
-              className={`w-6 h-6 transition-transform ${
-                moreOpen || isOverflowRouteActive ? "scale-105 stroke-[2.2]" : "stroke-[1.7]"
-              }`}
-            />
-            <span
-              className={`text-[10px] mt-0.5 tracking-tight ${
-                moreOpen || isOverflowRouteActive ? "font-semibold" : "font-normal"
+          {!isSimpleMode && (
+            <button
+              type="button"
+              onClick={() => setMoreOpen((prev) => !prev)}
+              data-testid="mobile-more-tab"
+              aria-expanded={moreOpen}
+              aria-label="Más secciones y personalización"
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 transition-all active:scale-95 ${
+                moreOpen || isOverflowRouteActive
+                  ? "text-[#007AFF]"
+                  : "text-[#8E8E93] hover:text-[#1C1C1E]"
               }`}
             >
-              Más
-            </span>
-          </button>
+              <MoreHorizontal
+                className={`w-6 h-6 transition-transform ${
+                  moreOpen || isOverflowRouteActive ? "scale-105 stroke-[2.2]" : "stroke-[1.7]"
+                }`}
+              />
+              <span
+                className={`text-[10px] mt-0.5 tracking-tight ${
+                  moreOpen || isOverflowRouteActive ? "font-semibold" : "font-normal"
+                }`}
+              >
+                Más
+              </span>
+            </button>
+          )}
         </div>
       </nav>
 
       {/* Hoja Deslizable iOS "Más" + Personalización de Pestañas */}
-      {moreOpen && (
+      {!isSimpleMode && moreOpen && (
         <div
           className="md:hidden fixed inset-0 z-50 flex flex-col justify-end"
           role="dialog"

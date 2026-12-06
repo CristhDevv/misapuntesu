@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Sparkles, PanelLeftOpen } from "lucide-react";
+import { Search, Sparkles, PanelLeftOpen, SlidersHorizontal } from "lucide-react";
 import { logoutUserAction } from "@/server/actions";
+import { setUserUiModeAction } from "@/server/cohort-actions";
+import type { UiMode } from "@/lib/cohort";
 import { BottomTabBar } from "./BottomTabBar";
 import { DesktopSidebar } from "./DesktopSidebar";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
@@ -76,12 +78,46 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
   const isPublicView =
     pathname === "/login" ||
     pathname === "/register" ||
+    (Boolean(pathname?.startsWith("/join")) && !user) ||
     (pathname === "/" && !user);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [uiMode, setUiMode] = useState<UiMode>("FULL");
+  const isSimpleMode = uiMode === "SIMPLE";
+
+  useEffect(() => {
+    try {
+      const savedMode = localStorage.getItem("misapuntesu_ui_mode");
+      if (savedMode === "SIMPLE" || savedMode === "FULL") {
+        setUiMode(savedMode);
+      }
+    } catch {}
+
+    const handleUiModeChanged = (e: Event) => {
+      const next = (e as CustomEvent<UiMode>).detail;
+      if (next === "SIMPLE" || next === "FULL") {
+        setUiMode(next);
+      }
+    };
+    window.addEventListener("misapuntesu:uimode-changed", handleUiModeChanged);
+    return () => {
+      window.removeEventListener("misapuntesu:uimode-changed", handleUiModeChanged);
+    };
+  }, []);
+
+  const handleToggleUiMode = async () => {
+    const nextMode: UiMode = uiMode === "SIMPLE" ? "FULL" : "SIMPLE";
+    setUiMode(nextMode);
+    try {
+      localStorage.setItem("misapuntesu_ui_mode", nextMode);
+    } catch {}
+    window.dispatchEvent(new CustomEvent("misapuntesu:uimode-changed", { detail: nextMode }));
+    await setUserUiModeAction(nextMode);
+    router.refresh();
+  };
 
   const updateSidebarCollapsed = (next: boolean) => {
     setSidebarCollapsed(next);
@@ -177,6 +213,8 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
           onOpenCopilot={() => setCopilotOpen(true)}
           onOpenAISettings={() => setAiSettingsOpen(true)}
           onCollapse={() => updateSidebarCollapsed(true)}
+          onToggleUiMode={handleToggleUiMode}
+          uiMode={uiMode}
           subjects={subjects}
           user={user}
         />
@@ -212,22 +250,39 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
             </Link>
 
             <div className="flex items-center gap-1 shrink-0">
-              <PomodoroWidget />
-              <ThemeToggle variant="icon" />
-              <button
-                onClick={() => setCopilotOpen(true)}
-                className="p-2 rounded-full text-indigo-600 hover:bg-black/5 transition-transform active:scale-90"
-                title="Copiloto Gemini AI (⌘J)"
-              >
-                <Sparkles className="w-5 h-5 text-indigo-600" />
-              </button>
-              <button
-                onClick={() => setSearchOpen(true)}
-                className="p-2 rounded-full text-[#1C1C1E] hover:bg-black/5 transition-transform active:scale-90"
-                title="Buscar (Spotlight ⌘K)"
-              >
-                <Search className="w-5 h-5" />
-              </button>
+              {isSimpleMode ? (
+                <>
+                  <ThemeToggle variant="icon" />
+                  <button
+                    type="button"
+                    onClick={handleToggleUiMode}
+                    data-testid="mobile-header-toggle-uimode"
+                    className="min-h-[36px] px-2.5 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Completo</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <PomodoroWidget />
+                  <ThemeToggle variant="icon" />
+                  <button
+                    onClick={() => setCopilotOpen(true)}
+                    className="p-2 rounded-full text-indigo-600 hover:bg-black/5 transition-transform active:scale-90"
+                    title="Copiloto Gemini AI (⌘J)"
+                  >
+                    <Sparkles className="w-5 h-5 text-indigo-600" />
+                  </button>
+                  <button
+                    onClick={() => setSearchOpen(true)}
+                    className="p-2 rounded-full text-[#1C1C1E] hover:bg-black/5 transition-transform active:scale-90"
+                    title="Buscar (Spotlight ⌘K)"
+                  >
+                    <Search className="w-5 h-5" />
+                  </button>
+                </>
+              )}
             </div>
           </header>
         )}
@@ -253,6 +308,7 @@ export function AppleAppShell({ children, subjects = [], user = null }: AppleApp
           onLogout={handleMobileLogout}
           user={user}
           subjects={subjects}
+          uiMode={uiMode}
         />
       )}
 

@@ -11,6 +11,21 @@ async function resolveScopeUserId(explicitUserId?: string): Promise<string | nul
   return user?.id ?? null;
 }
 
+async function getUserCohortIds(userId: string | null): Promise<string[]> {
+  if (!userId) return [];
+  const memberships = await prisma.cohortMember.findMany({
+    where: { userId },
+    select: { cohortId: true },
+  });
+  return memberships.map((m) => m.cohortId);
+}
+
+function buildSubjectAccessWhere(userId: string | null, cohortIds: string[]) {
+  if (!userId) return {};
+  if (cohortIds.length === 0) return { userId };
+  return { OR: [{ userId }, { cohortId: { in: cohortIds } }] };
+}
+
 // ============================================================================
 // 1. PANTALLA "HOY" (RESUMEN INTELIGENTE DEL DÍA)
 // ============================================================================
@@ -204,7 +219,13 @@ export async function getTodayOverview(explicitUserId?: string) {
 
 export async function getScheduleWeekly(explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
-  const userScope = userId ? { userId } : {};
+  const cohortIds = await getUserCohortIds(userId);
+  const scheduleScope = !userId
+    ? {}
+    : cohortIds.length > 0
+      ? { OR: [{ userId }, { cohortId: { in: cohortIds } }] }
+      : { userId };
+  const subjectScope = buildSubjectAccessWhere(userId, cohortIds);
 
   const now = new Date();
   let dayOfWeek = now.getDay();
@@ -213,7 +234,7 @@ export async function getScheduleWeekly(explicitUserId?: string) {
 
   const [schedulesRaw, subjects] = await Promise.all([
     prisma.scheduleBlock.findMany({
-      where: userScope,
+      where: scheduleScope,
       orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
       include: {
         subject: {
@@ -234,7 +255,7 @@ export async function getScheduleWeekly(explicitUserId?: string) {
     }),
 
     prisma.subject.findMany({
-      where: userScope,
+      where: subjectScope,
       select: { id: true, name: true, emoji: true, color: true, defaultRoom: true },
       orderBy: { name: "asc" },
     }),
@@ -255,13 +276,21 @@ export async function getScheduleWeekly(explicitUserId?: string) {
 
 export async function getSubjectsList(explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const subjects = await prisma.subject.findMany({
-    where: userId ? { userId } : {},
+    where: buildSubjectAccessWhere(userId, cohortIds),
     orderBy: { name: "asc" },
     include: {
-      grades: true,
+      grades: {
+        select: {
+          id: true,
+          userId: true,
+          weightPercent: true,
+          score: true,
+        },
+      },
       notes: {
-        select: { masteryLevel: true },
+        select: { id: true, userId: true, masteryLevel: true },
       },
       _count: {
         select: {
@@ -274,7 +303,17 @@ export async function getSubjectsList(explicitUserId?: string) {
   });
 
   return subjects.map((sub) => {
-    const gradedItems = sub.grades.filter((g) => g.score !== null);
+    const isSharedCohort = Boolean(sub.cohortId);
+    const visibleGrades =
+      userId && isSharedCohort
+        ? sub.grades.filter((g) => g.userId === userId)
+        : sub.grades;
+    const visibleNotes =
+      userId && isSharedCohort
+        ? sub.notes.filter((n) => n.userId === userId)
+        : sub.notes;
+
+    const gradedItems = visibleGrades.filter((g) => g.score !== null);
     const totalCompletedWeight = gradedItems.reduce((acc, g) => acc + g.weightPercent, 0);
     const accumulatedScore = gradedItems.reduce(
       (acc, g) => acc + (g.score! * g.weightPercent) / 100,
@@ -283,11 +322,17 @@ export async function getSubjectsList(explicitUserId?: string) {
     const currentAverage =
       totalCompletedWeight > 0 ? (accumulatedScore / totalCompletedWeight) * 100 : 0;
 
-    const hardCount = sub.notes.filter((n) => n.masteryLevel === "RED").length;
-    const readyCount = sub.notes.filter((n) => n.masteryLevel === "GREEN").length;
+    const hardCount = visibleNotes.filter((n) => n.masteryLevel === "RED").length;
+    const readyCount = visibleNotes.filter((n) => n.masteryLevel === "GREEN").length;
 
     return {
       ...sub,
+      grades: visibleGrades,
+      notes: visibleNotes,
+      _count: {
+        ...sub._count,
+        notes: visibleNotes.length,
+      },
       currentAverage: Number(currentAverage.toFixed(2)),
       accumulatedScore: Number(accumulatedScore.toFixed(2)),
       completedWeight: totalCompletedWeight,
@@ -299,6 +344,7 @@ export async function getSubjectsList(explicitUserId?: string) {
 
 export async function getSubjectDetail(id: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const subject = await prisma.subject.findUnique({
     where: { id },
     include: {
@@ -317,6 +363,12 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
           guideNote: {
             select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
           },
+          studentProgress: userId
+            ? {
+                where: { userId },
+                take: 1,
+              }
+            : false,
         },
       },
       schedules: {
@@ -345,11 +397,52 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
   });
 
   if (!subject) return null;
-  if (userId && subject.userId !== userId) return null;
+  if (userId) {
+    const isOwner = subject.userId === userId;
+    const isCohortMember = subject.cohortId ? cohortIds.includes(subject.cohortId) : false;
+    if (!isOwner && !isCohortMember) return null;
+  }
+
+  const isSharedCohort = Boolean(subject.cohortId);
+  const scopedNotes =
+    userId && isSharedCohort
+      ? subject.notes.filter((n) => n.userId === userId)
+      : subject.notes;
+  const scopedGrades =
+    userId && isSharedCohort
+      ? subject.grades.filter((g) => g.userId === userId)
+      : subject.grades;
+  const scopedErrorLogs =
+    userId && isSharedCohort
+      ? subject.errorLogs.filter((e) => e.userId === userId)
+      : subject.errorLogs;
+  const scopedSessions =
+    userId && isSharedCohort
+      ? subject.sessions.filter((s) => s.userId === userId)
+      : subject.sessions;
+  const scopedTasks = subject.tasks.map((t) => {
+    const progress = Array.isArray(t.studentProgress) ? t.studentProgress[0] : undefined;
+    const isCompleted = t.cohortId
+      ? Boolean(progress?.isCompleted)
+      : progress
+        ? progress.isCompleted
+        : t.isCompleted;
+    return {
+      ...t,
+      isCompleted,
+    };
+  });
 
   const effectiveUserId = userId ?? subject.userId;
   const allUserNotesRaw = await prisma.notePage.findMany({
-    where: effectiveUserId ? { subject: { userId: effectiveUserId } } : {},
+    where: effectiveUserId
+      ? {
+          OR: [
+            { userId: effectiveUserId },
+            { userId: null, subject: { userId: effectiveUserId } },
+          ],
+        }
+      : {},
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,
@@ -375,7 +468,7 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
     links: extractWikiLinks(combineNoteFieldsForLinks(n)).map((l) => l.toLowerCase()),
   }));
 
-  const notesWithBacklinks = subject.notes.map((n) => {
+  const notesWithBacklinks = scopedNotes.map((n) => {
     const targetTitle = n.title.trim().toLowerCase();
     const backlinks = noteLinksMap
       .filter((other) => other.id !== n.id && other.links.includes(targetTitle))
@@ -398,7 +491,7 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
     subject: n.subject,
   }));
 
-  const gradedItems = subject.grades.filter((g) => g.score !== null);
+  const gradedItems = scopedGrades.filter((g) => g.score !== null);
   const totalCompletedWeight = gradedItems.reduce((acc, g) => acc + g.weightPercent, 0);
   const accumulatedScore = gradedItems.reduce(
     (acc, g) => acc + (g.score! * g.weightPercent) / 100,
@@ -408,6 +501,10 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
   return {
     ...subject,
     notes: notesWithBacklinks,
+    tasks: scopedTasks,
+    grades: scopedGrades,
+    errorLogs: scopedErrorLogs,
+    sessions: scopedSessions,
     allUserNotes,
     accumulatedScore: Number(accumulatedScore.toFixed(2)),
     completedWeight: totalCompletedWeight,
@@ -416,6 +513,7 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
 
 export async function getNoteById(id: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const note = await prisma.notePage.findUnique({
     where: { id },
     include: {
@@ -423,6 +521,7 @@ export async function getNoteById(id: string, explicitUserId?: string) {
         select: {
           id: true,
           userId: true,
+          cohortId: true,
           name: true,
           emoji: true,
           color: true,
@@ -435,11 +534,26 @@ export async function getNoteById(id: string, explicitUserId?: string) {
     },
   });
   if (!note) return null;
-  if (userId && note.subject.userId !== userId) return null;
+  if (userId) {
+    if (note.subject.cohortId) {
+      if (!cohortIds.includes(note.subject.cohortId) || note.userId !== userId) {
+        return null;
+      }
+    } else if (note.subject.userId !== userId) {
+      return null;
+    }
+  }
 
   const effectiveNoteUserId = userId ?? note.subject.userId;
   const allUserNotesRaw = await prisma.notePage.findMany({
-    where: effectiveNoteUserId ? { subject: { userId: effectiveNoteUserId } } : {},
+    where: effectiveNoteUserId
+      ? {
+          OR: [
+            { userId: effectiveNoteUserId },
+            { userId: null, subject: { userId: effectiveNoteUserId } },
+          ],
+        }
+      : {},
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,
@@ -516,8 +630,9 @@ export interface SubjectGradeCalculation {
 
 export async function getGradesOverview(explicitUserId?: string): Promise<SubjectGradeCalculation[]> {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const subjects = await prisma.subject.findMany({
-    where: userId ? { userId } : {},
+    where: buildSubjectAccessWhere(userId, cohortIds),
     orderBy: { name: "asc" },
     include: {
       grades: {
@@ -543,7 +658,11 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
   });
 
   return subjects.map((sub) => {
-    const graded = sub.grades.filter((g) => g.score !== null);
+    const scopedGrades =
+      userId && sub.cohortId
+        ? sub.grades.filter((g) => g.userId === userId)
+        : sub.grades;
+    const graded = scopedGrades.filter((g) => g.score !== null);
     const completedWeight = graded.reduce((acc, g) => acc + g.weightPercent, 0);
     const remainingWeight = Math.max(0, 100 - completedWeight);
 
@@ -608,7 +727,7 @@ export async function getGradesOverview(explicitUserId?: string): Promise<Subjec
       statusType,
       statusBadge,
       statusMessage,
-      grades: sub.grades,
+      grades: scopedGrades,
     };
   });
 }

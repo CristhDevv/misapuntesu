@@ -24,9 +24,14 @@ import {
   AlertTriangle,
   ClipboardList,
   Layers,
+  Users,
+  SlidersHorizontal,
 } from "lucide-react";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
+import { CohortManagerModal } from "@/components/cohort/CohortManagerModal";
+import type { CohortManagementData } from "@/server/cohort-queries";
+import { setUserUiModeAction } from "@/server/cohort-actions";
 import {
   formatDate,
   formatDateFull,
@@ -168,9 +173,10 @@ interface TodayViewProps {
       dueToday: number;
     };
   };
+  cohortManagementData?: CohortManagementData | null;
 }
 
-export function TodayView({ data }: TodayViewProps) {
+export function TodayView({ data, cohortManagementData = null }: TodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -181,9 +187,32 @@ export function TodayView({ data }: TodayViewProps) {
 
   // Bitácora rápida de errores y detalle de tarea
   const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
+  const [isCohortManagerOpen, setIsCohortManagerOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
   const [optimisticTasks, setOptimisticTasks] = useState<Record<string, boolean>>({});
   const [optimisticHabits, setOptimisticHabits] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("misapuntesu_ui_mode", "FULL");
+    } catch {}
+    window.dispatchEvent(new CustomEvent("misapuntesu:uimode-changed", { detail: "FULL" }));
+  }, []);
+
+  const handleSwitchToSimpleMode = () => {
+    startTransition(async () => {
+      const res = await setUserUiModeAction("SIMPLE");
+      if (res.success) {
+        try {
+          localStorage.setItem("misapuntesu_ui_mode", "SIMPLE");
+        } catch {}
+        window.dispatchEvent(
+          new CustomEvent("misapuntesu:uimode-changed", { detail: "SIMPLE" })
+        );
+        router.refresh();
+      }
+    });
+  };
 
   useEffect(() => {
     setOptimisticTasks({});
@@ -310,8 +339,31 @@ export function TodayView({ data }: TodayViewProps) {
           </h1>
         </div>
 
-        {/* Botones de Cabecera: Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
+        {/* Botones de Cabecera: Grupo + Modo Sencillo + Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsCohortManagerOpen(true)}
+            data-testid="open-cohort-manager-btn"
+            className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
+            title="Crear o gestionar tu grupo de carrera"
+          >
+            <Users className="w-3.5 h-3.5 text-[#007AFF]" />
+            <span>{cohortManagementData ? "Mi grupo" : "Grupo"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSwitchToSimpleMode}
+            disabled={isPending}
+            data-testid="switch-to-simple-mode-btn"
+            className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
+            title="Cambiar a Modo Sencillo (¿Qué hago hoy?)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#007AFF]" />
+            <span>Modo Sencillo</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setIsQuickErrorOpen(true)}
@@ -1101,6 +1153,12 @@ export function TodayView({ data }: TodayViewProps) {
         isOpen={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
         subjectNotes={data.subjectNotesOptions || []}
+      />
+
+      <CohortManagerModal
+        isOpen={isCohortManagerOpen}
+        onClose={() => setIsCohortManagerOpen(false)}
+        managementData={cohortManagementData}
       />
 
       {data.allSubjects.length > 0 && (

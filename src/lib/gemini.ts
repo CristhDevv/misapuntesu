@@ -845,3 +845,68 @@ Devuelve EXCLUSIVAMENTE un arreglo JSON válido (sin texto ni bloques markdown e
     return buildFallback();
   }
 }
+
+// ============================================================================
+// 8. TUTOR ANTI-DESERCIÓN ("ME ENREDÉ / EXPLÍCAMELO FÁCIL")
+// ============================================================================
+
+export interface ExplainTaskSimplyInput {
+  taskTitle: string;
+  subjectName: string;
+  taskType?: string | null;
+  description?: string | null;
+  steps?: Array<{ title: string; done?: boolean } | string> | null;
+  question?: string | null;
+}
+
+/**
+ * Explica una tarea o entrega paso a paso en español colombiano cercano (es-CO),
+ * usando gemini-3.5-flash vía generateContentResilient y fallback a GEMINI_API_KEY del servidor.
+ */
+export async function explainTaskSimplyWithGemini(
+  input: ExplainTaskSimplyInput
+): Promise<string> {
+  const title = input.taskTitle.trim();
+  const subject = input.subjectName.trim() || "tu materia";
+  const description = input.description?.trim() || "";
+  const question = input.question?.trim() || "";
+
+  const normalizedSteps = (input.steps || [])
+    .map((s) => (typeof s === "string" ? s.trim() : s?.title?.trim() || ""))
+    .filter(Boolean);
+
+  const stepsBlock =
+    normalizedSteps.length > 0
+      ? `Pasos actuales de la actividad:\n${normalizedSteps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`
+      : "No hay pasos detallados todavía.";
+
+  const prompt = `Eres un tutor colombiano paciente, cercano y muy claro (español de Colombia, es-CO; tutea con calidez, jamás uses "vosotros" ni lenguaje robótico o demasiado técnico).
+Un estudiante se enredó con una actividad y necesita entenderla sin estrés para poder avanzar hoy mismo.
+
+Datos de la actividad:
+- Materia: ${subject}
+- Título: ${title}
+${input.taskType ? `- Tipo: ${input.taskType}` : ""}
+${description ? `- Descripción o instrucciones: ${description}` : ""}
+- ${stepsBlock}
+${question ? `- Duda específica del estudiante ("¿En qué te enredaste?"): "${question}"` : "- El estudiante no escribió una duda específica; necesita que le destrabes el tema desde cero."}
+
+Responde en Markdown limpio y bien estructurado, con exactamente estas 4 secciones (usa los encabezados tal cual):
+
+### 1. Explicación en palabras simples
+Explica de qué trata esta actividad sin tecnicismos, como si se lo contaras a un compañero en un café. Si hubo una duda específica, respóndela directamente aquí primero.
+
+### 2. Ejemplo de la vida real
+Da un ejemplo cotidiano en Colombia (compras, transporte, cocina, celular, música, etc.) que haga obvio el concepto o lo que hay que hacer.
+
+### 3. Guía paso a paso para resolverlo hoy
+Dale una ruta concreta de 3 a 5 pasos cortos y accionables para que pueda empezar en los próximos 10 minutos sin abrumarse.
+
+### 4. 2 ejercicios prácticos cortos
+Propón 2 mini-ejercicios rápidos relacionados con el tema para que practique y no se quede solo en la teoría. Para cada ejercicio incluye:
+- El enunciado corto.
+- **Pista:** una ayuda breve.
+- **Respuesta para verificar:** la solución clara al final para que el estudiante compruebe si lo hizo bien.`;
+
+  return generateContentResilient(prompt, "gemini-3.5-flash");
+}

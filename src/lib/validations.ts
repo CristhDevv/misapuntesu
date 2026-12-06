@@ -320,6 +320,7 @@ export const registerSchema = z.object({
     .max(100, "La contraseña es demasiado larga"),
   career: z.string().trim().max(100).optional().nullable(),
   semester: z.string().trim().max(40).optional().nullable(),
+  inviteCode: z.string().trim().max(32).optional().nullable(),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
@@ -383,3 +384,55 @@ export const flashcardItemUpdateSchema = z.object({
 });
 
 export const flashcardReviewRatingSchema = z.enum(["again", "hard", "good", "easy"]);
+
+// ============================================================================
+// GRUPOS DE CARRERA (COHORTES) Y MODO SENCILLO
+// ============================================================================
+
+export const COHORT_ROLES = ["MONITOR", "CO_MONITOR", "STUDENT"] as const;
+export const UI_MODES = ["SIMPLE", "FULL"] as const;
+
+export const cohortCreateSchema = z.object({
+  name: z.string().trim().min(2, "El nombre del grupo es obligatorio").max(120),
+  description: z.string().trim().max(400).optional().nullable(),
+});
+
+export const cohortJoinSchema = z.object({
+  inviteCode: z.string().trim().min(3, "Ingresa un código de invitación válido").max(32),
+});
+
+export const cohortMemberRoleSchema = z.object({
+  cohortId: z.string().min(1),
+  targetUserId: z.string().min(1),
+  role: z.enum(["CO_MONITOR", "STUDENT"]),
+});
+
+export const cohortAnnouncementSchema = z.object({
+  cohortId: z.string().min(1),
+  title: z.string().trim().min(2, "El título del aviso es obligatorio").max(160),
+  body: z.string().trim().min(2, "El mensaje del aviso es obligatorio").max(2000),
+  isPinned: z.boolean().default(true),
+});
+
+export const cohortSubjectSchema = subjectSchema.extend({
+  cohortId: z.string().min(1),
+});
+
+export const cohortScheduleBlockSchema = scheduleBlockSchema.extend({
+  cohortId: z.string().min(1),
+});
+
+export const cohortTaskSchema = taskAssignmentSchema.extend({
+  cohortId: z.string().min(1),
+  taskId: z.string().optional(),
+  steps: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        title: z.string().trim().min(1).max(240),
+      })
+    )
+    .optional(),
+  stepsJson: z.string().optional(),
+  estimatedMinutes: z.coerce.number().int().min(1).max(600).optional().nullable(),
+});

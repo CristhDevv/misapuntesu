@@ -13,19 +13,32 @@ import {
   Lock,
   Mail,
   User,
+  Users,
   GraduationCap,
 } from "lucide-react";
 import { loginUserAction, registerUserAction } from "@/server/actions";
+import { joinCohortByCodeAction } from "@/server/cohort-actions";
+import { normalizeInviteCode } from "@/lib/cohort";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 interface AuthViewProps {
   initialMode?: "login" | "register";
+  initialInviteCode?: string;
+  cohortPreviewName?: string | null;
+  cohortPreviewDescription?: string | null;
 }
 
-export function AuthView({ initialMode = "login" }: AuthViewProps) {
+export function AuthView({
+  initialMode = "login",
+  initialInviteCode,
+  cohortPreviewName,
+  cohortPreviewDescription,
+}: AuthViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect") || "/";
+  const urlInvite = searchParams.get("invite") || "";
+  const preboundInvite = normalizeInviteCode(initialInviteCode || urlInvite || "");
 
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [name, setName] = useState("");
@@ -33,6 +46,7 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
   const [password, setPassword] = useState("");
   const [career, setCareer] = useState("");
   const [semester, setSemester] = useState("");
+  const [inviteCode, setInviteCode] = useState(preboundInvite);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -60,12 +74,17 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
         return;
       }
 
+      const normalizedCode = normalizeInviteCode(inviteCode);
+      if (normalizedCode) {
+        await joinCohortByCodeAction(normalizedCode);
+      }
+
       const safeRedirect =
         redirectTarget.startsWith("/") && !redirectTarget.startsWith("//")
           ? redirectTarget
           : "/";
 
-      router.push(safeRedirect);
+      router.push(normalizedCode ? "/" : safeRedirect);
       router.refresh();
     } catch {
       setError("Ocurrió un error inesperado al conectar con el servidor.");
@@ -165,13 +184,40 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
             </div>
 
             <div className="mb-5">
+              {(cohortPreviewName || preboundInvite) && (
+                <div className="mb-4 rounded-2xl bg-[#007AFF]/8 border border-[#007AFF]/20 p-3.5 flex items-start gap-3">
+                  <span className="w-9 h-9 rounded-xl bg-[#007AFF] text-white flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#007AFF] uppercase tracking-wide">
+                      Invitación a grupo de estudio
+                    </p>
+                    <p className="text-sm font-semibold text-[#1C1C1E] mt-0.5">
+                      {cohortPreviewName
+                        ? `Te invitaron a unirte a "${cohortPreviewName}"`
+                        : `Código de grupo: ${preboundInvite}`}
+                    </p>
+                    {cohortPreviewDescription ? (
+                      <p className="text-xs text-[#636366] mt-0.5 line-clamp-2">
+                        {cohortPreviewDescription}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-[#636366] mt-0.5">
+                        Crea tu cuenta en segundos (sin confirmar correo) y entra directo en Modo Sencillo.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <h1 className="text-2xl font-bold tracking-tight">
                 {mode === "login" ? "Bienvenido de nuevo" : "Crea tu cuenta estudiantil"}
               </h1>
               <p className="text-sm text-[#636366] mt-1">
                 {mode === "login"
                   ? "Ingresa con tu correo y contraseña para abrir tus cuadernos."
-                  : "Configura tu espacio universitario en segundos."}
+                  : "Configura tu espacio universitario en segundos, sin confirmar correo."}
               </p>
             </div>
 
@@ -298,6 +344,28 @@ export function AuthView({ initialMode = "login" }: AuthViewProps) {
                       onChange={(e) => setSemester(e.target.value)}
                       placeholder="Ej. 5° Semestre"
                       className="w-full min-h-[44px] px-4 rounded-2xl bg-[#F2F2F7] border border-transparent focus:border-[#007AFF] focus:bg-white outline-none text-sm transition-all"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {mode === "register" && (
+                <div>
+                  <label
+                    htmlFor="auth-invite"
+                    className="block text-xs font-semibold text-[#3A3A3C] mb-1.5"
+                  >
+                    Código de invitación de grupo (opcional)
+                  </label>
+                  <div className="relative">
+                    <Users className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="auth-invite"
+                      type="text"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                      placeholder="Ej. SIS2026"
+                      className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-[#F2F2F7] border border-transparent focus:border-[#007AFF] focus:bg-white outline-none text-sm uppercase tracking-wide transition-all"
                     />
                   </div>
                 </div>

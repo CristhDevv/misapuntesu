@@ -19,23 +19,32 @@ model User {
   passwordHash String
   career       String?          // Carrera universitaria (opcional)
   semester     String?          // Semestre actual (opcional)
+  uiMode       String           @default("FULL") // "SIMPLE" | "FULL"
+  activeCohortId String?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
   sessions             UserSession[]
   subjects             Subject[]
   scheduleBlocks       ScheduleBlock[]
+  notePages            NotePage[]
+  gradeItems           GradeItem[]
   libraryBooks         LibraryBook[]
   bookHighlights       BookHighlight[]
   bookBookmarks        BookBookmark[]
   bookReadingSessions  BookReadingSession[]
   aiNotifications      AINotification[]
-  aiSettings      AISettings?
-  errorLogs       ErrorLog[]
-  mcpApiKeys      McpApiKey[]
-  classSessions   ClassSession[]
-  flashcardDecks  FlashcardDeck[]
-  flashcardItems  FlashcardItem[]
+  aiSettings           AISettings?
+  errorLogs            ErrorLog[]
+  mcpApiKeys           McpApiKey[]
+  classSessions        ClassSession[]
+  flashcardDecks       FlashcardDeck[]
+  flashcardItems       FlashcardItem[]
+  cohortMemberships    CohortMember[]
+  createdCohorts       CohortGroup[]
+  cohortAnnouncements  CohortAnnouncement[]
+  taskProgress         StudentTaskProgress[]
+  tutorUsageLogs       TutorUsageLog[]
 
   @@map("users")
 }
@@ -59,6 +68,8 @@ model Subject {
   id           String            @id @default(cuid())
   userId       String?
   user         User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohortId     String?
+  cohort       CohortGroup?      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   name         String            // ej. "Cálculo I", "Fundamentos de Diseño"
   emoji        String            @default("📚") // ej. "📐", "🎨", "🗣️", "🔬"
   color        String            @default("#007AFF") // Apple hex: #007AFF, #5856D6, #34C759, #FF9500, #FF2D55, #AF52DE, #5AC8FA
@@ -79,15 +90,18 @@ model Subject {
   flashcardItems FlashcardItem[]
 
   @@index([userId])
+  @@index([cohortId])
   @@map("subjects")
 }
 
 // 2. Bloque del Horario Híbrido (Clases U + Hábitos + Aprendizaje Externo)
 model ScheduleBlock {
-  id                String      @id @default(cuid())
+  id                String        @id @default(cuid())
   userId            String?
-  user              User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  subjectId         String?     // Opcional para Hábitos o Estudio Externo
+  user              User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohortId          String?
+  cohort            CohortGroup?  @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  subjectId         String?       // Opcional para Hábitos o Estudio Externo
   subject           Subject?    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   blockType         String      @default("UNIVERSITY_CLASS") // "UNIVERSITY_CLASS", "HABIT", "EXTERNAL_STUDY"
   customTitle       String?     // ej. "Entrenamiento / Gym", "Estudiar Redes e Infraestructura"
@@ -108,6 +122,7 @@ model ScheduleBlock {
   habitLogs         HabitLog[]
 
   @@index([userId])
+  @@index([cohortId])
   @@index([subjectId])
   @@index([dayOfWeek])
   @@index([blockType])
@@ -131,6 +146,8 @@ model HabitLog {
 // 4. El Apunte / Tema con Cuaderno Adaptativo (4 Métodos de Estudio)
 model NotePage {
   id              String   @id @default(cuid())
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   subjectId       String
   subject         Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   title           String   // ej. "Clase 4: Derivadas y Regla de la Cadena"
@@ -156,6 +173,7 @@ model NotePage {
   guideForTasks   TaskAssignment[]
   classSessions   ClassSession[]
 
+  @@index([userId])
   @@index([subjectId])
   @@index([masteryLevel])
   @@map("note_pages")
@@ -176,21 +194,28 @@ model RecallAttempt {
 
 // 5. Entregas, Trabajos y Parciales
 model TaskAssignment {
-  id            String    @id @default(cuid())
-  subjectId     String
-  subject       Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  title         String    // ej. "Parcial 1", "Taller en grupo", "Quiz de lectura"
-  type          String    @default("HOMEWORK") // EXAM, HOMEWORK, QUIZ, READING
-  dueDate       DateTime  // Fecha límite
-  dueTime       String    @default("23:59") // Hora límite explícita HH:mm (ej. "23:59", "12:00")
-  description   String    @default("") // Guía, instrucciones o temas a estudiar
-  resourcesJson String    @default("[]") // JSON string de [{ id, title, url }]
-  guideNoteId   String?   // Vínculo opcional con un apunte guía de la materia
-  guideNote     NotePage? @relation(fields: [guideNoteId], references: [id], onDelete: SetNull)
-  isCompleted   Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id               String                @id @default(cuid())
+  cohortId         String?
+  cohort           CohortGroup?          @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  subjectId        String
+  subject          Subject               @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title            String                // ej. "Parcial 1", "Taller en grupo", "Quiz de lectura"
+  type             String                @default("HOMEWORK") // EXAM, HOMEWORK, QUIZ, READING
+  dueDate          DateTime              // Fecha límite
+  dueTime          String                @default("23:59") // Hora límite explícita HH:mm (ej. "23:59", "12:00")
+  description      String                @default("") // Guía, instrucciones o temas a estudiar
+  resourcesJson    String                @default("[]") // JSON string de [{ id, title, url }]
+  stepsJson        String                @default("[]") // JSON string de [{ id, title }]
+  estimatedMinutes Int?
+  guideNoteId      String?               // Vínculo opcional con un apunte guía de la materia
+  guideNote        NotePage?             @relation(fields: [guideNoteId], references: [id], onDelete: SetNull)
+  isCompleted      Boolean               @default(false)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
+  studentProgress  StudentTaskProgress[]
+
+  @@index([cohortId])
   @@index([subjectId])
   @@index([dueDate])
   @@index([guideNoteId])
@@ -200,6 +225,8 @@ model TaskAssignment {
 // 6. Cortes y Notas para la Calculadora de Salvación
 model GradeItem {
   id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   subjectId     String
   subject       Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   name          String   // ej. "Primer Corte (30%)", "Segundo Corte (30%)", "Examen Final (40%)"
@@ -209,6 +236,7 @@ model GradeItem {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  @@index([userId])
   @@index([subjectId])
   @@map("grade_items")
 }
@@ -458,4 +486,83 @@ model FlashcardItem {
   @@index([subjectId])
   @@index([color])
   @@map("flashcard_items")
+}
+
+// 16. Grupos de Carrera (Cohortes), Anuncios, Progreso Privado y Uso del Tutor IA
+model CohortGroup {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  inviteCode  String   @unique
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members        CohortMember[]
+  announcements  CohortAnnouncement[]
+  subjects       Subject[]
+  scheduleBlocks ScheduleBlock[]
+  tasks          TaskAssignment[]
+
+  @@index([createdById])
+  @@map("cohort_groups")
+}
+
+model CohortMember {
+  id       String      @id @default(cuid())
+  cohortId String
+  cohort   CohortGroup @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     String      @default("STUDENT") // "MONITOR" | "CO_MONITOR" | "STUDENT"
+  joinedAt DateTime    @default(now())
+
+  @@unique([cohortId, userId])
+  @@index([userId])
+  @@index([cohortId])
+  @@map("cohort_members")
+}
+
+model CohortAnnouncement {
+  id        String      @id @default(cuid())
+  cohortId  String
+  cohort    CohortGroup @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  isPinned  Boolean     @default(false)
+  createdAt DateTime    @default(now())
+
+  @@index([cohortId, isPinned, createdAt])
+  @@map("cohort_announcements")
+}
+
+model StudentTaskProgress {
+  id                 String         @id @default(cuid())
+  userId             String
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId             String
+  task               TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  completedStepsJson String         @default("[]")
+  isCompleted        Boolean        @default(false)
+  updatedAt          DateTime       @updatedAt
+
+  @@unique([userId, taskId])
+  @@index([userId])
+  @@index([taskId])
+  @@map("student_task_progress")
+}
+
+model TutorUsageLog {
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateIso String
+  count   Int    @default(0)
+
+  @@unique([userId, dateIso])
+  @@index([userId])
+  @@map("tutor_usage_logs")
 }
