@@ -14,6 +14,7 @@ import {
   parseFlashcardTags,
   sanitizeBackgroundImageUrl,
 } from "@/lib/flashcards";
+import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 import {
   createFlashcardItemAction,
   updateFlashcardItemAction,
@@ -94,6 +95,7 @@ export function FlashcardFormModal({
   const [tagsInput, setTagsInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -458,8 +460,11 @@ export function FlashcardFormModal({
           <textarea
             rows={2}
             required
+            lang="es"
+            spellCheck={true}
             value={front}
-            onChange={(e) => setFront(e.target.value)}
+            onChange={createChangeHandler(front, setFront)}
+            onKeyDown={createKeyDownHandler(front, setFront)}
             placeholder="Ej. ¿Qué establece el Teorema Fundamental del Cálculo?"
             className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />
@@ -473,8 +478,11 @@ export function FlashcardFormModal({
           <textarea
             rows={3}
             required
+            lang="es"
+            spellCheck={true}
             value={back}
-            onChange={(e) => setBack(e.target.value)}
+            onChange={createChangeHandler(back, setBack)}
+            onKeyDown={createKeyDownHandler(back, setBack)}
             placeholder="Ej. Conecta derivación e integración: ∫ₐᵇ f(x)dx = F(b) - F(a)."
             className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />
@@ -487,8 +495,11 @@ export function FlashcardFormModal({
           </label>
           <input
             type="text"
+            lang="es"
+            spellCheck={true}
             value={hint}
-            onChange={(e) => setHint(e.target.value)}
+            onChange={createChangeHandler(hint, setHint)}
+            onKeyDown={createKeyDownHandler(hint, setHint)}
             placeholder="Ej. Relaciona la antiderivada F en los extremos a y b"
             className="w-full min-h-[42px] px-3.5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/30"
           />

@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, X, Loader2, Check } from "lucide-react";
 import { createErrorLogAction } from "@/server/actions";
+import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 
 export interface ErrorModalSubjectOption {
   id: string;
@@ -44,6 +45,7 @@ export function QuickErrorModal({
   defaultNoteId,
   onCreated,
 }: QuickErrorModalProps) {
+  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -232,9 +234,12 @@ export function QuickErrorModal({
             {!noteId && (
               <input
                 type="text"
+                lang="es"
+                spellCheck={true}
                 placeholder="Ej: Regla de la cadena / Derivadas"
                 value={conceptLabel}
-                onChange={(e) => setConceptLabel(e.target.value)}
+                onChange={createChangeHandler(conceptLabel, setConceptLabel)}
+                onKeyDown={createKeyDownHandler(conceptLabel, setConceptLabel)}
                 className="w-full mt-1.5 px-3.5 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
               />
             )}
@@ -245,9 +250,12 @@ export function QuickErrorModal({
             <textarea
               rows={2}
               required
+              lang="es"
+              spellCheck={true}
               placeholder="Lo que escribiste o pensaste en el ejercicio/parcial..."
               value={whatIAnswered}
-              onChange={(e) => setWhatIAnswered(e.target.value)}
+              onChange={createChangeHandler(whatIAnswered, setWhatIAnswered)}
+              onKeyDown={createKeyDownHandler(whatIAnswered, setWhatIAnswered)}
               className="w-full px-3.5 py-2 rounded-xl bg-rose-50/50 border border-rose-200/70 text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 resize-none"
             />
           </div>
@@ -257,9 +265,12 @@ export function QuickErrorModal({
             <textarea
               rows={2}
               required
+              lang="es"
+              spellCheck={true}
               placeholder="La respuesta o procedimiento correcto..."
               value={correctAnswer}
-              onChange={(e) => setCorrectAnswer(e.target.value)}
+              onChange={createChangeHandler(correctAnswer, setCorrectAnswer)}
+              onKeyDown={createKeyDownHandler(correctAnswer, setCorrectAnswer)}
               className="w-full px-3.5 py-2 rounded-xl bg-emerald-50/50 border border-emerald-200/70 text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 resize-none"
             />
           </div>
@@ -285,9 +296,12 @@ export function QuickErrorModal({
             <input
               type="text"
               required
+              lang="es"
+              spellCheck={true}
               placeholder="Ej: Olvidé multiplicar por la derivada interna"
               value={whyWrong}
-              onChange={(e) => setWhyWrong(e.target.value)}
+              onChange={createChangeHandler(whyWrong, setWhyWrong)}
+              onKeyDown={createKeyDownHandler(whyWrong, setWhyWrong)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]/20"
             />
           </div>

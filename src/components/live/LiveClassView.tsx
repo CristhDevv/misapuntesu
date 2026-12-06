@@ -30,6 +30,7 @@ import {
   updateNotePageAction,
 } from "@/server/actions";
 import { TaskTypeKey } from "@/lib/validations";
+import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 
 type LiveTag = "normal" | "exam" | "question" | "definition";
 
@@ -148,6 +149,7 @@ function formatTimer(seconds: number): string {
 export function LiveClassView({ note }: LiveClassViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
 
   const [title, setTitle] = useState(note.title);
   const [entries, setEntries] = useState<LiveEntry[]>(() =>
@@ -846,8 +848,10 @@ export function LiveClassView({ note }: LiveClassViewProps) {
           <textarea
             ref={inputRef}
             rows={1}
+            lang="es"
+            spellCheck={true}
             value={draftText}
-            onChange={(e) => setDraftText(e.target.value)}
+            onChange={createChangeHandler(draftText, setDraftText)}
             onPaste={handlePaste}
             onKeyDown={(e) => {
               if (e.altKey && ["1", "2", "3", "4"].includes(e.key)) {
@@ -859,7 +863,9 @@ export function LiveClassView({ note }: LiveClassViewProps) {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 handleAddEntry();
+                return;
               }
+              createKeyDownHandler<HTMLTextAreaElement>(draftText, setDraftText)(e);
             }}
             placeholder="Escribe lo que explica el profesor y presiona Enter..."
             className="flex-1 min-h-[44px] max-h-28 px-4 py-2.5 rounded-2xl bg-[#F2F2F7] focus:bg-white border border-transparent focus:border-[#007AFF] outline-none text-sm resize-none transition-all"

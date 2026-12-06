@@ -38,6 +38,7 @@ import {
 } from "@/server/actions";
 import { AINotificationsBell } from "@/components/ai/AINotificationsBell";
 import { normalizeInlineLatexSymbols } from "@/lib/rich-text";
+import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -191,6 +192,7 @@ export function TodayView({ data }: TodayViewProps) {
   const [taskDueTime, setTaskDueTime] = useState("23:59");
   const [taskDescription, setTaskDescription] = useState("");
   const [taskGuideNoteId, setTaskGuideNoteId] = useState("");
+  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
 
   const handleGenerateBriefing = async () => {
     setIsBriefingLoading(true);
@@ -945,9 +947,12 @@ export function TodayView({ data }: TodayViewProps) {
                 <label className="text-xs font-semibold text-[#8E8E93]">Título o Tema</label>
                 <input
                   type="text"
+                  lang="es"
+                  spellCheck={true}
                   placeholder="Ej. Parcial 1 Capítulos 1 al 4, Taller en grupo..."
                   value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
+                  onChange={createChangeHandler(taskTitle, setTaskTitle)}
+                  onKeyDown={createKeyDownHandler(taskTitle, setTaskTitle)}
                   className="w-full px-3 py-2.5 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] focus:outline-hidden focus:ring-2 focus:ring-[#007AFF]"
                   required
                   autoFocus
@@ -1032,9 +1037,12 @@ export function TodayView({ data }: TodayViewProps) {
                 <label className="text-xs font-semibold text-[#8E8E93]">Descripción o guía (opcional)</label>
                 <textarea
                   rows={2}
+                  lang="es"
+                  spellCheck={true}
                   placeholder="Instrucciones, temas o enlaces clave..."
                   value={taskDescription}
-                  onChange={(e) => setTaskDescription(e.target.value)}
+                  onChange={createChangeHandler(taskDescription, setTaskDescription)}
+                  onKeyDown={createKeyDownHandler(taskDescription, setTaskDescription)}
                   className="w-full px-3 py-2 rounded-xl bg-[#F2F2F7] text-sm text-[#1C1C1E] resize-none"
                 />
               </div>

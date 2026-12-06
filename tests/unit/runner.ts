@@ -19,4 +19,5 @@ import "./mobile_nav.test";
 import "./rich_text.test";
 import "./quote_themes.test";
 import "./mobile_perf.test";
+import "./spanish_autocorrect.test";
 import "./qa_full_suite.test";

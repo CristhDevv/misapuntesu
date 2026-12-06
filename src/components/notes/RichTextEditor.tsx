@@ -45,12 +45,21 @@ import {
   RemoveFormatting,
   Unlink,
   ChevronDown,
+  SpellCheck,
 } from "lucide-react";
 import {
   normalizeInlineLatexSymbols,
   plainTextOrMarkdownToHtml,
   sanitizeRichHtml,
 } from "@/lib/rich-text";
+import {
+  AUTOCORRECT_CHANGED_EVENT,
+  addIgnoredAutocorrectWord,
+  autocorrectSpanishWord,
+  readAutocorrectEnabled,
+  readIgnoredAutocorrectWords,
+  writeAutocorrectEnabled,
+} from "@/lib/spanish-autocorrect";
 
 // Extensión de tamaño de fuente sobre TextStyle
 const FontSizeExtension = Extension.create({
@@ -187,6 +196,46 @@ export function RichTextEditor({
   }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastEmittedRef = useRef<string>("");
+  const [autocorrectEnabled, setAutocorrectEnabled] = useState(true);
+  const [autocorrectFeedback, setAutocorrectFeedback] = useState<{
+    original: string;
+    corrected: string;
+    from: number;
+    to: number;
+  } | null>(null);
+  const autocorrectEnabledRef = useRef(true);
+  const ignoredWordsRef = useRef<Set<string>>(new Set());
+  const lastCorrectionRef = useRef<{
+    original: string;
+    corrected: string;
+    from: number;
+    to: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const syncPrefs = () => {
+      const en = readAutocorrectEnabled();
+      autocorrectEnabledRef.current = en;
+      setAutocorrectEnabled(en);
+      ignoredWordsRef.current = readIgnoredAutocorrectWords();
+    };
+    syncPrefs();
+    window.addEventListener(AUTOCORRECT_CHANGED_EVENT, syncPrefs);
+    window.addEventListener("storage", syncPrefs);
+    return () => {
+      window.removeEventListener(AUTOCORRECT_CHANGED_EVENT, syncPrefs);
+      window.removeEventListener("storage", syncPrefs);
+    };
+  }, []);
+
+  const toggleAutocorrect = () => {
+    const next = !autocorrectEnabledRef.current;
+    autocorrectEnabledRef.current = next;
+    setAutocorrectEnabled(next);
+    lastCorrectionRef.current = null;
+    setAutocorrectFeedback(null);
+    writeAutocorrectEnabled(next);
+  };
 
   const initialHtml = plainTextOrMarkdownToHtml(value);
 
@@ -231,9 +280,122 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         class: `tiptap-editor-content ${minHeightClass} focus:outline-none`,
+        lang: "es",
+        spellcheck: "true",
       },
       transformPastedText: (text) => normalizeInlineLatexSymbols(text),
       transformPastedHTML: (html) => normalizeInlineLatexSymbols(html),
+      handleTextInput: (view, from, to, text) => {
+        if (!autocorrectEnabledRef.current || from !== to || !/^[ .,;:!?)\]]$/.test(text)) {
+          lastCorrectionRef.current = null;
+          setAutocorrectFeedback(null);
+          return false;
+        }
+
+        const $from = view.state.doc.resolve(from);
+        if (
+          $from.parent.type.name === "codeBlock" ||
+          Boolean(view.state.schema.marks.code?.isInSet($from.marks()))
+        ) {
+          return false;
+        }
+
+        const blockStart = $from.start();
+        const textInBlock = view.state.doc.textBetween(blockStart, from, "\n");
+        const match = textInBlock.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
+        if (!match) {
+          lastCorrectionRef.current = null;
+          setAutocorrectFeedback(null);
+          return false;
+        }
+
+        const word = match[1];
+        const wordFrom = from - word.length;
+        const textBeforeWord = textInBlock.slice(0, textInBlock.length - word.length);
+        const corrected = autocorrectSpanishWord(word, {
+          textBeforeWord,
+          ignoredWords: ignoredWordsRef.current,
+          capitalizeSentence: true,
+        });
+
+        if (!corrected || corrected === word) {
+          lastCorrectionRef.current = null;
+          setAutocorrectFeedback(null);
+          return false;
+        }
+
+        const tr = view.state.tr.insertText(`${corrected}${text}`, wordFrom, to);
+        view.dispatch(tr);
+
+        const record = {
+          original: word,
+          corrected,
+          from: wordFrom,
+          to: wordFrom + corrected.length,
+        };
+        lastCorrectionRef.current = record;
+        setAutocorrectFeedback(record);
+        return true;
+      },
+      handleKeyDown: (view, event) => {
+        if (
+          event.key === "Backspace" &&
+          lastCorrectionRef.current &&
+          autocorrectEnabledRef.current
+        ) {
+          const { from, to } = view.state.selection;
+          const last = lastCorrectionRef.current;
+          if (from === to && from === last.to + 1) {
+            const currentWord = view.state.doc.textBetween(last.from, last.to, "\n");
+            if (currentWord === last.corrected) {
+              event.preventDefault();
+              view.dispatch(view.state.tr.insertText(last.original, last.from, last.to));
+              ignoredWordsRef.current = addIgnoredAutocorrectWord(last.original);
+              lastCorrectionRef.current = null;
+              setAutocorrectFeedback(null);
+              return true;
+            }
+          }
+        }
+
+        if (
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.isComposing &&
+          autocorrectEnabledRef.current
+        ) {
+          const { from, to } = view.state.selection;
+          if (from === to) {
+            const $from = view.state.doc.resolve(from);
+            if (
+              $from.parent.type.name !== "codeBlock" &&
+              !view.state.schema.marks.code?.isInSet($from.marks())
+            ) {
+              const blockStart = $from.start();
+              const textInBlock = view.state.doc.textBetween(blockStart, from, "\n");
+              const match = textInBlock.match(/([a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+)$/);
+              if (match) {
+                const word = match[1];
+                const wordFrom = from - word.length;
+                const textBeforeWord = textInBlock.slice(0, textInBlock.length - word.length);
+                const corrected = autocorrectSpanishWord(word, {
+                  textBeforeWord,
+                  ignoredWords: ignoredWordsRef.current,
+                  capitalizeSentence: true,
+                });
+                if (corrected && corrected !== word) {
+                  view.dispatch(view.state.tr.insertText(corrected, wordFrom, from));
+                }
+              }
+            }
+          }
+        }
+
+        return false;
+      },
     },
     onUpdate: ({ editor: ed }) => {
       const cleanHtml = sanitizeRichHtml(ed.getHTML());
@@ -566,6 +728,7 @@ export function RichTextEditor({
             <button type="button" onMouseDown={keepSelection} onClick={() => setActivePopover(activePopover === "image" ? null : "image")} className={toolBtn(activePopover === "image")} title="Imagen"><ImageIcon className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} className={toolBtn(editor.isActive("table"))} title="Tabla"><TableIcon className="w-3.5 h-3.5" /></button>
             <button type="button" onMouseDown={keepSelection} onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()} className={toolBtn(false)} title="Limpiar formato"><RemoveFormatting className="w-3.5 h-3.5" /></button>
+            <button type="button" onMouseDown={keepSelection} onClick={toggleAutocorrect} className={toolBtn(autocorrectEnabled)} title={autocorrectEnabled ? "Autocorrector español activado" : "Autocorrector español desactivado"} aria-pressed={autocorrectEnabled} aria-label="Autocorrector español"><SpellCheck className="w-3.5 h-3.5" /></button>
           </div>
         )}
 
@@ -880,8 +1043,82 @@ export function RichTextEditor({
             >
               <TableIcon className="w-3.5 h-3.5" />
             </button>
+
+            <span className="w-px h-5 bg-black/10 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              data-testid="autocorrect-toggle"
+              onMouseDown={keepSelection}
+              onClick={toggleAutocorrect}
+              aria-pressed={autocorrectEnabled}
+              title={
+                autocorrectEnabled
+                  ? "Autocorrector español activado (clic para pausar)"
+                  : "Autocorrector español desactivado (clic para activar)"
+              }
+              aria-label="Autocorrector en español"
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 min-h-[30px] transition-all shrink-0 ${
+                autocorrectEnabled
+                  ? "bg-[#007AFF]/12 text-[#007AFF]"
+                  : "text-[#8E8E93] hover:bg-black/5 hover:text-[#1C1C1E]"
+              }`}
+            >
+              <SpellCheck className="w-3.5 h-3.5" />
+              <span>Autocorrector</span>
+            </button>
           </div>
         </div>
+
+        {/* Micro-aviso discreto para deshacer o ignorar la última autocorrección */}
+        {autocorrectFeedback && (
+          <div
+            data-testid="autocorrect-undo-bar"
+            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-black/10 text-[11px] text-[#3A3A3C]"
+          >
+            <span className="truncate">
+              Corregido: &ldquo;{autocorrectFeedback.original}&rdquo; →{" "}
+              <strong className="text-[#1C1C1E]">{autocorrectFeedback.corrected}</strong>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="autocorrect-undo-btn"
+                onMouseDown={keepSelection}
+                onClick={() => {
+                  const last = autocorrectFeedback;
+                  const textNow = editor.state.doc.textBetween(last.from, last.to, "\n");
+                  if (textNow === last.corrected) {
+                    editor.view.dispatch(
+                      editor.state.tr.insertText(last.original, last.from, last.to)
+                    );
+                  }
+                  ignoredWordsRef.current = addIgnoredAutocorrectWord(last.original);
+                  lastCorrectionRef.current = null;
+                  setAutocorrectFeedback(null);
+                  editor.commands.focus();
+                }}
+                className="px-2 py-0.5 rounded-lg bg-[#F2F2F7] hover:bg-black/10 font-semibold text-[#007AFF]"
+              >
+                Deshacer
+              </button>
+              <button
+                type="button"
+                onMouseDown={keepSelection}
+                onClick={() => {
+                  ignoredWordsRef.current = addIgnoredAutocorrectWord(
+                    autocorrectFeedback.original
+                  );
+                  lastCorrectionRef.current = null;
+                  setAutocorrectFeedback(null);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-[#F2F2F7] hover:bg-black/10 font-medium text-[#636366]"
+              >
+                Ignorar
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Sub-barra contextual de Popovers (Color, Resaltado, Enlace, Imagen) */}
         {activePopover === "color" && (

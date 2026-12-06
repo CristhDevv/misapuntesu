@@ -31,6 +31,7 @@ import {
   parseTagsJson,
 } from "@/lib/note-links";
 import { richHtmlToPlainText } from "@/lib/rich-text";
+import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 import { RichTextEditor, RichTextEditorHandle } from "./RichTextEditor";
 import {
   ConceptTemplateFields,
@@ -119,6 +120,7 @@ export function AdaptiveNotebookView({
 }: AdaptiveNotebookProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const { createChangeHandler, createKeyDownHandler } = useSpanishAutocorrect();
 
   // Estado del apunte
   const [title, setTitle] = useState(note.title);
@@ -324,28 +326,35 @@ export function AdaptiveNotebookView({
     }
   };
 
-  const handleNoteTextChange = (
-    field: NoteTextField,
-    e: React.ChangeEvent<HTMLTextAreaElement>
-  ) => {
-    const val = e.target.value;
-    const cursorPos = e.target.selectionStart ?? val.length;
+  const commitNoteFieldValue = (field: NoteTextField, val: string, cursorPos?: number) => {
     fieldValueMap[field].setter(val);
     syncInlineTags(val, field);
     triggerAutoSave({ [field]: val });
 
-    const beforeCursor = val.slice(0, cursorPos);
+    const safePos = cursorPos ?? val.length;
+    const beforeCursor = val.slice(0, safePos);
     const match = /\[\[([^[\]\n]*)$/.exec(beforeCursor);
     if (match) {
       setWikiMenu({
         field,
         query: match[1],
         startIndex: match.index,
-        endIndex: cursorPos,
+        endIndex: safePos,
       });
     } else if (wikiMenu?.field === field) {
       setWikiMenu(null);
     }
+  };
+
+  const handleNoteTextChange = (
+    field: NoteTextField,
+    e: React.ChangeEvent<HTMLTextAreaElement>
+  ) => {
+    const handler = createChangeHandler<HTMLTextAreaElement>(
+      fieldValueMap[field].value,
+      (nextVal) => commitNoteFieldValue(field, nextVal, e.target.selectionStart ?? nextVal.length)
+    );
+    handler(e);
   };
 
   const richEditorRef = useRef<RichTextEditorHandle | null>(null);
@@ -829,11 +838,17 @@ export function AdaptiveNotebookView({
       <div className="space-y-1.5">
         <input
           type="text"
+          lang="es"
+          spellCheck={true}
           value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            triggerAutoSave({ title: e.target.value });
-          }}
+          onChange={createChangeHandler(title, (nextVal) => {
+            setTitle(nextVal);
+            triggerAutoSave({ title: nextVal });
+          })}
+          onKeyDown={createKeyDownHandler(title, (nextVal) => {
+            setTitle(nextVal);
+            triggerAutoSave({ title: nextVal });
+          })}
           placeholder="Título del apunte de clase..."
           className="w-full text-2xl sm:text-3xl font-bold text-[#1C1C1E] tracking-tight bg-transparent border-none p-0 focus:outline-hidden placeholder:text-[#8E8E93]/60"
         />
@@ -1333,8 +1348,13 @@ export function AdaptiveNotebookView({
               </p>
               <textarea
                 rows={12}
+                lang="es"
+                spellCheck={true}
                 value={cornellCues}
                 onChange={(e) => handleNoteTextChange("cornellCues", e)}
+                onKeyDown={createKeyDownHandler(cornellCues, (nextVal) =>
+                  commitNoteFieldValue("cornellCues", nextVal)
+                )}
                 placeholder={`¿Qué es...?\n¿Cuál es la fórmula de...?\nDefinición principal:\nCasos especiales:`}
                 className="w-full text-xs leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-2 font-mono"
               />
@@ -1384,8 +1404,13 @@ export function AdaptiveNotebookView({
             </p>
             <textarea
               rows={3}
+              lang="es"
+              spellCheck={true}
               value={cornellSummary}
               onChange={(e) => handleNoteTextChange("cornellSummary", e)}
+              onKeyDown={createKeyDownHandler(cornellSummary, (nextVal) =>
+                commitNoteFieldValue("cornellSummary", nextVal)
+              )}
               placeholder="En conclusión: esta regla sirve para... y lo más importante a recordar es..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-none border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1 font-medium"
             />
@@ -1410,8 +1435,13 @@ export function AdaptiveNotebookView({
             </p>
             <textarea
               rows={5}
+              lang="es"
+              spellCheck={true}
               value={feynmanSimple}
               onChange={(e) => handleNoteTextChange("feynmanSimple", e)}
+              onKeyDown={createKeyDownHandler(feynmanSimple, (nextVal) =>
+                commitNoteFieldValue("feynmanSimple", nextVal)
+              )}
               placeholder="Imagínate que esto es como cuando vas al supermercado y..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
@@ -1429,8 +1459,13 @@ export function AdaptiveNotebookView({
             </p>
             <textarea
               rows={4}
+              lang="es"
+              spellCheck={true}
               value={feynmanGaps}
               onChange={(e) => handleNoteTextChange("feynmanGaps", e)}
+              onKeyDown={createKeyDownHandler(feynmanGaps, (nextVal) =>
+                commitNoteFieldValue("feynmanGaps", nextVal)
+              )}
               placeholder="Entiendo la idea general, pero todavía me confundo cuando la función tiene una raíz cuadrada..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
@@ -1448,8 +1483,13 @@ export function AdaptiveNotebookView({
             </p>
             <textarea
               rows={4}
+              lang="es"
+              spellCheck={true}
               value={feynmanExample}
               onChange={(e) => handleNoteTextChange("feynmanExample", e)}
+              onKeyDown={createKeyDownHandler(feynmanExample, (nextVal) =>
+                commitNoteFieldValue("feynmanExample", nextVal)
+              )}
               placeholder="Es como una cadena de bicicletas: cada eslabón jala al siguiente con la misma fuerza..."
               className="w-full text-xs sm:text-sm leading-relaxed text-[#1C1C1E] bg-transparent resize-y border-none focus:outline-hidden placeholder:text-[#8E8E93]/60 pt-1"
             />
