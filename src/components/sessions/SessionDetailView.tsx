@@ -27,6 +27,7 @@ import {
 import { formatDate } from "@/lib/utils";
 import {
   formatSessionDuration,
+  formatTimestampLabel,
   parseSessionTopics,
   parseSessionSummary,
   parseSessionExamSignals,
@@ -36,6 +37,8 @@ import {
   buildTranscriptSegments,
   type SessionMoment,
   type SessionQuizQuestion,
+  type SessionSegmentKind,
+  type SessionTranscriptSegment,
 } from "@/lib/sessions";
 import {
   deleteClassSessionAction,
@@ -97,6 +100,18 @@ const MOMENT_META: Record<
   example: { label: "Ejemplo clave", badgeCls: "bg-blue-50 text-[#007AFF] border-blue-200" },
 };
 
+const SEGMENT_KIND_META: Record<
+  SessionSegmentKind,
+  { label: string; badgeCls: string }
+> = {
+  CONCEPT: { label: "Concepto", badgeCls: "bg-[#F2F2F7] text-[#3A3A3C] border-black/5" },
+  EXAMPLE: { label: "Ejemplo", badgeCls: "bg-blue-50 text-[#007AFF] border-blue-200" },
+  EXAM_TIP: { label: "Ojo parcial", badgeCls: "bg-red-50 text-[#FF3B30] border-red-200" },
+  TASK: { label: "Tarea", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  QA: { label: "Pregunta", badgeCls: "bg-amber-50 text-amber-800 border-amber-200" },
+  LOGISTICS: { label: "Logística", badgeCls: "bg-black/5 text-[#8E8E93] border-transparent" },
+};
+
 export function SessionDetailView({ session }: SessionDetailViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -129,8 +144,14 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
   );
   const [highlightedMinute, setHighlightedMinute] = useState<number | null>(null);
 
-  // Transcripción interactiva
+  // Transcripción interactiva y digerible
   const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [hideLogistics, setHideLogistics] = useState(true);
+  const [kindFilter, setKindFilter] = useState<"ALL" | SessionSegmentKind>("ALL");
+  const [openChapterIds, setOpenChapterIds] = useState<Record<string, boolean>>({
+    "ch-0": true,
+    "ch-all": true,
+  });
   const [momentFilter, setMomentFilter] = useState<"ALL" | SessionMoment["tag"]>("ALL");
   const [selectedQuote, setSelectedQuote] = useState<{
     text: string;
@@ -178,25 +199,110 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       buildTranscriptSegments(
         session.transcript,
         session.segmentsJson,
-        session.durationSeconds
+        session.durationSeconds,
+        topics
       ),
-    [session.transcript, session.segmentsJson, session.durationSeconds]
+    [session.transcript, session.segmentsJson, session.durationSeconds, topics]
+  );
+
+  const logisticsCount = useMemo(
+    () => segments.filter((s) => s.kind === "LOGISTICS").length,
+    [segments]
   );
 
   const cleanQuery = transcriptQuery.trim();
+
+  const filteredSegments = useMemo(() => {
+    return segments.filter((seg) => {
+      if (kindFilter !== "ALL") {
+        if (seg.kind !== kindFilter) return false;
+      } else if (hideLogistics && seg.kind === "LOGISTICS" && !cleanQuery) {
+        return false;
+      }
+      if (cleanQuery && !seg.text.toLowerCase().includes(cleanQuery.toLowerCase())) {
+        return false;
+      }
+      return true;
+    });
+  }, [segments, kindFilter, hideLogistics, cleanQuery]);
+
+  const chapterGroups = useMemo(() => {
+    if (topics.length === 0) {
+      return [
+        {
+          id: "ch-all",
+          title: "Transcripción limpia de la clase",
+          timeRange:
+            filteredSegments.length > 0
+              ? formatTimestampLabel(
+                  filteredSegments[0].startMinute,
+                  filteredSegments[0].startSeconds
+                )
+              : "00:00",
+          segments: filteredSegments,
+        },
+      ];
+    }
+
+    const groups: Array<{
+      id: string;
+      title: string;
+      timeRange: string;
+      segments: SessionTranscriptSegment[];
+    }> = [];
+
+    const unmapped = filteredSegments.filter(
+      (s) => s.chapterIndex === null || s.chapterIndex === undefined
+    );
+    if (unmapped.length > 0) {
+      groups.push({
+        id: "ch-intro",
+        title: "Inicio y contexto general",
+        timeRange: formatTimestampLabel(unmapped[0].startMinute, unmapped[0].startSeconds),
+        segments: unmapped,
+      });
+    }
+
+    topics.forEach((t, idx) => {
+      const chSegs = filteredSegments.filter((s) => s.chapterIndex === idx);
+      if (chSegs.length === 0 && cleanQuery) return;
+      if (chSegs.length === 0 && kindFilter !== "ALL") return;
+      const startStr = formatTimestampLabel(t.startMinute);
+      const endStr = t.endMinute !== undefined ? ` – ${formatTimestampLabel(t.endMinute)}` : "";
+      groups.push({
+        id: `ch-${idx}`,
+        title: `Cap. ${idx + 1}: ${t.title}`,
+        timeRange: `${startStr}${endStr}`,
+        segments: chSegs,
+      });
+    });
+
+    return groups;
+  }, [topics, filteredSegments, cleanQuery, kindFilter]);
+
   const matchCount = cleanQuery
-    ? (session.transcript.match(new RegExp(escapeRegExp(cleanQuery), "gi")) || []).length
+    ? filteredSegments.reduce(
+        (acc, seg) =>
+          acc + (seg.text.match(new RegExp(escapeRegExp(cleanQuery), "gi")) || []).length,
+        0
+      )
     : 0;
 
   const jumpToMinute = (minute: number) => {
     setActiveTab("transcript");
     setHighlightedMinute(minute);
+    const matchedGroup = chapterGroups.find((g) =>
+      g.segments.some((s) => s.startMinute === minute)
+    );
+    if (matchedGroup) {
+      setOpenChapterIds((prev) => ({ ...prev, [matchedGroup.id]: true }));
+    }
     setTimeout(() => {
       const target = document.getElementById(`seg-min-${minute}`);
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
       }
-    }, 80);
+    }, 90);
   };
 
   const handleAnalyzeWithGemini = async () => {
@@ -694,7 +800,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
-                        min {topic.startMinute}
+                        {formatTimestampLabel(topic.startMinute)}
+                        {topic.endMinute !== undefined
+                          ? ` – ${formatTimestampLabel(topic.endMinute)}`
+                          : ""}
                       </span>
                       <h3 className="text-sm sm:text-base font-bold text-[#1C1C1E] truncate">
                         {topic.title}
@@ -709,6 +818,25 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
 
                   {isOpen && (
                     <div className="px-4 sm:px-5 pb-5 pt-1 space-y-3 border-t border-black/5">
+                      {topic.keyTakeaways && topic.keyTakeaways.length > 0 && (
+                        <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70 space-y-1.5">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
+                            Ideas clave del capítulo
+                          </span>
+                          <ul className="space-y-1">
+                            {topic.keyTakeaways.map((idea, kIdx) => (
+                              <li
+                                key={kIdx}
+                                className="text-xs sm:text-sm text-[#1C1C1E] flex items-start gap-2"
+                              >
+                                <span className="text-emerald-600 font-bold">•</span>
+                                <span>{idea}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                       {topic.easyExplanation && (
                         <div className="p-3.5 rounded-2xl bg-[#F2F2F7] space-y-1">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] block">
@@ -752,7 +880,7 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       {/* TAB 3: TRANSCRIPCIÓN INTERACTIVA */}
       {activeTab === "transcript" && (
         <section className="space-y-4">
-          {/* Controles + Buscador + Marcar momento */}
+          {/* Controles + Buscador + Ocultar relleno + Marcar momento */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-black/10 flex-1">
               <Search className="w-4 h-4 text-[#8E8E93] shrink-0" />
@@ -770,16 +898,66 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
               )}
             </div>
 
-            <button
-              type="button"
-              data-testid="add-moment-toggle"
-              onClick={() => setNewMomentOpen((v) => !v)}
-              className="min-h-[40px] px-3.5 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] inline-flex items-center gap-1.5 hover:bg-[#F2F2F7]"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5 text-[#007AFF]" />
-              <span>Marcar momento clave</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {logisticsCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="toggle-hide-logistics-btn"
+                  onClick={() => setHideLogistics((v) => !v)}
+                  className={`min-h-[40px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    hideLogistics
+                      ? "bg-[#007AFF]/10 border-[#007AFF]/20 text-[#007AFF]"
+                      : "bg-white border-black/10 text-[#1C1C1E]"
+                  }`}
+                >
+                  <span>
+                    {hideLogistics
+                      ? `Relleno oculto (${logisticsCount})`
+                      : "Mostrando todo"}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="add-moment-toggle"
+                onClick={() => setNewMomentOpen((v) => !v)}
+                className="min-h-[40px] px-3.5 rounded-2xl bg-white border border-black/10 text-xs font-semibold text-[#1C1C1E] inline-flex items-center gap-1.5 hover:bg-[#F2F2F7]"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-[#007AFF]" />
+                <span>Marcar momento clave</span>
+              </button>
+            </div>
           </div>
+
+          {/* Filtro por tipo de bloque (sin scroll horizontal) */}
+          {segments.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "Todos" },
+                  { id: "CONCEPT", label: "Conceptos" },
+                  { id: "EXAMPLE", label: "Ejemplos" },
+                  { id: "EXAM_TIP", label: "Ojo parcial" },
+                  { id: "TASK", label: "Tareas" },
+                  { id: "QA", label: "Preguntas" },
+                ] as Array<{ id: "ALL" | SessionSegmentKind; label: string }>
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setKindFilter(f.id)}
+                  className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                    kindFilter === f.id
+                      ? "bg-[#1C1C1E] text-white"
+                      : "bg-white text-[#636366] border border-black/5 hover:text-[#1C1C1E]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {newMomentOpen && (
             <div className="p-4 rounded-2xl bg-white border border-black/10 space-y-2.5">
@@ -894,70 +1072,145 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
             </div>
           )}
 
-          {/* Segmentos con timestamp y selección inteligente */}
-          <div className="apple-card p-4 sm:p-6 rounded-3xl border border-black/5 bg-white space-y-3">
-            {segments.length === 0 ? (
+          {/* Transcripción agrupada por capítulos colapsables y párrafos limpios */}
+          {segments.length === 0 ? (
+            <div className="apple-card p-6 rounded-3xl border border-black/5 bg-white">
               <p className="text-xs text-[#8E8E93] italic">
                 Esta sesión aún no tiene transcripción disponible.
               </p>
-            ) : (
-              segments.map((seg, i) => {
-                const isTarget = highlightedMinute === seg.startMinute;
+            </div>
+          ) : filteredSegments.length === 0 ? (
+            <div className="apple-card p-6 rounded-3xl border border-black/5 bg-white text-center space-y-2">
+              <p className="text-xs text-[#636366]">
+                No hay fragmentos que coincidan con el filtro actual.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setKindFilter("ALL");
+                  setTranscriptQuery("");
+                  setHideLogistics(false);
+                }}
+                className="text-xs font-semibold text-[#007AFF] hover:underline"
+              >
+                Mostrar toda la transcripción
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {chapterGroups.map((group) => {
+                const isOpen = Boolean(openChapterIds[group.id] || cleanQuery);
                 return (
                   <div
-                    key={i}
-                    id={`seg-min-${seg.startMinute}`}
-                    onMouseUp={() => {
-                      const sel = window.getSelection();
-                      const text = sel?.toString().trim() || "";
-                      if (!text) {
-                        setSelectedQuote(null);
-                        return;
-                      }
-                      const rect = sel!.getRangeAt(0).getBoundingClientRect();
-                      setSelectedQuote({
-                        text,
-                        minute: seg.startMinute,
-                        rect: { top: rect.top, left: rect.left + rect.width / 2 },
-                      });
-                    }}
-                    onTouchEnd={() => {
-                      setTimeout(() => {
-                        const sel = window.getSelection();
-                        const text = sel?.toString().trim() || "";
-                        if (!text) return;
-                        const rect = sel!.getRangeAt(0).getBoundingClientRect();
-                        setSelectedQuote({
-                          text,
-                          minute: seg.startMinute,
-                          rect: { top: rect.top, left: rect.left + rect.width / 2 },
-                        });
-                      }, 80);
-                    }}
-                    className={`p-3 rounded-2xl transition-colors flex flex-col sm:flex-row sm:items-start gap-2.5 ${
-                      isTarget
-                        ? "bg-[#007AFF]/10 ring-1 ring-[#007AFF]/30"
-                        : "hover:bg-[#F2F2F7]/60"
-                    }`}
+                    key={group.id}
+                    className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
                   >
-                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                      <span className="px-2 py-0.5 rounded-lg bg-[#F2F2F7] text-[10px] font-bold text-[#007AFF]">
-                        min {seg.startMinute}
-                      </span>
-                      {seg.speaker && (
-                        <span className="px-2 py-0.5 rounded-lg bg-[#AF52DE]/10 text-[10px] font-semibold text-[#8944AB]">
-                          {seg.speaker}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenChapterIds((prev) => ({
+                          ...prev,
+                          [group.id]: !isOpen,
+                        }))
+                      }
+                      className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
+                          {group.timeRange}
                         </span>
-                      )}
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed select-text flex-1">
-                      {renderSegmentText(seg.text)}
-                    </p>
+                        <h3 className="text-sm font-bold text-[#1C1C1E] truncate">
+                          {group.title}
+                        </h3>
+                        <span className="text-[11px] font-semibold text-[#8E8E93] shrink-0">
+                          ({group.segments.length})
+                        </span>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
+                          isOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-3 sm:px-5 pb-4 sm:pb-5 pt-1 space-y-2.5 border-t border-black/5">
+                        {group.segments.length === 0 ? (
+                          <p className="text-xs text-[#8E8E93] italic py-2 px-1">
+                            Sin párrafos en este capítulo con el filtro actual.
+                          </p>
+                        ) : (
+                          group.segments.map((seg, i) => {
+                            const isTarget = highlightedMinute === seg.startMinute;
+                            const kindMeta = seg.kind
+                              ? SEGMENT_KIND_META[seg.kind]
+                              : SEGMENT_KIND_META.CONCEPT;
+                            return (
+                              <div
+                                key={`${group.id}-${i}`}
+                                id={`seg-min-${seg.startMinute}`}
+                                onMouseUp={() => {
+                                  const sel = window.getSelection();
+                                  const text = sel?.toString().trim() || "";
+                                  if (!text) {
+                                    setSelectedQuote(null);
+                                    return;
+                                  }
+                                  const rect = sel!.getRangeAt(0).getBoundingClientRect();
+                                  setSelectedQuote({
+                                    text,
+                                    minute: seg.startMinute,
+                                    rect: { top: rect.top, left: rect.left + rect.width / 2 },
+                                  });
+                                }}
+                                onTouchEnd={() => {
+                                  setTimeout(() => {
+                                    const sel = window.getSelection();
+                                    const text = sel?.toString().trim() || "";
+                                    if (!text) return;
+                                    const rect = sel!.getRangeAt(0).getBoundingClientRect();
+                                    setSelectedQuote({
+                                      text,
+                                      minute: seg.startMinute,
+                                      rect: { top: rect.top, left: rect.left + rect.width / 2 },
+                                    });
+                                  }, 80);
+                                }}
+                                className={`p-3 sm:p-3.5 rounded-2xl transition-colors flex flex-col gap-1.5 ${
+                                  isTarget
+                                    ? "bg-[#007AFF]/10 ring-1 ring-[#007AFF]/30"
+                                    : "bg-[#F2F2F7]/45 hover:bg-[#F2F2F7]"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 rounded-lg bg-white text-[10px] font-bold text-[#007AFF] border border-black/5">
+                                    {formatTimestampLabel(seg.startMinute, seg.startSeconds)}
+                                  </span>
+                                  {seg.speaker && (
+                                    <span className="px-2 py-0.5 rounded-lg bg-[#AF52DE]/10 text-[10px] font-semibold text-[#8944AB]">
+                                      {seg.speaker}
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${kindMeta.badgeCls}`}
+                                  >
+                                    {kindMeta.label}
+                                  </span>
+                                </div>
+                                <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed select-text">
+                                  {renderSegmentText(seg.text)}
+                                </p>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
       )}
 

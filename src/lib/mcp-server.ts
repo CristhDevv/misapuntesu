@@ -33,6 +33,7 @@ import {
   serializeFlashcardTags,
 } from "@/lib/flashcards";
 import { parseCalendarDate } from "@/lib/utils";
+import { parseSessionSegments, parseSessionTopics } from "@/lib/sessions";
 
 interface McpToolDef {
   name: string;
@@ -179,6 +180,7 @@ const MCP_TOOLS: McpToolDef[] = [
         sourceNoteId: { type: "string" },
         topics: {
           type: "array",
+          description: "Entre 4 y 8 capítulos temáticos (evitar decenas de micro-temas).",
           items: {
             type: "object",
             properties: {
@@ -186,16 +188,25 @@ const MCP_TOOLS: McpToolDef[] = [
               easyExplanation: { type: "string" },
               teacherExamples: { type: "string" },
               startMinute: { type: "number" },
+              endMinute: { type: "number" },
+              keyTakeaways: { type: "array", items: { type: "string" } },
             },
           },
         },
         segments: {
           type: "array",
+          description: "Párrafos limpios (sin timestamps dentro del texto) agrupados por idea o cada 2-4 minutos.",
           items: {
             type: "object",
             properties: {
               startMinute: { type: "number" },
-              speaker: { type: "string" },
+              startSeconds: { type: "number" },
+              speaker: { type: "string", description: "Ej. Profesor o Estudiante" },
+              chapterIndex: { type: ["number", "null"] },
+              kind: {
+                type: "string",
+                enum: ["CONCEPT", "EXAMPLE", "EXAM_TIP", "TASK", "QA", "LOGISTICS"],
+              },
               text: { type: "string" },
             },
           },
@@ -317,7 +328,13 @@ const MCP_TOOLS: McpToolDef[] = [
             type: "object",
             properties: {
               startMinute: { type: "number" },
+              startSeconds: { type: "number" },
               speaker: { type: "string" },
+              chapterIndex: { type: ["number", "null"] },
+              kind: {
+                type: "string",
+                enum: ["CONCEPT", "EXAMPLE", "EXAM_TIP", "TASK", "QA", "LOGISTICS"],
+              },
               text: { type: "string" },
             },
           },
@@ -984,6 +1001,13 @@ async function executeMcpTool(
         if (note && note.subjectId === subject.id) validSourceNoteId = note.id;
       }
 
+      const normalizedTopics = Array.isArray(args.topics)
+        ? parseSessionTopics(JSON.stringify(args.topics))
+        : [];
+      const normalizedSegments = Array.isArray(args.segments)
+        ? parseSessionSegments(JSON.stringify(args.segments))
+        : [];
+
       return prisma.classSession.create({
         data: {
           userId: auth.userId,
@@ -992,8 +1016,8 @@ async function executeMcpTool(
           date: args.date ? new Date(String(args.date)) : new Date(),
           durationSeconds: Math.max(0, Number(args.durationSeconds) || 0),
           transcript: args.transcript ? String(args.transcript) : "",
-          topicsJson: JSON.stringify(Array.isArray(args.topics) ? args.topics : []),
-          segmentsJson: JSON.stringify(Array.isArray(args.segments) ? args.segments : []),
+          topicsJson: JSON.stringify(normalizedTopics),
+          segmentsJson: JSON.stringify(normalizedSegments),
           summaryBulletsJson: JSON.stringify(
             Array.isArray(args.summaryBullets) ? args.summaryBullets : []
           ),
@@ -1042,9 +1066,11 @@ async function executeMcpTool(
             ? { durationSeconds: Math.max(0, Number(args.durationSeconds) || 0) }
             : {}),
           ...(args.transcript !== undefined ? { transcript: String(args.transcript) } : {}),
-          ...(Array.isArray(args.topics) ? { topicsJson: JSON.stringify(args.topics) } : {}),
+          ...(Array.isArray(args.topics)
+            ? { topicsJson: JSON.stringify(parseSessionTopics(JSON.stringify(args.topics))) }
+            : {}),
           ...(Array.isArray(args.segments)
-            ? { segmentsJson: JSON.stringify(args.segments) }
+            ? { segmentsJson: JSON.stringify(parseSessionSegments(JSON.stringify(args.segments))) }
             : {}),
           ...(Array.isArray(args.summaryBullets)
             ? { summaryBulletsJson: JSON.stringify(args.summaryBullets) }
@@ -1144,7 +1170,7 @@ async function executeMcpTool(
         prevSegments = [];
       }
       const nextSegments = Array.isArray(args.segments)
-        ? [...prevSegments, ...args.segments]
+        ? parseSessionSegments(JSON.stringify([...prevSegments, ...args.segments]))
         : prevSegments;
 
       return prisma.classSession.update({
