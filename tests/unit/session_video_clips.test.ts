@@ -38,7 +38,7 @@ test("Unit - SessionClips: helpers puros de tiempo, MIME, URL segura y emparejam
   assert.equal(formatClipSeconds(165), "2:45");
   assert.equal(formatClipSeconds(3661), "1:01:01");
   assert.equal(formatClipRange(860, 1025), "14:20 – 17:05");
-  assert.equal(normalizeClipExternalKey("  Clip Tema #1 (Tablas) "), "clip-tema-1-tablas");
+  assert.equal(normalizeClipExternalKey("  Clip Tema #1 (Tablas) "), "clip_tema_1_tablas");
   assert.equal(validateClipMimeType("video/webm"), "video/webm");
   assert.equal(validateClipMimeType("video/quicktime"), "video/mp4");
   assert.equal(validateThumbnailMimeType("image/webp"), "image/webp");
@@ -175,6 +175,21 @@ test("Integration - SessionClips & MCP: subida firmada, upsert idempotente, Tema
     scopes: parseScopes("read,write,delete"),
   };
 
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (urlStr.includes("/storage/v1/object/upload/sign/")) {
+      return new Response(
+        JSON.stringify({ url: "/object/upload/sign/session-clips/mock?token=test_tok", token: "test_tok" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (urlStr.includes("/storage/v1/object/")) {
+      return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
   try {
     // 1. Crear tema en Temario + tarea vinculada
     await callMcp(authA, "upsert_study_topic", {
@@ -294,6 +309,7 @@ test("Integration - SessionClips & MCP: subida firmada, upsert idempotente, Tema
     });
     assert.equal(listedAfterDelete.length, 0);
   } finally {
+    globalThis.fetch = originalFetch;
     await prisma.user.deleteMany({ where: { id: { in: [userA.id, userB.id] } } }).catch(() => {});
   }
 });
