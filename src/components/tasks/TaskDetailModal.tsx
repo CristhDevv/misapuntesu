@@ -25,6 +25,8 @@ import {
   toCalendarDateIso,
 } from "@/lib/utils";
 import { updateTaskAction, deleteTaskAction } from "@/server/actions";
+import type { LinkedStudyTopicSummary } from "@/lib/study-plan";
+import { TaskLinkedTopicsBox } from "@/components/study-plan/TaskLinkedTopicsBox";
 
 export interface TaskResourceItem {
   id: string;
@@ -62,6 +64,7 @@ interface TaskDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   subjectNotes: Array<{ id: string; title: string; subjectId?: string }>;
+  linkedTopics?: LinkedStudyTopicSummary[];
 }
 
 function parseResources(jsonStr?: string | null): TaskResourceItem[] {
@@ -79,6 +82,7 @@ export function TaskDetailModal({
   isOpen,
   onClose,
   subjectNotes,
+  linkedTopics,
 }: TaskDetailModalProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -236,6 +240,9 @@ export function TaskDetailModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Temas que debes estudiar para esta actividad */}
+        <TaskLinkedTopicsBox topics={linkedTopics} />
 
         {/* Formulario de detalle y edición */}
         <form onSubmit={handleSave} className="space-y-4">

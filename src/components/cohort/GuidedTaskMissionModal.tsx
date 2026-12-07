@@ -26,11 +26,14 @@ import {
 import { explainTaskEasyAction } from "@/server/tutor-actions";
 import { formatDate, formatDueTime, getCountdownBadge } from "@/lib/utils";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
+import type { LinkedStudyTopicSummary } from "@/lib/study-plan";
+import { TaskLinkedTopicsBox } from "@/components/study-plan/TaskLinkedTopicsBox";
 
 interface GuidedTaskMissionModalProps {
   task: GuidedTaskItem | null;
   isOpen: boolean;
   onClose: () => void;
+  linkedTopics?: LinkedStudyTopicSummary[];
 }
 
 interface ParsedResource {
@@ -57,6 +60,7 @@ export function GuidedTaskMissionModal({
   task,
   isOpen,
   onClose,
+  linkedTopics,
 }: GuidedTaskMissionModalProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -209,8 +213,11 @@ export function GuidedTaskMissionModal({
                 <Calendar className="w-3.5 h-3.5 text-[#007AFF]" />
                 {formatDate(task.dueDate)} · {formatDueTime(task.dueTime)}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF]">
-                {getCountdownBadge(task.dueDate).label}
+              <span
+                suppressHydrationWarning
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF]"
+              >
+                {getCountdownBadge(task.dueDate, task.dueTime).label}
               </span>
               {task.estimatedMinutes && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F2F2F7] text-[#636366]">
@@ -226,6 +233,9 @@ export function GuidedTaskMissionModal({
               </p>
             )}
           </div>
+
+          {/* Temas que debes estudiar antes de empezar */}
+          <TaskLinkedTopicsBox topics={linkedTopics} />
 
           {/* Lista de pasos interactiva */}
           {task.steps.length > 0 && (

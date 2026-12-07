@@ -34,15 +34,28 @@ import { formatDate, formatDueTime, getCountdownBadge } from "@/lib/utils";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
 import { CohortManagerModal } from "./CohortManagerModal";
 import { GuidedTaskMissionModal } from "./GuidedTaskMissionModal";
+import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
+import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
 
 interface GuidedTodayViewProps {
   data: GuidedTodayOverview;
   managementData: CohortManagementData | null;
+  learningGoals?: {
+    suggested: LearningGoalViewItem[];
+    active: LearningGoalViewItem[];
+    completed: LearningGoalViewItem[];
+  };
+  taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
 }
 
 const WELCOME_DISMISSED_KEY = "misapuntesu_guided_welcome_dismissed";
 
-export function GuidedTodayView({ data, managementData }: GuidedTodayViewProps) {
+export function GuidedTodayView({
+  data,
+  managementData,
+  learningGoals,
+  taskTopicsMap,
+}: GuidedTodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -319,6 +332,17 @@ export function GuidedTodayView({ data, managementData }: GuidedTodayViewProps) 
         </div>
       </section>
 
+      {/* 5.5 Metas formativas y sugerencias de tu agente */}
+      {learningGoals &&
+        (learningGoals.suggested.length > 0 ||
+          learningGoals.active.length > 0 ||
+          learningGoals.completed.length > 0) && (
+          <LearningGoalsCard
+            goals={learningGoals}
+            subjects={data.subjects.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji }))}
+          />
+        )}
+
       {/* 6. Tarjeta directa "Entrar a mi clase" si hay clase hoy */}
       {activeClass && (
         <section
@@ -469,6 +493,7 @@ export function GuidedTodayView({ data, managementData }: GuidedTodayViewProps) 
         task={selectedTask}
         isOpen={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
+        linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
       />
     </div>
   );

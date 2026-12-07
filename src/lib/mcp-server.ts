@@ -34,6 +34,18 @@ import {
 } from "@/lib/flashcards";
 import { parseCalendarDate } from "@/lib/utils";
 import { parseSessionSegments, parseSessionTopics } from "@/lib/sessions";
+import {
+  normalizeExternalKey,
+  normalizeGoalMetricType,
+  normalizeGoalStatus,
+  parseGoalCriteria,
+} from "@/lib/study-plan";
+import {
+  getLearningGoalsForUser,
+  getStudyReadinessOverview,
+  getStudyTopicsForSubject,
+  resolveSubjectAccess,
+} from "@/server/study-plan-queries";
 
 interface McpToolDef {
   name: string;
@@ -494,13 +506,29 @@ const MCP_TOOLS: McpToolDef[] = [
           },
         },
         guideNoteId: { type: "string" },
+        estimatedMinutes: { type: "number" },
+        steps: {
+          type: "array",
+          description: "Pasos concretos del checklist (strings u objetos { id?, title }).",
+          items: { type: ["string", "object"] },
+        },
+        topicIds: {
+          type: "array",
+          description: "IDs de StudyTopic que el estudiante debe dominar para hacer esta actividad.",
+          items: { type: "string" },
+        },
+        topicExternalKeys: {
+          type: "array",
+          description: "externalKey de los StudyTopic requeridos para esta actividad.",
+          items: { type: "string" },
+        },
       },
       required: ["subjectId", "title", "dueDate"],
     },
   },
   {
     name: "update_task",
-    description: "Actualiza título, fecha, hora límite, descripción, recursos, apunte guía o estado de una entrega/parcial.",
+    description: "Actualiza título, fecha, hora límite, descripción, recursos, pasos, temas vinculados, apunte guía o estado de una entrega/parcial.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -519,6 +547,13 @@ const MCP_TOOLS: McpToolDef[] = [
           },
         },
         guideNoteId: { type: ["string", "null"] },
+        estimatedMinutes: { type: ["number", "null"] },
+        steps: {
+          type: "array",
+          items: { type: ["string", "object"] },
+        },
+        topicIds: { type: "array", items: { type: "string" } },
+        topicExternalKeys: { type: "array", items: { type: "string" } },
         isCompleted: { type: "boolean" },
       },
       required: ["taskId"],
@@ -778,7 +813,350 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["cardId"],
     },
   },
+  {
+    name: "get_study_readiness_overview",
+    description: "Diagnóstico completo en una llamada: temario por materia, dominio actual del estudiante, entregas próximas con brechas de estudio, errores recientes y metas formativas.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string", description: "Opcional: filtrar a una materia específica" },
+      },
+    },
+  },
+  {
+    name: "list_study_topics",
+    description: "Lista los temas organizados de una materia con el dominio del estudiante y las actividades vinculadas.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        unitLabel: { type: "string", description: "Opcional: filtrar por unidad o semana" },
+      },
+      required: ["subjectId"],
+    },
+  },
+  {
+    name: "upsert_study_topic",
+    description: "Crea o actualiza de forma idempotente (por externalKey) un tema del temario de una materia y opcionalmente lo vincula a entregas.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        topicId: { type: "string" },
+        externalKey: { type: "string", description: "Clave estable del campus (ej. sem2_falacias)" },
+        unitLabel: { type: "string", description: "Ej. Semana 2 / Unidad 1" },
+        orderIndex: { type: "number" },
+        title: { type: "string" },
+        learningOutcome: { type: "string", description: "Qué espera el profesor que el estudiante logre" },
+        description: { type: "string" },
+        estimatedMinutes: { type: "number" },
+        resources: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              url: { type: "string" },
+              type: { type: "string" },
+            },
+          },
+        },
+        linkedNoteId: { type: ["string", "null"] },
+        linkedSessionId: { type: ["string", "null"] },
+        linkedTaskIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["subjectId", "title"],
+    },
+  },
+  {
+    name: "sync_study_roadmap",
+    description: "Sincroniza en lote todo el temario semanal/por unidades de una materia usando externalKey sin duplicar ni borrar el progreso del estudiante.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        pruneMissing: { type: "boolean", description: "Por defecto false" },
+        topics: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              externalKey: { type: "string" },
+              unitLabel: { type: "string" },
+              orderIndex: { type: "number" },
+              title: { type: "string" },
+              learningOutcome: { type: "string" },
+              description: { type: "string" },
+              estimatedMinutes: { type: "number" },
+              resources: { type: "array", items: { type: "object" } },
+              linkedTaskIds: { type: "array", items: { type: "string" } },
+            },
+            required: ["externalKey", "title"],
+          },
+        },
+      },
+      required: ["subjectId", "topics"],
+    },
+  },
+  {
+    name: "delete_study_topic",
+    description: "Elimina un tema del temario de la materia.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { topicId: { type: "string" } },
+      required: ["topicId"],
+    },
+  },
+  {
+    name: "link_topics_to_task",
+    description: "Asocia qué temas concretos debe estudiar el estudiante para resolver una tarea, taller o parcial.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        topics: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              topicId: { type: "string" },
+              externalKey: { type: "string" },
+              reason: { type: "string", description: "Por qué se necesita este tema en la actividad" },
+              orderIndex: { type: "number" },
+            },
+          },
+        },
+      },
+      required: ["taskId", "topics"],
+    },
+  },
+  {
+    name: "list_learning_goals",
+    description: "Lista las metas formativas medibles del estudiante (sugerencias pendientes del agente, activas y completadas).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        status: { type: "string", enum: ["SUGGESTED", "ACTIVE", "COMPLETED", "DISMISSED"] },
+      },
+    },
+  },
+  {
+    name: "upsert_learning_goal",
+    description: "Propone (como SUGERENCIA aprobable por el estudiante) o actualiza de forma idempotente por externalKey una meta formativa medible.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        externalKey: { type: "string" },
+        subjectId: { type: ["string", "null"] },
+        title: { type: "string" },
+        description: { type: "string" },
+        metricType: {
+          type: "string",
+          enum: [
+            "MANUAL",
+            "TOPICS_MASTERED",
+            "TASKS_COMPLETED",
+            "FLASHCARDS_MASTERED",
+            "RECALL_GREEN",
+          ],
+        },
+        targetValue: { type: "number" },
+        unit: { type: "string", description: "Ej. temas, ejercicios, flashcards, criterios" },
+        criteria: {
+          type: "array",
+          description: "Criterios verificables para medir el logro",
+          items: { type: ["string", "object"] },
+        },
+        dueDate: { type: ["string", "null"], description: "Fecha objetivo YYYY-MM-DD" },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    name: "update_learning_goal_progress",
+    description: "Actualiza manualmente el avance o criterios de una meta formativa.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goalId: { type: "string" },
+        currentValue: { type: "number" },
+        status: { type: "string", enum: ["SUGGESTED", "ACTIVE", "COMPLETED", "DISMISSED"] },
+      },
+      required: ["goalId", "currentValue"],
+    },
+  },
+  {
+    name: "delete_learning_goal",
+    description: "Elimina una meta formativa del estudiante.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { goalId: { type: "string" } },
+      required: ["goalId"],
+    },
+  },
 ];
+
+function parseTaskStepsForMcp(raw: unknown): string | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const formatted = raw
+    .map((item, idx) => {
+      if (typeof item === "string") {
+        const title = item.trim();
+        return title ? { id: `step-${idx + 1}`, title } : null;
+      }
+      if (item && typeof item === "object") {
+        const obj = item as Record<string, unknown>;
+        const title = String(obj.title || obj.label || "").trim();
+        if (!title) return null;
+        return { id: String(obj.id || `step-${idx + 1}`), title };
+      }
+      return null;
+    })
+    .filter((x): x is { id: string; title: string } => x !== null);
+  return JSON.stringify(formatted);
+}
+
+async function resolveAndLinkTopicsToTask(
+  taskId: string,
+  subjectId: string,
+  entries: Array<{ topicId?: string; externalKey?: string; reason?: string; orderIndex?: number }>
+) {
+  const resolved: Array<{ topicId: string; reason: string; orderIndex: number }> = [];
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i];
+    let targetId = item.topicId ? String(item.topicId).trim() : "";
+    if (!targetId && item.externalKey) {
+      const extKey = normalizeExternalKey(String(item.externalKey));
+      if (extKey) {
+        const found = await prisma.studyTopic.findUnique({
+          where: { subjectId_externalKey: { subjectId, externalKey: extKey } },
+          select: { id: true },
+        });
+        if (found) targetId = found.id;
+      }
+    }
+    if (targetId) {
+      resolved.push({
+        topicId: targetId,
+        reason: String(item.reason || "").trim(),
+        orderIndex: item.orderIndex !== undefined ? Number(item.orderIndex) || i : i,
+      });
+    }
+  }
+
+  await prisma.taskStudyTopic.deleteMany({ where: { taskId } });
+  if (resolved.length > 0) {
+    await prisma.taskStudyTopic.createMany({
+      data: resolved.map((r) => ({
+        taskId,
+        topicId: r.topicId,
+        reason: r.reason,
+        orderIndex: r.orderIndex,
+      })),
+      skipDuplicates: true,
+    });
+  }
+  return resolved.length;
+}
+
+async function upsertSingleStudyTopicForMcp(
+  subject: { id: string; cohortId: string | null },
+  userId: string,
+  input: Record<string, unknown>
+): Promise<{ topic: Awaited<ReturnType<typeof prisma.studyTopic.create>>; created: boolean }> {
+  const externalKey = normalizeExternalKey(
+    input.externalKey ? String(input.externalKey) : null
+  );
+  const resourcesJson = JSON.stringify(
+    Array.isArray(input.resources)
+      ? input.resources
+          .filter((r) => r && typeof r === "object" && (r as { url?: unknown }).url)
+          .map((r, i) => {
+            const obj = r as Record<string, unknown>;
+            return {
+              id: String(obj.id || `res_${Date.now()}_${i}`),
+              title: String(obj.title || "Recurso").trim(),
+              url: String(obj.url).trim(),
+              ...(obj.type ? { type: String(obj.type) } : {}),
+            };
+          })
+      : []
+  );
+
+  const data = {
+    subjectId: subject.id,
+    cohortId: subject.cohortId ?? null,
+    userId: subject.cohortId ? null : userId,
+    ...(externalKey ? { externalKey } : {}),
+    unitLabel: String(input.unitLabel || "General").trim() || "General",
+    orderIndex: Math.max(0, Number(input.orderIndex ?? 0) || 0),
+    title: String(input.title).trim(),
+    learningOutcome: String(input.learningOutcome || "").trim(),
+    description: String(input.description || "").trim(),
+    estimatedMinutes:
+      input.estimatedMinutes && Number(input.estimatedMinutes) > 0
+        ? Math.round(Number(input.estimatedMinutes))
+        : null,
+    resourcesJson,
+    ...(input.linkedNoteId !== undefined
+      ? { linkedNoteId: input.linkedNoteId ? String(input.linkedNoteId) : null }
+      : {}),
+    ...(input.linkedSessionId !== undefined
+      ? { linkedSessionId: input.linkedSessionId ? String(input.linkedSessionId) : null }
+      : {}),
+  };
+
+  let created = false;
+  let topic: Awaited<ReturnType<typeof prisma.studyTopic.create>>;
+  if (input.topicId) {
+    topic = await prisma.studyTopic.update({
+      where: { id: String(input.topicId) },
+      data,
+    });
+  } else if (externalKey) {
+    const existing = await prisma.studyTopic.findUnique({
+      where: { subjectId_externalKey: { subjectId: subject.id, externalKey } },
+      select: { id: true },
+    });
+    created = !existing;
+    topic = await prisma.studyTopic.upsert({
+      where: { subjectId_externalKey: { subjectId: subject.id, externalKey } },
+      update: data,
+      create: data,
+    });
+  } else {
+    created = true;
+    topic = await prisma.studyTopic.create({ data });
+  }
+
+  if (Array.isArray(input.linkedTaskIds)) {
+    const taskIds = input.linkedTaskIds.map((id) => String(id).trim()).filter(Boolean);
+    await prisma.taskStudyTopic.deleteMany({ where: { topicId: topic.id } });
+    if (taskIds.length > 0) {
+      await prisma.taskStudyTopic.createMany({
+        data: taskIds.map((taskId, idx) => ({
+          taskId,
+          topicId: topic.id,
+          orderIndex: idx,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  return { topic, created };
+}
 
 async function executeMcpTool(
   name: string,
@@ -1331,10 +1709,10 @@ async function executeMcpTool(
     }
 
     case "create_task": {
-      const subject = await prisma.subject.findFirst({
-        where: { id: String(args.subjectId), userId: auth.userId },
-      });
-      if (!subject) throw new Error("Materia no encontrada para este estudiante.");
+      const access = await resolveSubjectAccess(String(args.subjectId), auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Materia no encontrada o sin permisos de edición para este estudiante.");
+      }
 
       let validGuideNoteId: string | null = null;
       if (args.guideNoteId) {
@@ -1342,7 +1720,7 @@ async function executeMcpTool(
           where: { id: String(args.guideNoteId) },
           select: { id: true, subjectId: true },
         });
-        if (note && note.subjectId === subject.id) {
+        if (note && note.subjectId === access.subject.id) {
           validGuideNoteId = note.id;
         }
       }
@@ -1354,27 +1732,53 @@ async function executeMcpTool(
             url: String((r as { url?: unknown }).url || ""),
           }))
         : [];
+      const stepsJson = parseTaskStepsForMcp(args.steps);
 
-      return prisma.taskAssignment.create({
+      const createdTask = await prisma.taskAssignment.create({
         data: {
-          subjectId: subject.id,
+          subjectId: access.subject.id,
+          cohortId: access.subject.cohortId ?? null,
           title: String(args.title).trim(),
           type: args.type ? String(args.type) : "HOMEWORK",
           dueDate: parseCalendarDate(String(args.dueDate)) ?? new Date(String(args.dueDate)),
           dueTime: args.dueTime ? String(args.dueTime) : "23:59",
           description: args.description ? String(args.description) : "",
           resourcesJson: JSON.stringify(resourcesArr),
+          ...(stepsJson !== undefined ? { stepsJson } : {}),
+          ...(args.estimatedMinutes !== undefined
+            ? {
+                estimatedMinutes:
+                  args.estimatedMinutes && Number(args.estimatedMinutes) > 0
+                    ? Math.round(Number(args.estimatedMinutes))
+                    : null,
+              }
+            : {}),
           guideNoteId: validGuideNoteId,
         },
       });
+
+      const linkEntries: Array<{ topicId?: string; externalKey?: string }> = [];
+      if (Array.isArray(args.topicIds)) {
+        for (const id of args.topicIds) linkEntries.push({ topicId: String(id) });
+      }
+      if (Array.isArray(args.topicExternalKeys)) {
+        for (const key of args.topicExternalKeys) linkEntries.push({ externalKey: String(key) });
+      }
+      if (linkEntries.length > 0) {
+        await resolveAndLinkTopicsToTask(createdTask.id, access.subject.id, linkEntries);
+      }
+
+      return createdTask;
     }
 
     case "update_task": {
       const existing = await prisma.taskAssignment.findUnique({
         where: { id: String(args.taskId) },
-        include: { subject: { select: { id: true, userId: true } } },
+        select: { id: true, subjectId: true },
       });
-      if (!existing || existing.subject.userId !== auth.userId) {
+      if (!existing) throw new Error("Entrega no encontrada para este estudiante.");
+      const access = await resolveSubjectAccess(existing.subjectId, auth.userId);
+      if (!access || !access.canManage) {
         throw new Error("Entrega no encontrada para este estudiante.");
       }
 
@@ -1401,8 +1805,9 @@ async function executeMcpTool(
           }))
         );
       }
+      const stepsJson = parseTaskStepsForMcp(args.steps);
 
-      return prisma.taskAssignment.update({
+      const updatedTask = await prisma.taskAssignment.update({
         where: { id: existing.id },
         data: {
           ...(args.title !== undefined ? { title: String(args.title).trim() } : {}),
@@ -1413,10 +1818,32 @@ async function executeMcpTool(
           ...(args.dueTime !== undefined ? { dueTime: String(args.dueTime) } : {}),
           ...(args.description !== undefined ? { description: String(args.description) } : {}),
           ...(nextResourcesJson !== undefined ? { resourcesJson: nextResourcesJson } : {}),
+          ...(stepsJson !== undefined ? { stepsJson } : {}),
+          ...(args.estimatedMinutes !== undefined
+            ? {
+                estimatedMinutes:
+                  args.estimatedMinutes && Number(args.estimatedMinutes) > 0
+                    ? Math.round(Number(args.estimatedMinutes))
+                    : null,
+              }
+            : {}),
           ...(nextGuideNoteId !== undefined ? { guideNoteId: nextGuideNoteId } : {}),
           ...(args.isCompleted !== undefined ? { isCompleted: Boolean(args.isCompleted) } : {}),
         },
       });
+
+      if (Array.isArray(args.topicIds) || Array.isArray(args.topicExternalKeys)) {
+        const linkEntries: Array<{ topicId?: string; externalKey?: string }> = [];
+        if (Array.isArray(args.topicIds)) {
+          for (const id of args.topicIds) linkEntries.push({ topicId: String(id) });
+        }
+        if (Array.isArray(args.topicExternalKeys)) {
+          for (const key of args.topicExternalKeys) linkEntries.push({ externalKey: String(key) });
+        }
+        await resolveAndLinkTopicsToTask(updatedTask.id, existing.subjectId, linkEntries);
+      }
+
+      return updatedTask;
     }
 
     case "toggle_task": {
@@ -1900,6 +2327,229 @@ async function executeMcpTool(
         throw new Error("Flashcard no encontrada para este estudiante.");
       }
       await prisma.flashcardItem.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "get_study_readiness_overview": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      return getStudyReadinessOverview(auth.userId, subjectId);
+    }
+
+    case "list_study_topics": {
+      const subjectId = String(args.subjectId);
+      const data = await getStudyTopicsForSubject(subjectId, auth.userId);
+      const unitFilter = args.unitLabel ? String(args.unitLabel).trim().toLowerCase() : null;
+      return {
+        ...data,
+        topics: unitFilter
+          ? data.topics.filter((t) => t.unitLabel.toLowerCase() === unitFilter)
+          : data.topics,
+      };
+    }
+
+    case "upsert_study_topic": {
+      const access = await resolveSubjectAccess(String(args.subjectId), auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Materia no encontrada o sin permisos para modificar el temario.");
+      }
+      const res = await upsertSingleStudyTopicForMcp(access.subject, auth.userId, args);
+      return res;
+    }
+
+    case "sync_study_roadmap": {
+      const access = await resolveSubjectAccess(String(args.subjectId), auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Materia no encontrada o sin permisos para sincronizar el temario.");
+      }
+      const rawTopics = Array.isArray(args.topics) ? args.topics : [];
+      let createdCount = 0;
+      let updatedCount = 0;
+      const syncedIds: string[] = [];
+
+      for (let i = 0; i < rawTopics.length; i++) {
+        const item = rawTopics[i] as Record<string, unknown>;
+        if (!item?.title) continue;
+        const { topic, created } = await upsertSingleStudyTopicForMcp(access.subject, auth.userId, {
+          ...item,
+          orderIndex: item.orderIndex ?? i,
+        });
+        if (created) createdCount += 1;
+        else updatedCount += 1;
+        syncedIds.push(topic.id);
+      }
+
+      if (args.pruneMissing === true && syncedIds.length > 0) {
+        await prisma.studyTopic.deleteMany({
+          where: {
+            subjectId: access.subject.id,
+            externalKey: { not: null },
+            id: { notIn: syncedIds },
+          },
+        });
+      }
+
+      const roadmap = await getStudyTopicsForSubject(access.subject.id, auth.userId);
+      return { createdCount, updatedCount, ...roadmap };
+    }
+
+    case "delete_study_topic": {
+      const topic = await prisma.studyTopic.findUnique({
+        where: { id: String(args.topicId) },
+        select: { id: true, subjectId: true },
+      });
+      if (!topic) throw new Error("Tema no encontrado.");
+      const access = await resolveSubjectAccess(topic.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Sin permisos para eliminar este tema.");
+      }
+      await prisma.studyTopic.delete({ where: { id: topic.id } });
+      return { deleted: true, id: topic.id };
+    }
+
+    case "link_topics_to_task": {
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: String(args.taskId) },
+        select: { id: true, subjectId: true },
+      });
+      if (!task) throw new Error("Actividad no encontrada.");
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Sin permisos para vincular temas a esta actividad.");
+      }
+      const rawList = Array.isArray(args.topics) ? args.topics : [];
+      const count = await resolveAndLinkTopicsToTask(
+        task.id,
+        task.subjectId,
+        rawList as Array<{ topicId?: string; externalKey?: string; reason?: string; orderIndex?: number }>
+      );
+      return { taskId: task.id, linkedCount: count };
+    }
+
+    case "list_learning_goals": {
+      const subjectId = args.subjectId ? String(args.subjectId) : undefined;
+      const goals = await getLearningGoalsForUser(auth.userId, subjectId);
+      if (args.status) {
+        const status = normalizeGoalStatus(String(args.status));
+        if (status === "SUGGESTED") return goals.suggested;
+        if (status === "COMPLETED") return goals.completed;
+        if (status === "ACTIVE") return goals.active;
+      }
+      return goals;
+    }
+
+    case "upsert_learning_goal": {
+      const title = String(args.title || "").trim();
+      if (!title) throw new Error("El título de la meta es obligatorio.");
+
+      const subjectId = args.subjectId ? String(args.subjectId).trim() : null;
+      if (subjectId) {
+        const access = await resolveSubjectAccess(subjectId, auth.userId);
+        if (!access || !access.canView) {
+          throw new Error("Materia no encontrada para este estudiante.");
+        }
+      }
+
+      const externalKey = normalizeExternalKey(
+        args.externalKey ? String(args.externalKey) : null
+      );
+      const criteriaParsed = Array.isArray(args.criteria)
+        ? parseGoalCriteria(JSON.stringify(args.criteria))
+        : [];
+      const targetValue = Math.max(
+        1,
+        Number(args.targetValue) || (criteriaParsed.length > 0 ? criteriaParsed.length : 1)
+      );
+      const dueDate = args.dueDate ? parseCalendarDate(String(args.dueDate)) ?? null : null;
+
+      if (externalKey) {
+        const existing = await prisma.learningGoal.findUnique({
+          where: { userId_externalKey: { userId: auth.userId, externalKey } },
+        });
+        if (existing) {
+          // Conservar checks ya marcados en criterios existentes si comparten label/id
+          const prevCriteria = parseGoalCriteria(existing.criteriaJson);
+          const mergedCriteria =
+            criteriaParsed.length > 0
+              ? criteriaParsed.map((c) => {
+                  const matched = prevCriteria.find(
+                    (p) => p.id === c.id || p.label.toLowerCase() === c.label.toLowerCase()
+                  );
+                  return matched ? { ...c, done: matched.done } : c;
+                })
+              : prevCriteria;
+
+          return prisma.learningGoal.update({
+            where: { id: existing.id },
+            data: {
+              subjectId,
+              title,
+              description:
+                args.description !== undefined
+                  ? String(args.description).trim()
+                  : existing.description,
+              metricType: args.metricType
+                ? normalizeGoalMetricType(String(args.metricType))
+                : existing.metricType,
+              targetValue,
+              unit: args.unit ? String(args.unit).trim() : existing.unit,
+              criteriaJson: JSON.stringify(mergedCriteria),
+              dueDate: args.dueDate !== undefined ? dueDate : existing.dueDate,
+              // NUNCA sobreescribir status si el estudiante ya la aceptó, completó o descartó
+            },
+          });
+        }
+      }
+
+      return prisma.learningGoal.create({
+        data: {
+          userId: auth.userId,
+          subjectId,
+          externalKey,
+          title,
+          description: String(args.description || "").trim(),
+          source: "AGENT",
+          status: "SUGGESTED",
+          metricType: normalizeGoalMetricType(
+            args.metricType ? String(args.metricType) : undefined
+          ),
+          targetValue,
+          currentValue: 0,
+          unit: String(args.unit || (criteriaParsed.length > 0 ? "criterios" : "logros")).trim(),
+          criteriaJson: JSON.stringify(criteriaParsed),
+          dueDate,
+        },
+      });
+    }
+
+    case "update_learning_goal_progress": {
+      const existing = await prisma.learningGoal.findUnique({
+        where: { id: String(args.goalId) },
+      });
+      if (!existing || existing.userId !== auth.userId) {
+        throw new Error("Meta formativa no encontrada para este estudiante.");
+      }
+      const currentValue = Math.max(0, Number(args.currentValue) || 0);
+      const nextStatus = args.status
+        ? normalizeGoalStatus(String(args.status))
+        : currentValue >= existing.targetValue
+        ? "COMPLETED"
+        : existing.status;
+
+      return prisma.learningGoal.update({
+        where: { id: existing.id },
+        data: { currentValue, status: nextStatus },
+      });
+    }
+
+    case "delete_learning_goal": {
+      const existing = await prisma.learningGoal.findUnique({
+        where: { id: String(args.goalId) },
+        select: { id: true, userId: true },
+      });
+      if (!existing || existing.userId !== auth.userId) {
+        throw new Error("Meta formativa no encontrada para este estudiante.");
+      }
+      await prisma.learningGoal.delete({ where: { id: existing.id } });
       return { deleted: true, id: existing.id };
     }
 

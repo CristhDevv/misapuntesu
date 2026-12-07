@@ -45,6 +45,9 @@ model User {
   cohortAnnouncements  CohortAnnouncement[]
   taskProgress         StudentTaskProgress[]
   tutorUsageLogs       TutorUsageLog[]
+  studyTopics          StudyTopic[]
+  topicProgress        StudentTopicProgress[]
+  learningGoals        LearningGoal[]
 
   @@map("users")
 }
@@ -88,6 +91,8 @@ model Subject {
   sessions       ClassSession[]
   flashcardDecks FlashcardDeck[]
   flashcardItems FlashcardItem[]
+  studyTopics    StudyTopic[]
+  learningGoals  LearningGoal[]
 
   @@index([userId])
   @@index([cohortId])
@@ -172,6 +177,7 @@ model NotePage {
   errorLogs       ErrorLog[]
   guideForTasks   TaskAssignment[]
   classSessions   ClassSession[]
+  studyTopics     StudyTopic[]
 
   @@index([userId])
   @@index([subjectId])
@@ -214,6 +220,7 @@ model TaskAssignment {
   updatedAt        DateTime              @updatedAt
 
   studentProgress  StudentTaskProgress[]
+  topicLinks       TaskStudyTopic[]
 
   @@index([cohortId])
   @@index([subjectId])
@@ -426,6 +433,7 @@ model ClassSession {
   status             String    @default("READY") // "TRANSCRIBING" | "READY"
   sourceNoteId    String?
   sourceNote      NotePage? @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
+  studyTopics     StudyTopic[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -504,6 +512,7 @@ model CohortGroup {
   subjects       Subject[]
   scheduleBlocks ScheduleBlock[]
   tasks          TaskAssignment[]
+  studyTopics    StudyTopic[]
 
   @@index([createdById])
   @@map("cohort_groups")
@@ -565,4 +574,98 @@ model TutorUsageLog {
   @@unique([userId, dateIso])
   @@index([userId])
   @@map("tutor_usage_logs")
+}
+
+// 17. Temario / Ruta de Estudio por Materia (sincronizable por agente del campus y compartible en Grupo)
+model StudyTopic {
+  id               String        @id @default(cuid())
+  subjectId        String
+  subject          Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  cohortId         String?
+  cohort           CohortGroup?  @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  userId           String?
+  user             User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  externalKey      String?
+  unitLabel        String        @default("General")
+  orderIndex       Int           @default(0)
+  title            String
+  learningOutcome  String        @default("")
+  description      String        @default("")
+  estimatedMinutes Int?
+  resourcesJson    String        @default("[]")
+  linkedNoteId     String?
+  linkedNote       NotePage?     @relation(fields: [linkedNoteId], references: [id], onDelete: SetNull)
+  linkedSessionId  String?
+  linkedSession    ClassSession? @relation(fields: [linkedSessionId], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  taskLinks       TaskStudyTopic[]
+  studentProgress StudentTopicProgress[]
+
+  @@unique([subjectId, externalKey])
+  @@index([subjectId, orderIndex])
+  @@index([cohortId])
+  @@index([userId])
+  @@map("study_topics")
+}
+
+// 17.1 Dominio privado por estudiante sobre cada tema del temario
+model StudentTopicProgress {
+  id            String     @id @default(cuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId       String
+  topic         StudyTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  masteryStatus String     @default("NOT_STARTED") // "NOT_STARTED" | "IN_PROGRESS" | "MASTERED"
+  personalNotes String     @default("")
+  updatedAt     DateTime   @updatedAt
+
+  @@unique([userId, topicId])
+  @@index([userId])
+  @@index([topicId])
+  @@map("student_topic_progress")
+}
+
+// 17.2 Vínculo Tema <-> Tarea/Actividad (qué temas estudiar para desarrollar cada entrega)
+model TaskStudyTopic {
+  id         String         @id @default(cuid())
+  taskId     String
+  task       TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  topicId    String
+  topic      StudyTopic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  orderIndex Int            @default(0)
+  reason     String         @default("")
+
+  @@unique([taskId, topicId])
+  @@index([taskId])
+  @@index([topicId])
+  @@map("task_study_topics")
+}
+
+// 18. Metas Formativas Medibles (100% privadas por estudiante, con flujo de sugerencias del agente)
+model LearningGoal {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId    String?
+  subject      Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  externalKey  String?
+  title        String
+  description  String    @default("")
+  source       String    @default("MANUAL") // "AGENT" | "MANUAL"
+  status       String    @default("ACTIVE") // "SUGGESTED" | "ACTIVE" | "COMPLETED" | "DISMISSED"
+  metricType   String    @default("MANUAL") // "MANUAL" | "TOPICS_MASTERED" | "TASKS_COMPLETED" | "FLASHCARDS_MASTERED" | "RECALL_GREEN"
+  targetValue  Float     @default(1)
+  currentValue Float     @default(0)
+  unit         String    @default("criterios")
+  criteriaJson String    @default("[]") // [{ id, label, done }]
+  dueDate      DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, externalKey])
+  @@index([userId, status])
+  @@index([subjectId])
+  @@map("learning_goals")
 }

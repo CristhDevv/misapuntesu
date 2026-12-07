@@ -31,6 +31,8 @@ import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
 import { CohortManagerModal } from "@/components/cohort/CohortManagerModal";
 import type { CohortManagementData } from "@/server/cohort-queries";
+import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
+import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
 import { setUserUiModeAction } from "@/server/cohort-actions";
 import {
   formatDate,
@@ -174,9 +176,20 @@ interface TodayViewProps {
     };
   };
   cohortManagementData?: CohortManagementData | null;
+  learningGoals?: {
+    suggested: LearningGoalViewItem[];
+    active: LearningGoalViewItem[];
+    completed: LearningGoalViewItem[];
+  };
+  taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
 }
 
-export function TodayView({ data, cohortManagementData = null }: TodayViewProps) {
+export function TodayView({
+  data,
+  cohortManagementData = null,
+  learningGoals,
+  taskTopicsMap,
+}: TodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -449,6 +462,14 @@ export function TodayView({ data, cohortManagementData = null }: TodayViewProps)
             </p>
           )}
         </section>
+      )}
+
+      {/* 3.5 Metas formativas medibles y sugerencias del agente */}
+      {learningGoals && (
+        <LearningGoalsCard
+          goals={learningGoals}
+          subjects={data.allSubjects.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji }))}
+        />
       )}
 
       {/* 3. Tarjeta Destacada: En Clase Ahora / Próxima Actividad (Híbrida) */}
@@ -1153,6 +1174,7 @@ export function TodayView({ data, cohortManagementData = null }: TodayViewProps)
         isOpen={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
         subjectNotes={data.subjectNotesOptions || []}
+        linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
       />
 
       <CohortManagerModal

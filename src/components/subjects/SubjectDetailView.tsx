@@ -57,6 +57,12 @@ import {
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { QuickErrorModal } from "../errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "../tasks/TaskDetailModal";
+import type {
+  LearningGoalViewItem,
+  LinkedStudyTopicSummary,
+  StudyTopicViewItem,
+} from "@/lib/study-plan";
+import { SubjectStudyRoadmapTab } from "../study-plan/SubjectStudyRoadmapTab";
 
 interface SubjectDetailProps {
   subject: {
@@ -159,19 +165,43 @@ interface SubjectDetailProps {
     }>;
   };
   initialNoteId?: string;
+  studyRoadmap?: {
+    topics: StudyTopicViewItem[];
+    canManage: boolean;
+    stats: {
+      total: number;
+      mastered: number;
+      inProgress: number;
+      notStarted: number;
+      percent: number;
+    };
+  };
+  subjectGoals?: {
+    suggested: LearningGoalViewItem[];
+    active: LearningGoalViewItem[];
+    completed: LearningGoalViewItem[];
+  };
+  taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
 }
 
-export function SubjectDetailView({ subject }: SubjectDetailProps) {
+export function SubjectDetailView({
+  subject,
+  studyRoadmap,
+  subjectGoals,
+  taskTopicsMap,
+}: SubjectDetailProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  // Tab interna: "notes" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
+  // Tab interna: "notes" | "roadmap" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<
-    "notes" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
+    "notes" | "roadmap" | "deliverables" | "tasks" | "sessions" | "grades" | "errors"
   >(
-    tabParam === "deliverables"
+    tabParam === "roadmap"
+      ? "roadmap"
+      : tabParam === "deliverables"
       ? "deliverables"
       : tabParam === "sessions"
       ? "sessions"
@@ -186,6 +216,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
 
   useEffect(() => {
     if (
+      tabParam === "roadmap" ||
       tabParam === "deliverables" ||
       tabParam === "sessions" ||
       tabParam === "errors" ||
@@ -500,7 +531,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
         </div>
 
         {/* Apple Segmented Control para Sub-pestañas (grid responsivo sin scroll horizontal) */}
-        <div className="segmented-control grid grid-cols-3 sm:grid-cols-6 gap-1 bg-[#E5E5EA] p-1 rounded-xl text-[11px] sm:text-xs font-semibold max-w-4xl">
+        <div className="segmented-control grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1 bg-[#E5E5EA] p-1 rounded-xl text-[11px] sm:text-xs font-semibold max-w-5xl">
           <button
             onClick={() => setActiveTab("notes")}
             className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
@@ -508,6 +539,15 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             }`}
           >
             📝 Apuntes ({subject.notes.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("roadmap")}
+            data-testid="tab-roadmap-btn"
+            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
+              activeTab === "roadmap" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            }`}
+          >
+            🗺️ Temario ({studyRoadmap?.topics.length || 0})
           </button>
           <button
             onClick={() => setActiveTab("deliverables")}
@@ -887,6 +927,26 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
         </div>
       )}
 
+      {/* PESTAÑA: TEMARIO / RUTA DE ESTUDIO Y METAS */}
+      {activeTab === "roadmap" && (
+        <SubjectStudyRoadmapTab
+          subjectId={subject.id}
+          canManage={studyRoadmap?.canManage ?? true}
+          topics={studyRoadmap?.topics || []}
+          stats={
+            studyRoadmap?.stats || {
+              total: 0,
+              mastered: 0,
+              inProgress: 0,
+              notStarted: 0,
+              percent: 0,
+            }
+          }
+          goals={subjectGoals || { suggested: [], active: [], completed: [] }}
+          tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
+        />
+      )}
+
       {/* =====================================================================
           PESTAÑA 4: BITÁCORA "MIS ERRORES"
          ===================================================================== */}
@@ -990,6 +1050,26 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
             </div>
           )}
         </div>
+      )}
+
+      {/* PESTAÑA: TEMARIO / RUTA DE ESTUDIO Y METAS */}
+      {activeTab === "roadmap" && (
+        <SubjectStudyRoadmapTab
+          subjectId={subject.id}
+          canManage={studyRoadmap?.canManage ?? true}
+          topics={studyRoadmap?.topics || []}
+          stats={
+            studyRoadmap?.stats || {
+              total: 0,
+              mastered: 0,
+              inProgress: 0,
+              notStarted: 0,
+              percent: 0,
+            }
+          }
+          goals={subjectGoals || { suggested: [], active: [], completed: [] }}
+          tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
+        />
       )}
 
       {/* Modal / Bottom Sheet: Crear Apunte */}
@@ -1416,6 +1496,7 @@ export function SubjectDetailView({ subject }: SubjectDetailProps) {
           title: n.title,
           subjectId: subject.id,
         }))}
+        linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
       />
 
       {/* Modal de Confirmación Estilizado */}
