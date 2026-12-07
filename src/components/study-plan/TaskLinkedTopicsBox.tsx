@@ -3,7 +3,12 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookOpen, Clock, ArrowRight } from "lucide-react";
+import { BookOpen, Clock, ArrowRight, Play } from "lucide-react";
+import {
+  formatClipSeconds,
+  type SessionVideoClipViewItem,
+} from "@/lib/session-clips";
+import { SessionClipPlayerModal } from "../sessions/SessionClipPlayerModal";
 import {
   computeTaskReadiness,
   LinkedStudyTopicSummary,
@@ -22,6 +27,7 @@ export function TaskLinkedTopicsBox({ topics = [] }: TaskLinkedTopicsBoxProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [localStatus, setLocalStatus] = useState<Record<string, TopicMasteryStatus>>({});
+  const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
 
   useEffect(() => {
     setLocalStatus({});
@@ -106,6 +112,28 @@ export function TaskLinkedTopicsBox({ topics = [] }: TaskLinkedTopicsBoxProps) {
                   {topic.reason || topic.learningOutcome}
                 </p>
               )}
+
+              {topic.videoClips && topic.videoClips.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {topic.videoClips.map((clip) => (
+                    <button
+                      key={clip.id}
+                      type="button"
+                      data-testid="task-topic-clip-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveClip(clip);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#AF52DE]/15 text-[#8944AB] hover:bg-[#AF52DE]/25 text-[11px] font-bold transition-colors"
+                    >
+                      <Play className="w-3 h-3 fill-[#8944AB]" />
+                      <span>
+                        Ver explicación del profe ({formatClipSeconds(clip.durationSeconds)})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
@@ -120,6 +148,12 @@ export function TaskLinkedTopicsBox({ topics = [] }: TaskLinkedTopicsBoxProps) {
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
+      <SessionClipPlayerModal
+        clip={activeClip}
+        isOpen={Boolean(activeClip)}
+        onClose={() => setActiveClip(null)}
+        showSessionLink={true}
+      />
     </div>
   );
 }

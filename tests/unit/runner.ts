@@ -25,3 +25,4 @@ import "./cohort_guided.test";
 import "./sessions_transcript.test";
 import "./study_plan_mcp.test";
 import "./task_completion_persistence.test";
+import "./session_video_clips.test";

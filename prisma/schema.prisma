@@ -48,6 +48,7 @@ model User {
   studyTopics          StudyTopic[]
   topicProgress        StudentTopicProgress[]
   learningGoals        LearningGoal[]
+  sessionVideoClips    SessionVideoClip[]
 
   @@map("users")
 }
@@ -93,6 +94,7 @@ model Subject {
   flashcardItems FlashcardItem[]
   studyTopics    StudyTopic[]
   learningGoals  LearningGoal[]
+  videoClips     SessionVideoClip[]
 
   @@index([userId])
   @@index([cohortId])
@@ -434,6 +436,7 @@ model ClassSession {
   sourceNoteId    String?
   sourceNote      NotePage? @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
   studyTopics     StudyTopic[]
+  videoClips      SessionVideoClip[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -513,6 +516,7 @@ model CohortGroup {
   scheduleBlocks ScheduleBlock[]
   tasks          TaskAssignment[]
   studyTopics    StudyTopic[]
+  videoClips     SessionVideoClip[]
 
   @@index([createdById])
   @@map("cohort_groups")
@@ -602,6 +606,7 @@ model StudyTopic {
 
   taskLinks       TaskStudyTopic[]
   studentProgress StudentTopicProgress[]
+  videoClips      SessionVideoClip[]
 
   @@unique([subjectId, externalKey])
   @@index([subjectId, orderIndex])
@@ -668,4 +673,42 @@ model LearningGoal {
   @@index([userId, status])
   @@index([subjectId])
   @@map("learning_goals")
+}
+
+// 19. Clips de Video por Tema de Sesión (respaldo audiovisual corto de lo que dijo el profesor)
+model SessionVideoClip {
+  id              String        @id @default(cuid())
+  sessionId       String
+  session         ClassSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  subjectId       String
+  subject         Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId          String?
+  user            User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohortId        String?
+  cohort          CohortGroup?  @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  studyTopicId    String?
+  studyTopic      StudyTopic?   @relation(fields: [studyTopicId], references: [id], onDelete: SetNull)
+  externalKey     String?
+  topicIndex      Int?
+  topicTitle      String        @default("")
+  title           String
+  summary         String        @default("")
+  startSeconds    Int           @default(0)
+  endSeconds      Int           @default(0)
+  durationSeconds Int           @default(0)
+  orderIndex      Int           @default(0)
+  storagePath     String?
+  thumbnailPath   String?
+  externalUrl     String?
+  mimeType        String        @default("video/mp4")
+  fileSizeBytes   Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([sessionId, externalKey])
+  @@index([sessionId, orderIndex])
+  @@index([studyTopicId])
+  @@index([subjectId])
+  @@index([cohortId])
+  @@map("session_video_clips")
 }

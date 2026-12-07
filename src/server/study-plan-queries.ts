@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { toSessionVideoClipViewItem } from "@/lib/session-clips";
 import {
   computeGoalProgressPercent,
   computeTaskReadiness,
@@ -100,6 +101,12 @@ export async function getStudyTopicsForSubject(
         where: { userId },
         select: { masteryStatus: true },
       },
+      videoClips: {
+        orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
+        include: {
+          session: { select: { title: true } },
+        },
+      },
       taskLinks: {
         orderBy: { orderIndex: "asc" },
         include: {
@@ -142,6 +149,7 @@ export async function getStudyTopicsForSubject(
       linkedSessionId: row.linkedSessionId,
       linkedSessionTitle: row.linkedSession?.title ?? null,
       masteryStatus,
+      videoClips: row.videoClips.map((c) => toSessionVideoClipViewItem(c)),
       linkedTasks: row.taskLinks.map((tl) => {
         const taskDone = tl.task.cohortId
           ? Boolean(tl.task.studentProgress[0]?.isCompleted)
@@ -190,6 +198,12 @@ export async function getLinkedTopicsForTasks(
             where: { userId },
             select: { masteryStatus: true },
           },
+          videoClips: {
+            orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
+            include: {
+              session: { select: { title: true } },
+            },
+          },
         },
       },
     },
@@ -207,6 +221,7 @@ export async function getLinkedTopicsForTasks(
       masteryStatus: normalizeTopicMastery(link.topic.studentProgress[0]?.masteryStatus),
       estimatedMinutes: link.topic.estimatedMinutes,
       subjectId: link.topic.subjectId,
+      videoClips: link.topic.videoClips.map((c) => toSessionVideoClipViewItem(c)),
     });
     result[link.taskId] = list;
   }

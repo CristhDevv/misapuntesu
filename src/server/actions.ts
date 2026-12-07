@@ -52,6 +52,8 @@ import {
   AuthenticatedUser,
 } from "@/lib/auth";
 import { searchSpotlight } from "./queries";
+import { resolveSubjectAccess } from "./study-plan-queries";
+import { deleteStorageObjects, SESSION_CLIPS_BUCKET } from "@/lib/supabase-storage";
 import {
   generateDailyBriefingAI,
   structureCornellAI,
@@ -1989,7 +1991,10 @@ export async function deleteClassSessionAction(id: string): Promise<ActionRespon
     const user = await getCurrentUser();
     const existing = await prisma.classSession.findUnique({
       where: { id },
-      include: { subject: { select: { id: true, userId: true } } },
+      include: {
+        subject: { select: { id: true, userId: true } },
+        videoClips: { select: { storagePath: true, thumbnailPath: true } },
+      },
     });
 
     if (!existing || (user && existing.subject.userId && existing.subject.userId !== user.id)) {
@@ -1998,9 +2003,57 @@ export async function deleteClassSessionAction(id: string): Promise<ActionRespon
 
     await prisma.classSession.delete({ where: { id } });
 
+    const pathsToDelete = existing.videoClips.flatMap((c) => [c.storagePath, c.thumbnailPath]);
+    await deleteStorageObjects(SESSION_CLIPS_BUCKET, pathsToDelete);
+
     safeRevalidate("/sessions");
     safeRevalidate(`/subjects/${existing.subjectId}`);
     return { success: true, data: null };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function deleteSessionClipAction(
+  clipId: string
+): Promise<ActionResponse<{ id: string }>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return { success: false, error: "Sesión requerida." };
+    }
+
+    const existing = await prisma.sessionVideoClip.findUnique({
+      where: { id: clipId },
+      select: {
+        id: true,
+        sessionId: true,
+        subjectId: true,
+        storagePath: true,
+        thumbnailPath: true,
+      },
+    });
+
+    if (!existing) {
+      return { success: false, error: "Clip no encontrado." };
+    }
+
+    const access = await resolveSubjectAccess(existing.subjectId, user.id);
+    if (!access || !access.canManage) {
+      return { success: false, error: "No tienes permisos para eliminar este clip." };
+    }
+
+    await prisma.sessionVideoClip.delete({ where: { id: existing.id } });
+    await deleteStorageObjects(SESSION_CLIPS_BUCKET, [
+      existing.storagePath,
+      existing.thumbnailPath,
+    ]);
+
+    safeRevalidate(`/sessions/${existing.sessionId}`);
+    safeRevalidate("/sessions");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
+    safeRevalidate("/");
+    return { success: true, data: { id: existing.id } };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };
   }

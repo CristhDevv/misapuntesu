@@ -1,3 +1,5 @@
+import type { SessionVideoClipViewItem } from "./session-clips";
+
 export type TopicMasteryStatus = "NOT_STARTED" | "IN_PROGRESS" | "MASTERED";
 
 export type LearningGoalSource = "AGENT" | "MANUAL";
@@ -31,6 +33,7 @@ export interface LinkedStudyTopicSummary {
   masteryStatus: TopicMasteryStatus;
   estimatedMinutes: number | null;
   subjectId: string;
+  videoClips?: SessionVideoClipViewItem[];
 }
 
 export interface StudyTopicViewItem {
@@ -50,6 +53,7 @@ export interface StudyTopicViewItem {
   linkedSessionId: string | null;
   linkedSessionTitle: string | null;
   masteryStatus: TopicMasteryStatus;
+  videoClips?: SessionVideoClipViewItem[];
   linkedTasks: Array<{
     taskId: string;
     title: string;

@@ -13,7 +13,13 @@ import {
   Briefcase,
   FileText,
   AudioLines,
+  Play,
 } from "lucide-react";
+import {
+  formatClipSeconds,
+  type SessionVideoClipViewItem,
+} from "@/lib/session-clips";
+import { SessionClipPlayerModal } from "../sessions/SessionClipPlayerModal";
 import {
   groupTopicsByUnit,
   LearningGoalViewItem,
@@ -61,6 +67,7 @@ export function SubjectStudyRoadmapTab({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [optimisticMastery, setOptimisticMastery] = useState<Record<string, TopicMasteryStatus>>({});
+  const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
 
   const [isAdding, setIsAdding] = useState(false);
   const [unitLabel, setUnitLabel] = useState("Semana 1");
@@ -396,9 +403,26 @@ export function SubjectStudyRoadmapTab({
                         </div>
                       )}
 
-                      {/* Recursos del campus + enlaces a apunte/sesión */}
-                      {(topic.resources.length > 0 || topic.linkedNoteId || topic.linkedSessionId) && (
+                      {/* Recursos del campus + clips del profe + enlaces a apunte/sesión */}
+                      {((topic.videoClips && topic.videoClips.length > 0) ||
+                        topic.resources.length > 0 ||
+                        topic.linkedNoteId ||
+                        topic.linkedSessionId) && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {topic.videoClips?.map((clip) => (
+                            <button
+                              key={clip.id}
+                              type="button"
+                              data-testid="roadmap-topic-clip-btn"
+                              onClick={() => setActiveClip(clip)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#AF52DE] text-white text-xs font-semibold hover:bg-[#9B3CD0] transition-colors"
+                            >
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                              <span>
+                                Clip del profe · {formatClipSeconds(clip.durationSeconds)}
+                              </span>
+                            </button>
+                          ))}
                           {topic.linkedNoteId && (
                             <Link
                               href={`/subjects/${subjectId}/notes/${topic.linkedNoteId}`}
@@ -439,6 +463,14 @@ export function SubjectStudyRoadmapTab({
           ))}
         </div>
       )}
+
+      <SessionClipPlayerModal
+        clip={activeClip}
+        isOpen={Boolean(activeClip)}
+        onClose={() => setActiveClip(null)}
+        canDelete={canManage}
+        showSessionLink={true}
+      />
     </div>
   );
 }

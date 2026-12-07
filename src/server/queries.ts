@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 import { getLocalIsoDate, isFlashcardDue } from "@/lib/flashcards";
+import { toSessionVideoClipViewItem } from "@/lib/session-clips";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -1024,9 +1025,11 @@ export async function getBookHighlightsList(bookId: string, explicitUserId?: str
 
 export async function getClassSessionsList(subjectId?: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
+  const subjectWhere = buildSubjectAccessWhere(userId, cohortIds);
   return prisma.classSession.findMany({
     where: {
-      ...(userId ? { subject: { userId } } : {}),
+      ...(userId ? { subject: subjectWhere } : {}),
       ...(subjectId ? { subjectId } : {}),
     },
     orderBy: { date: "desc" },
@@ -1037,28 +1040,44 @@ export async function getClassSessionsList(subjectId?: string, explicitUserId?: 
       sourceNote: {
         select: { id: true, title: true },
       },
+      _count: {
+        select: { videoClips: true },
+      },
     },
   });
 }
 
 export async function getClassSessionById(id: string, explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const session = await prisma.classSession.findUnique({
     where: { id },
     include: {
       subject: {
-        select: { id: true, userId: true, name: true, emoji: true, color: true },
+        select: { id: true, userId: true, cohortId: true, name: true, emoji: true, color: true },
       },
       sourceNote: {
         select: { id: true, title: true },
+      },
+      videoClips: {
+        orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
       },
     },
   });
 
   if (!session) return null;
-  if (userId && session.subject.userId !== userId) return null;
+  if (userId) {
+    const isOwner = session.subject.userId === userId;
+    const isCohortMember = session.subject.cohortId
+      ? cohortIds.includes(session.subject.cohortId)
+      : false;
+    if (!isOwner && !isCohortMember) return null;
+  }
 
-  return session;
+  return {
+    ...session,
+    videoClips: session.videoClips.map((c) => toSessionVideoClipViewItem(c)),
+  };
 }
 
 // ============================================================================

@@ -46,6 +46,20 @@ import {
   getStudyTopicsForSubject,
   resolveSubjectAccess,
 } from "@/server/study-plan-queries";
+import {
+  MAX_SESSION_CLIP_BYTES,
+  SESSION_CLIPS_BUCKET,
+  createSignedUploadUrl,
+  deleteStorageObjects,
+  sanitizeStorageFileName,
+} from "@/lib/supabase-storage";
+import {
+  isSafeExternalClipUrl,
+  normalizeClipExternalKey,
+  toSessionVideoClipViewItem,
+  validateClipMimeType,
+  validateThumbnailMimeType,
+} from "@/lib/session-clips";
 
 interface McpToolDef {
   name: string;
@@ -1009,6 +1023,82 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["goalId"],
     },
   },
+  {
+    name: "request_session_clip_upload",
+    description:
+      "Genera URLs firmadas (HTTP PUT) para subir un clip de video MP4/WebM (máx. 50 MB) y una miniatura opcional directo a Supabase Storage antes de registrarlo con upsert_session_clip.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        fileName: { type: "string", description: "Ej. tema_1_tablas_verdad.mp4" },
+        contentType: { type: "string", enum: ["video/mp4", "video/webm"] },
+        thumbnailFileName: { type: "string", description: "Opcional: ej. tema_1_thumb.jpg" },
+        thumbnailContentType: {
+          type: "string",
+          enum: ["image/jpeg", "image/webp", "image/png"],
+        },
+        externalKey: { type: "string", description: "Clave estable opcional del clip" },
+      },
+      required: ["sessionId", "fileName"],
+    },
+  },
+  {
+    name: "upsert_session_clip",
+    description:
+      "Registra o actualiza de forma idempotente (por sessionId + externalKey) un clip corto de video que respalda un tema o capítulo de una clase.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        externalKey: { type: "string", description: "Clave estable ej. clip_tema_1" },
+        title: { type: "string" },
+        summary: { type: "string", description: "Cita o resumen breve de lo que explica el profe" },
+        topicIndex: { type: ["number", "null"], description: "Índice 0-based del capítulo/tema" },
+        topicTitle: { type: "string", description: "Título del capítulo/tema en la sesión" },
+        studyTopicId: { type: ["string", "null"], description: "Opcional: ID directo en StudyTopic" },
+        studyTopicExternalKey: {
+          type: ["string", "null"],
+          description: "Opcional: externalKey del tema en el Temario (StudyTopic)",
+        },
+        startSeconds: { type: "number" },
+        endSeconds: { type: "number" },
+        durationSeconds: { type: "number" },
+        orderIndex: { type: "number" },
+        storagePath: { type: "string", description: "Ruta devuelta por request_session_clip_upload" },
+        thumbnailPath: { type: ["string", "null"], description: "Ruta de miniatura opcional" },
+        externalUrl: { type: ["string", "null"], description: "URL HTTPS opcional de respaldo" },
+        mimeType: { type: "string", enum: ["video/mp4", "video/webm"] },
+        fileSizeBytes: { type: "number" },
+      },
+      required: ["sessionId", "title"],
+    },
+  },
+  {
+    name: "list_session_clips",
+    description: "Lista los clips de video registrados para una sesión, materia o tema del Temario.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        subjectId: { type: "string" },
+        studyTopicId: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "delete_session_clip",
+    description: "Elimina un clip de video y borra sus archivos del almacenamiento.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { clipId: { type: "string" } },
+      required: ["clipId"],
+    },
+  },
 ];
 
 function parseTaskStepsForMcp(raw: unknown): string | undefined {
@@ -1358,14 +1448,22 @@ async function executeMcpTool(
       const session = await prisma.classSession.findUnique({
         where: { id: String(args.sessionId) },
         include: {
-          subject: { select: { id: true, userId: true, name: true, emoji: true } },
+          subject: { select: { id: true, userId: true, cohortId: true, name: true, emoji: true } },
           sourceNote: { select: { id: true, title: true } },
+          videoClips: { orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }] },
         },
       });
-      if (!session || session.subject.userId !== auth.userId) {
+      if (!session) {
         throw new Error("Sesión no encontrada para este estudiante.");
       }
-      return session;
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+      return {
+        ...session,
+        videoClips: session.videoClips.map((c) => toSessionVideoClipViewItem(c)),
+      };
     }
 
     case "create_session": {
@@ -1480,12 +1578,19 @@ async function executeMcpTool(
     case "delete_session": {
       const existing = await prisma.classSession.findUnique({
         where: { id: String(args.sessionId) },
-        include: { subject: { select: { userId: true } } },
+        include: {
+          subject: { select: { userId: true } },
+          videoClips: { select: { storagePath: true, thumbnailPath: true } },
+        },
       });
       if (!existing || existing.subject.userId !== auth.userId) {
         throw new Error("Sesión no encontrada para este estudiante.");
       }
       await prisma.classSession.delete({ where: { id: existing.id } });
+      await deleteStorageObjects(
+        SESSION_CLIPS_BUCKET,
+        existing.videoClips.flatMap((c) => [c.storagePath, c.thumbnailPath])
+      );
       return { deleted: true, id: existing.id };
     }
 
@@ -2589,6 +2694,273 @@ async function executeMcpTool(
         throw new Error("Meta formativa no encontrada para este estudiante.");
       }
       await prisma.learningGoal.delete({ where: { id: existing.id } });
+      return { deleted: true, id: existing.id };
+    }
+
+    case "request_session_clip_upload": {
+      const session = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        select: { id: true, subjectId: true },
+      });
+      if (!session) throw new Error("Sesión no encontrada.");
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para subir clips en esta sesión.");
+      }
+
+      const keyPrefix = normalizeClipExternalKey(
+        args.externalKey ? String(args.externalKey) : null
+      );
+      const stamp = keyPrefix ? `${keyPrefix}_${Date.now()}` : `clip_${Date.now()}`;
+      const safeFile = sanitizeStorageFileName(String(args.fileName || "clip.mp4"));
+      const storagePath = `${auth.userId}/${session.id}/${stamp}_${safeFile}`;
+      const contentType = validateClipMimeType(
+        args.contentType ? String(args.contentType) : undefined
+      );
+
+      const signedVideo = await createSignedUploadUrl(SESSION_CLIPS_BUCKET, storagePath);
+
+      let thumbnailPayload: {
+        thumbnailPath: string;
+        thumbnailUploadUrl: string;
+        thumbnailUploadToken: string | null;
+        thumbnailContentType: string;
+      } | null = null;
+
+      if (args.thumbnailFileName && String(args.thumbnailFileName).trim()) {
+        const safeThumb = sanitizeStorageFileName(String(args.thumbnailFileName));
+        const thumbnailPath = `${auth.userId}/${session.id}/thumbs/${stamp}_${safeThumb}`;
+        const signedThumb = await createSignedUploadUrl(SESSION_CLIPS_BUCKET, thumbnailPath);
+        thumbnailPayload = {
+          thumbnailPath: signedThumb.storagePath,
+          thumbnailUploadUrl: signedThumb.signedUrl,
+          thumbnailUploadToken: signedThumb.token,
+          thumbnailContentType: validateThumbnailMimeType(
+            args.thumbnailContentType ? String(args.thumbnailContentType) : undefined
+          ),
+        };
+      }
+
+      return {
+        bucket: SESSION_CLIPS_BUCKET,
+        method: "PUT",
+        maxFileSizeBytes: MAX_SESSION_CLIP_BYTES,
+        storagePath: signedVideo.storagePath,
+        uploadUrl: signedVideo.signedUrl,
+        uploadToken: signedVideo.token,
+        contentType,
+        ...(thumbnailPayload || {}),
+      };
+    }
+
+    case "upsert_session_clip": {
+      const session = await prisma.classSession.findUnique({
+        where: { id: String(args.sessionId) },
+        select: { id: true, subjectId: true },
+      });
+      if (!session) throw new Error("Sesión no encontrada.");
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para registrar clips en esta sesión.");
+      }
+
+      const rawStoragePath = args.storagePath ? String(args.storagePath).trim() : null;
+      const rawThumbPath = args.thumbnailPath ? String(args.thumbnailPath).trim() : null;
+      const rawExternalUrl = args.externalUrl ? String(args.externalUrl).trim() : null;
+
+      if (rawStoragePath) {
+        if (rawStoragePath.includes("..") || !rawStoragePath.includes(`/${session.id}/`)) {
+          throw new Error("storagePath inválido para esta sesión.");
+        }
+      }
+      if (rawThumbPath) {
+        if (rawThumbPath.includes("..") || !rawThumbPath.includes(`/${session.id}/`)) {
+          throw new Error("thumbnailPath inválido para esta sesión.");
+        }
+      }
+      if (rawExternalUrl && !isSafeExternalClipUrl(rawExternalUrl)) {
+        throw new Error("externalUrl debe ser un enlace HTTP/HTTPS válido.");
+      }
+      if (!rawStoragePath && !rawExternalUrl) {
+        throw new Error("Debes enviar storagePath o externalUrl.");
+      }
+
+      if (
+        args.fileSizeBytes !== undefined &&
+        Number(args.fileSizeBytes) > MAX_SESSION_CLIP_BYTES
+      ) {
+        throw new Error("El clip excede el límite máximo de 50 MB.");
+      }
+
+      let resolvedStudyTopicId: string | null = null;
+      if (args.studyTopicId) {
+        const st = await prisma.studyTopic.findUnique({
+          where: { id: String(args.studyTopicId) },
+          select: { id: true, subjectId: true },
+        });
+        if (st && st.subjectId === session.subjectId) {
+          resolvedStudyTopicId = st.id;
+        }
+      } else if (args.studyTopicExternalKey) {
+        const normTopicKey = normalizeExternalKey(String(args.studyTopicExternalKey));
+        if (normTopicKey) {
+          const st = await prisma.studyTopic.findUnique({
+            where: {
+              subjectId_externalKey: {
+                subjectId: session.subjectId,
+                externalKey: normTopicKey,
+              },
+            },
+            select: { id: true },
+          });
+          if (st) resolvedStudyTopicId = st.id;
+        }
+      }
+
+      const externalKey = normalizeClipExternalKey(
+        args.externalKey ? String(args.externalKey) : null
+      );
+      const startSeconds = Math.max(0, Math.round(Number(args.startSeconds) || 0));
+      const endSeconds = Math.max(startSeconds, Math.round(Number(args.endSeconds) || startSeconds));
+      const durationSeconds =
+        args.durationSeconds !== undefined && Number(args.durationSeconds) > 0
+          ? Math.round(Number(args.durationSeconds))
+          : Math.max(0, endSeconds - startSeconds);
+      const topicIndex =
+        args.topicIndex !== undefined && args.topicIndex !== null && !Number.isNaN(Number(args.topicIndex))
+          ? Math.max(0, Math.round(Number(args.topicIndex)))
+          : null;
+      const orderIndex =
+        args.orderIndex !== undefined && !Number.isNaN(Number(args.orderIndex))
+          ? Math.max(0, Math.round(Number(args.orderIndex)))
+          : topicIndex ?? 0;
+
+      const commonData = {
+        studyTopicId: resolvedStudyTopicId,
+        topicIndex,
+        topicTitle: args.topicTitle ? String(args.topicTitle).trim() : "",
+        title: String(args.title).trim(),
+        summary: args.summary ? String(args.summary).trim() : "",
+        startSeconds,
+        endSeconds,
+        durationSeconds,
+        orderIndex,
+        storagePath: rawStoragePath,
+        ...(args.thumbnailPath !== undefined ? { thumbnailPath: rawThumbPath } : {}),
+        ...(args.externalUrl !== undefined ? { externalUrl: rawExternalUrl } : {}),
+        mimeType: validateClipMimeType(args.mimeType ? String(args.mimeType) : undefined),
+        ...(args.fileSizeBytes !== undefined
+          ? { fileSizeBytes: Math.max(0, Math.round(Number(args.fileSizeBytes))) }
+          : {}),
+      };
+
+      if (externalKey) {
+        const existingClip = await prisma.sessionVideoClip.findUnique({
+          where: {
+            sessionId_externalKey: { sessionId: session.id, externalKey },
+          },
+          select: { id: true, storagePath: true, thumbnailPath: true },
+        });
+        if (existingClip) {
+          const updated = await prisma.sessionVideoClip.update({
+            where: { id: existingClip.id },
+            data: commonData,
+          });
+          const stalePaths: string[] = [];
+          if (
+            existingClip.storagePath &&
+            rawStoragePath &&
+            existingClip.storagePath !== rawStoragePath
+          ) {
+            stalePaths.push(existingClip.storagePath);
+          }
+          if (
+            existingClip.thumbnailPath &&
+            args.thumbnailPath !== undefined &&
+            existingClip.thumbnailPath !== rawThumbPath
+          ) {
+            stalePaths.push(existingClip.thumbnailPath);
+          }
+          if (stalePaths.length > 0) {
+            await deleteStorageObjects(SESSION_CLIPS_BUCKET, stalePaths);
+          }
+          return toSessionVideoClipViewItem(updated);
+        }
+      }
+
+      const created = await prisma.sessionVideoClip.create({
+        data: {
+          sessionId: session.id,
+          subjectId: session.subjectId,
+          userId: auth.userId,
+          cohortId: access.subject.cohortId ?? null,
+          externalKey,
+          ...commonData,
+        },
+      });
+      return toSessionVideoClipViewItem(created);
+    }
+
+    case "list_session_clips": {
+      if (args.sessionId) {
+        const session = await prisma.classSession.findUnique({
+          where: { id: String(args.sessionId) },
+          select: { id: true, subjectId: true },
+        });
+        if (!session) throw new Error("Sesión no encontrada.");
+        const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+        if (!access) throw new Error("Sin acceso a esta sesión.");
+      } else if (args.subjectId) {
+        const access = await resolveSubjectAccess(String(args.subjectId), auth.userId);
+        if (!access) throw new Error("Sin acceso a esta materia.");
+      }
+
+      const memberships = await prisma.cohortMember.findMany({
+        where: { userId: auth.userId },
+        select: { cohortId: true },
+      });
+      const cohortIds = memberships.map((m) => m.cohortId);
+
+      const rows = await prisma.sessionVideoClip.findMany({
+        where: {
+          ...(args.sessionId ? { sessionId: String(args.sessionId) } : {}),
+          ...(args.subjectId ? { subjectId: String(args.subjectId) } : {}),
+          ...(args.studyTopicId ? { studyTopicId: String(args.studyTopicId) } : {}),
+          subject:
+            cohortIds.length > 0
+              ? { OR: [{ userId: auth.userId }, { cohortId: { in: cohortIds } }] }
+              : { userId: auth.userId },
+        },
+        orderBy: [{ sessionId: "asc" }, { orderIndex: "asc" }, { startSeconds: "asc" }],
+        include: {
+          session: { select: { title: true } },
+        },
+      });
+
+      return rows.map((r) => toSessionVideoClipViewItem(r));
+    }
+
+    case "delete_session_clip": {
+      const existing = await prisma.sessionVideoClip.findUnique({
+        where: { id: String(args.clipId) },
+        select: {
+          id: true,
+          subjectId: true,
+          storagePath: true,
+          thumbnailPath: true,
+        },
+      });
+      if (!existing) throw new Error("Clip no encontrado.");
+      const access = await resolveSubjectAccess(existing.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para eliminar este clip.");
+      }
+
+      await prisma.sessionVideoClip.delete({ where: { id: existing.id } });
+      await deleteStorageObjects(SESSION_CLIPS_BUCKET, [
+        existing.storagePath,
+        existing.thumbnailPath,
+      ]);
       return { deleted: true, id: existing.id };
     }
 

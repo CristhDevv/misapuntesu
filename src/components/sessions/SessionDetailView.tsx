@@ -23,8 +23,17 @@ import {
   Loader2,
   Check,
   MessageSquare,
+  Play,
+  Film,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import {
+  formatClipRange,
+  formatClipSeconds,
+  matchClipsForSessionTopic,
+  type SessionVideoClipViewItem,
+} from "@/lib/session-clips";
+import { SessionClipPlayerModal } from "./SessionClipPlayerModal";
 import {
   formatSessionDuration,
   formatTimestampLabel,
@@ -82,6 +91,7 @@ interface SessionDetailViewProps {
       id: string;
       title: string;
     } | null;
+    videoClips?: SessionVideoClipViewItem[];
   };
 }
 
@@ -137,6 +147,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
     parseSessionMoments(session.momentsJson)
   );
   const [linkedNote, setLinkedNote] = useState(session.sourceNote || null);
+  const [localClips, setLocalClips] = useState<SessionVideoClipViewItem[]>(
+    () => session.videoClips ?? []
+  );
+  const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
 
   // Temas acordeón + salto a minuto
   const [openTopicIndices, setOpenTopicIndices] = useState<Record<number, boolean>>(() =>
@@ -232,6 +246,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         {
           id: "ch-all",
           title: "Transcripción limpia de la clase",
+          rawTopicTitle: "",
+          topicIndex: -1,
+          startMinute: 0,
+          endMinute: undefined as number | undefined,
           timeRange:
             filteredSegments.length > 0
               ? formatTimestampLabel(
@@ -247,6 +265,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
     const groups: Array<{
       id: string;
       title: string;
+      rawTopicTitle: string;
+      topicIndex: number;
+      startMinute: number;
+      endMinute?: number;
       timeRange: string;
       segments: SessionTranscriptSegment[];
     }> = [];
@@ -258,6 +280,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       groups.push({
         id: "ch-intro",
         title: "Inicio y contexto general",
+        rawTopicTitle: "",
+        topicIndex: -1,
+        startMinute: unmapped[0].startMinute,
+        endMinute: undefined,
         timeRange: formatTimestampLabel(unmapped[0].startMinute, unmapped[0].startSeconds),
         segments: unmapped,
       });
@@ -272,6 +298,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       groups.push({
         id: `ch-${idx}`,
         title: `Cap. ${idx + 1}: ${t.title}`,
+        rawTopicTitle: t.title,
+        topicIndex: idx,
+        startMinute: t.startMinute,
+        endMinute: t.endMinute,
         timeRange: `${startStr}${endStr}`,
         segments: chSegs,
       });
@@ -531,6 +561,15 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
               <Clock className="w-3.5 h-3.5" />
               <span>{formatSessionDuration(session.durationSeconds)}</span>
             </span>
+            {localClips.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#AF52DE]/10 text-[#8944AB] font-semibold">
+                <Film className="w-3.5 h-3.5" />
+                <span>
+                  {localClips.length}{" "}
+                  {localClips.length === 1 ? "clip de video" : "clips de video"}
+                </span>
+              </span>
+            )}
             {linkedNote && (
               <Link
                 href={`/subjects/${session.subject.id}/notes/${linkedNote.id}`}
@@ -777,102 +816,205 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
       )}
 
       {/* TAB 2: TEMAS DESGLOSADOS */}
+      {/* TAB 2: TEMAS DESGLOSADOS POR MINUTO Y CLIPS DEL PROFE */}
       {activeTab === "topics" && (
-        <section className="space-y-2.5">
-          {topics.length === 0 ? (
+        <section className="space-y-3">
+          {topics.length === 0 && localClips.length === 0 ? (
             <div className="apple-card p-8 rounded-3xl border border-black/5 bg-white text-center text-xs text-[#8E8E93]">
               No hay temas desglosados todavía. Pulsa &ldquo;Procesar con Gemini&rdquo; para extraerlos automáticamente.
             </div>
           ) : (
-            topics.map((topic, idx) => {
-              const isOpen = Boolean(openTopicIndices[idx]);
-              return (
-                <div
-                  key={idx}
-                  className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setOpenTopicIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                    }
-                    className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
+            <>
+              {topics.map((topic, idx) => {
+                const isOpen = Boolean(openTopicIndices[idx]);
+                const topicClips = matchClipsForSessionTopic(
+                  localClips,
+                  idx,
+                  topic.title,
+                  topic.startMinute,
+                  topic.endMinute
+                );
+                return (
+                  <div
+                    key={idx}
+                    className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
-                        {formatTimestampLabel(topic.startMinute)}
-                        {topic.endMinute !== undefined
-                          ? ` – ${formatTimestampLabel(topic.endMinute)}`
-                          : ""}
-                      </span>
-                      <h3 className="text-sm sm:text-base font-bold text-[#1C1C1E] truncate">
-                        {topic.title}
-                      </h3>
-                    </div>
-                    <ChevronDown
-                      className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
-                        isOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {isOpen && (
-                    <div className="px-4 sm:px-5 pb-5 pt-1 space-y-3 border-t border-black/5">
-                      {topic.keyTakeaways && topic.keyTakeaways.length > 0 && (
-                        <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70 space-y-1.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
-                            Ideas clave del capítulo
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenTopicIndices((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                      }
+                      className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
+                          {formatTimestampLabel(topic.startMinute)}
+                          {topic.endMinute !== undefined
+                            ? ` – ${formatTimestampLabel(topic.endMinute)}`
+                            : ""}
+                        </span>
+                        <h3 className="text-sm sm:text-base font-bold text-[#1C1C1E] truncate">
+                          {topic.title}
+                        </h3>
+                        {topicClips.length > 0 && (
+                          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#AF52DE]/10 text-[#8944AB] text-[11px] font-bold shrink-0">
+                            <Film className="w-3 h-3" />
+                            <span>
+                              {topicClips.length} {topicClips.length === 1 ? "clip" : "clips"}
+                            </span>
                           </span>
-                          <ul className="space-y-1">
-                            {topic.keyTakeaways.map((idea, kIdx) => (
-                              <li
-                                key={kIdx}
-                                className="text-xs sm:text-sm text-[#1C1C1E] flex items-start gap-2"
-                              >
-                                <span className="text-emerald-600 font-bold">•</span>
-                                <span>{idea}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {topic.easyExplanation && (
-                        <div className="p-3.5 rounded-2xl bg-[#F2F2F7] space-y-1">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] block">
-                            Explicación en lenguaje fácil
-                          </span>
-                          <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
-                            {topic.easyExplanation}
-                          </p>
-                        </div>
-                      )}
-
-                      {topic.teacherExamples && (
-                        <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/70 space-y-1">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 block">
-                            Ejemplos del profesor
-                          </span>
-                          <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
-                            {topic.teacherExamples}
-                          </p>
-                        </div>
-                      )}
-
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => jumpToMinute(topic.startMinute)}
-                          className="text-xs font-semibold text-[#007AFF] hover:underline"
-                        >
-                          Ver en transcripción (min {topic.startMinute}) →
-                        </button>
+                        )}
                       </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
+                          isOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-4 sm:px-5 pb-5 pt-1 space-y-3 border-t border-black/5">
+                        {topicClips.length > 0 && (
+                          <div className="space-y-2 pt-2">
+                            {topicClips.map((clip) => (
+                              <button
+                                key={clip.id}
+                                type="button"
+                                data-testid="session-topic-clip-btn"
+                                onClick={() => setActiveClip(clip)}
+                                className="w-full p-3.5 rounded-2xl bg-[#AF52DE]/8 hover:bg-[#AF52DE]/14 border border-[#AF52DE]/20 flex items-center justify-between gap-3 text-left transition-colors group"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="w-9 h-9 rounded-2xl bg-[#AF52DE] text-white inline-flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
+                                    <Play className="w-4 h-4 fill-white" />
+                                  </span>
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p className="text-xs sm:text-sm font-bold text-[#1C1C1E] truncate">
+                                      Ver clip del profe: {clip.title}
+                                    </p>
+                                    <p className="text-[11px] text-[#636366] truncate">
+                                      Fragmento {formatClipRange(clip.startSeconds, clip.endSeconds)} ·{" "}
+                                      {formatClipSeconds(clip.durationSeconds)}
+                                      {clip.summary ? ` · ${clip.summary}` : ""}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-xl bg-white text-[#8944AB] text-[11px] font-bold border border-[#AF52DE]/20 shrink-0">
+                                  Reproducir
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {topic.keyTakeaways && topic.keyTakeaways.length > 0 && (
+                          <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70 space-y-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
+                              Ideas clave del capítulo
+                            </span>
+                            <ul className="space-y-1">
+                              {topic.keyTakeaways.map((idea, kIdx) => (
+                                <li
+                                  key={kIdx}
+                                  className="text-xs sm:text-sm text-[#1C1C1E] flex items-start gap-2"
+                                >
+                                  <span className="text-emerald-600 font-bold">•</span>
+                                  <span>{idea}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {topic.easyExplanation && (
+                          <div className="p-3.5 rounded-2xl bg-[#F2F2F7] space-y-1">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] block">
+                              Explicación en lenguaje fácil
+                            </span>
+                            <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                              {topic.easyExplanation}
+                            </p>
+                          </div>
+                        )}
+
+                        {topic.teacherExamples && (
+                          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/70 space-y-1">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 block">
+                              Ejemplos del profesor
+                            </span>
+                            <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                              {topic.teacherExamples}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => jumpToMinute(topic.startMinute)}
+                            className="text-xs font-semibold text-[#007AFF] hover:underline"
+                          >
+                            Ver en transcripción (min {topic.startMinute}) →
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {(() => {
+                const matchedIds = new Set<string>();
+                topics.forEach((t, idx) => {
+                  matchClipsForSessionTopic(
+                    localClips,
+                    idx,
+                    t.title,
+                    t.startMinute,
+                    t.endMinute
+                  ).forEach((c) => matchedIds.add(c.id));
+                });
+                const unmatchedClips = localClips.filter((c) => !matchedIds.has(c.id));
+                if (unmatchedClips.length === 0) return null;
+                return (
+                  <div className="apple-card p-4 sm:p-5 rounded-3xl border border-black/5 bg-white space-y-2.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] flex items-center gap-1.5">
+                      <Film className="w-3.5 h-3.5 text-[#AF52DE]" />
+                      <span>Clips de video de esta clase</span>
+                    </span>
+                    <div className="space-y-2">
+                      {unmatchedClips.map((clip) => (
+                        <button
+                          key={clip.id}
+                          type="button"
+                          data-testid="session-topic-clip-btn"
+                          onClick={() => setActiveClip(clip)}
+                          className="w-full p-3 rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-between gap-3 text-left transition-colors"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-[#AF52DE] text-white inline-flex items-center justify-center shrink-0">
+                              <Play className="w-3.5 h-3.5 fill-white" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#1C1C1E] truncate">
+                                {clip.title}
+                              </p>
+                              <p className="text-[11px] text-[#636366] truncate">
+                                {formatClipRange(clip.startSeconds, clip.endSeconds)} ·{" "}
+                                {formatClipSeconds(clip.durationSeconds)}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-semibold text-[#8944AB] shrink-0">
+                            Ver clip
+                          </span>
+                        </button>
+                      ))}
                     </div>
-                  )}
-                </div>
-              );
-            })
+                  </div>
+                );
+              })()}
+            </>
           )}
         </section>
       )}
@@ -1100,22 +1242,32 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
             <div className="space-y-3">
               {chapterGroups.map((group) => {
                 const isOpen = Boolean(openChapterIds[group.id] || cleanQuery);
+                const chapterClips =
+                  group.topicIndex >= 0
+                    ? matchClipsForSessionTopic(
+                        localClips,
+                        group.topicIndex,
+                        group.rawTopicTitle,
+                        group.startMinute,
+                        group.endMinute
+                      )
+                    : [];
                 return (
                   <div
                     key={group.id}
                     className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenChapterIds((prev) => ({
-                          ...prev,
-                          [group.id]: !isOpen,
-                        }))
-                      }
-                      className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2 hover:bg-black/[0.02]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenChapterIds((prev) => ({
+                            ...prev,
+                            [group.id]: !isOpen,
+                          }))
+                        }
+                        className="flex-1 min-w-0 p-4 sm:p-5 flex items-center gap-2.5 text-left"
+                      >
                         <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
                           {group.timeRange}
                         </span>
@@ -1125,13 +1277,41 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                         <span className="text-[11px] font-semibold text-[#8E8E93] shrink-0">
                           ({group.segments.length})
                         </span>
+                      </button>
+
+                      <div className="flex items-center gap-2 pr-4 sm:pr-5 shrink-0">
+                        {chapterClips[0] && (
+                          <button
+                            type="button"
+                            data-testid="transcript-chapter-clip-btn"
+                            onClick={() => setActiveClip(chapterClips[0])}
+                            className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#AF52DE]/12 text-[#8944AB] hover:bg-[#AF52DE]/20 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Play className="w-3 h-3 fill-[#8944AB]" />
+                            <span>
+                              Ver clip ({formatClipSeconds(chapterClips[0].durationSeconds)})
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={isOpen ? "Contraer capítulo" : "Expandir capítulo"}
+                          onClick={() =>
+                            setOpenChapterIds((prev) => ({
+                              ...prev,
+                              [group.id]: !isOpen,
+                            }))
+                          }
+                          className="p-1 text-[#8E8E93] hover:text-[#1C1C1E]"
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform ${
+                              isOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
                       </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
-                          isOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
+                    </div>
 
                     {isOpen && (
                       <div className="px-3 sm:px-5 pb-4 sm:pb-5 pt-1 space-y-2.5 border-t border-black/5">
@@ -1382,6 +1562,17 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         loading={examLoading}
         error={examError}
         questions={examQuestions}
+      />
+
+      <SessionClipPlayerModal
+        clip={activeClip}
+        isOpen={Boolean(activeClip)}
+        onClose={() => setActiveClip(null)}
+        canDelete={true}
+        onDeleted={(clipId) =>
+          setLocalClips((prev) => prev.filter((c) => c.id !== clipId))
+        }
+        showSessionLink={false}
       />
     </div>
   );
