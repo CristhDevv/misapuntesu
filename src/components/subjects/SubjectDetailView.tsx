@@ -230,6 +230,36 @@ export function SubjectDetailView({
 
   const [isAddingError, setIsAddingError] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
+  const [optimisticTaskCompletion, setOptimisticTaskCompletion] = useState<Record<string, boolean>>({});
+  const [pendingTaskIds, setPendingTaskIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setOptimisticTaskCompletion({});
+  }, [subject.tasks]);
+
+  const handleToggleSubjectTask = async (taskId: string, currentCompleted: boolean) => {
+    if (pendingTaskIds[taskId]) return;
+    setPendingTaskIds((prev) => ({ ...prev, [taskId]: true }));
+    setOptimisticTaskCompletion((prev) => ({ ...prev, [taskId]: !currentCompleted }));
+    try {
+      const res = await toggleTaskAction(taskId, !currentCompleted);
+      if (!res?.success) {
+        setOptimisticTaskCompletion((prev) => ({ ...prev, [taskId]: currentCompleted }));
+        return;
+      }
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch {
+      setOptimisticTaskCompletion((prev) => ({ ...prev, [taskId]: currentCompleted }));
+    } finally {
+      setPendingTaskIds((prev) => {
+        const next = { ...prev };
+        delete next[taskId];
+        return next;
+      });
+    }
+  };
 
   // Filtro de semáforo de dominio para apuntes
   const [masteryFilter, setMasteryFilter] = useState<"ALL" | MasteryLevelKey>("ALL");
@@ -371,6 +401,8 @@ export function SubjectDetailView({
   const examTasks = subject.tasks.filter((t) => isExamTaskType(t.type));
 
   const renderSubjectTaskRow = (task: SubjectDetailProps["subject"]["tasks"][number]) => {
+    const isCompleted = optimisticTaskCompletion[task.id] ?? task.isCompleted;
+    const isToggling = Boolean(pendingTaskIds[task.id]);
     const countdown = getCountdownBadge(task.dueDate, task.dueTime);
     const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
     let resourcesCount = 0;
@@ -382,19 +414,21 @@ export function SubjectDetailView({
     return (
       <div
         key={task.id}
-        onClick={() => setSelectedTask({ ...task, subject })}
+        onClick={() => setSelectedTask({ ...task, isCompleted, subject })}
         className="apple-card p-4 rounded-2xl border border-black/5 flex items-start justify-between gap-3 cursor-pointer hover:shadow-xs hover:border-[#007AFF]/25 transition-all"
       >
         <div className="flex items-start gap-3 min-w-0">
           <button
-            onClick={async (e) => {
+            type="button"
+            disabled={isToggling}
+            onClick={(e) => {
               e.stopPropagation();
-              await toggleTaskAction(task.id, !task.isCompleted);
-              router.refresh();
+              handleToggleSubjectTask(task.id, isCompleted);
             }}
-            className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] shrink-0"
+            className="mt-0.5 p-1 -m-1 text-[#8E8E93] hover:text-[#007AFF] shrink-0 active:scale-90 disabled:opacity-50"
+            title={isCompleted ? "Marcar como pendiente" : "Marcar como entregada"}
           >
-            {task.isCompleted ? (
+            {isCompleted ? (
               <CheckCircle2 className="w-5 h-5 text-[#34C759] fill-[#34C759]/20" />
             ) : (
               <Circle className="w-5 h-5" />
@@ -404,7 +438,7 @@ export function SubjectDetailView({
           <div className="min-w-0 space-y-1">
             <h4
               className={`text-sm font-bold text-[#1C1C1E] truncate ${
-                task.isCompleted ? "line-through text-[#8E8E93]" : ""
+                isCompleted ? "line-through text-[#8E8E93]" : ""
               }`}
             >
               {typeConfig.emoji} {task.title}

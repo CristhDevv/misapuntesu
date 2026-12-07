@@ -12,6 +12,8 @@ import {
   Plus,
   Trash2,
   Check,
+  CheckCircle2,
+  Circle,
   Loader2,
   BookOpen,
   Link2,
@@ -24,7 +26,7 @@ import {
   parseCalendarDate,
   toCalendarDateIso,
 } from "@/lib/utils";
-import { updateTaskAction, deleteTaskAction } from "@/server/actions";
+import { updateTaskAction, deleteTaskAction, toggleTaskAction } from "@/server/actions";
 import type { LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { TaskLinkedTopicsBox } from "@/components/study-plan/TaskLinkedTopicsBox";
 
@@ -98,6 +100,7 @@ export function TaskDetailModal({
   const [resTitle, setResTitle] = useState("");
   const [resUrl, setResUrl] = useState("");
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
 
   useEffect(() => {
     if (!task || !isOpen) return;
@@ -108,9 +111,24 @@ export function TaskDetailModal({
     setDescription(task.description || "");
     setResources(parseResources(task.resourcesJson));
     setGuideNoteId(task.guideNoteId || "");
+    setIsCompleted(Boolean(task.isCompleted));
     setIsAddingResource(false);
     setSavedFeedback(false);
   }, [task, isOpen]);
+
+  const handleToggleCompleted = () => {
+    if (!task) return;
+    const nextCompleted = !isCompleted;
+    setIsCompleted(nextCompleted);
+    startTransition(async () => {
+      const res = await toggleTaskAction(task.id, nextCompleted);
+      if (!res?.success) {
+        setIsCompleted(!nextCompleted);
+        return;
+      }
+      router.refresh();
+    });
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -238,6 +256,42 @@ export function TaskDetailModal({
             aria-label="Cerrar"
           >
             <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Estado rápido de entrega */}
+        <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F2F2F7] border border-black/5">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#1C1C1E]">
+              {isCompleted ? "Actividad entregada" : "Pendiente por entregar"}
+            </p>
+            <p className="text-[11px] text-[#636366]">
+              {isCompleted
+                ? "Ya quedó marcada como realizada en tu plan."
+                : "Márcala cuando la subas al campus o la termines."}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={handleToggleCompleted}
+            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors active:scale-95 disabled:opacity-50 ${
+              isCompleted
+                ? "bg-[#34C759]/15 text-[#1f8b3c] border border-[#34C759]/30 hover:bg-[#34C759]/25"
+                : "bg-white text-[#1C1C1E] border border-black/10 hover:border-[#007AFF]/40 hover:text-[#007AFF]"
+            }`}
+          >
+            {isCompleted ? (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-[#34C759]" />
+                <span>Entregada</span>
+              </>
+            ) : (
+              <>
+                <Circle className="w-4 h-4 text-[#8E8E93]" />
+                <span>Marcar como entregada</span>
+              </>
+            )}
           </button>
         </div>
 

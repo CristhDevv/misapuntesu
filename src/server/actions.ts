@@ -591,7 +591,23 @@ export async function updateTaskAction(
       },
     });
 
+    if (user && validated.isCompleted !== undefined) {
+      await prisma.studentTaskProgress.upsert({
+        where: { userId_taskId: { userId: user.id, taskId: updated.id } },
+        create: {
+          userId: user.id,
+          taskId: updated.id,
+          completedStepsJson: "[]",
+          isCompleted: validated.isCompleted,
+        },
+        update: {
+          isCompleted: validated.isCompleted,
+        },
+      });
+    }
+
     safeRevalidate("/");
+    safeRevalidate("/subjects");
     safeRevalidate(`/subjects/${existing.subjectId}`);
     return { success: true, data: { id: updated.id } };
   } catch (err: unknown) {
@@ -604,13 +620,55 @@ export async function toggleTaskAction(
   isCompleted: boolean
 ): Promise<ActionResponse<boolean>> {
   try {
-    const task = await prisma.taskAssignment.update({
+    const user = await getCurrentUser();
+    const existing = await prisma.taskAssignment.findUnique({
       where: { id },
-      data: { isCompleted },
+      include: { subject: { select: { id: true, userId: true, cohortId: true } } },
     });
 
+    if (!existing) {
+      return { success: false, error: "Entrega no encontrada." };
+    }
+
+    if (user) {
+      const isOwner = existing.subject.userId === user.id || existing.subject.userId === null;
+      let isCohortMember = false;
+      const cohortId = existing.cohortId ?? existing.subject.cohortId;
+      if (!isOwner && cohortId) {
+        const membership = await prisma.cohortMember.findUnique({
+          where: { cohortId_userId: { cohortId, userId: user.id } },
+          select: { id: true },
+        });
+        isCohortMember = Boolean(membership);
+      }
+      if (!isOwner && !isCohortMember) {
+        return { success: false, error: "No tienes acceso a esta entrega." };
+      }
+
+      await prisma.studentTaskProgress.upsert({
+        where: { userId_taskId: { userId: user.id, taskId: existing.id } },
+        create: {
+          userId: user.id,
+          taskId: existing.id,
+          completedStepsJson: "[]",
+          isCompleted,
+        },
+        update: {
+          isCompleted,
+        },
+      });
+    }
+
+    if (!existing.cohortId) {
+      await prisma.taskAssignment.update({
+        where: { id: existing.id },
+        data: { isCompleted },
+      });
+    }
+
     safeRevalidate("/");
-    safeRevalidate(`/subjects/${task.subjectId}`);
+    safeRevalidate("/subjects");
+    safeRevalidate(`/subjects/${existing.subjectId}`);
     return { success: true, data: true };
   } catch (err: unknown) {
     return { success: false, error: (err as Error).message };

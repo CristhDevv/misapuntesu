@@ -140,7 +140,14 @@ export const subjectSchema = z.object({
   passingGrade: z.coerce.number().min(0).max(10).default(3.0),
 });
 
-export const updateSubjectSchema = subjectSchema.partial();
+export const updateSubjectSchema = z.object({
+  name: z.string().trim().min(1, "El nombre de la materia es obligatorio").optional(),
+  emoji: z.string().optional(),
+  color: z.string().optional(),
+  teacherName: z.string().optional().nullable(),
+  defaultRoom: z.string().optional().nullable(),
+  passingGrade: z.coerce.number().min(0).max(10).optional(),
+});
 
 export const scheduleBlockSchema = z.object({
   subjectId: z.string().optional().nullable(),
@@ -173,7 +180,21 @@ export const notePageSchema = z.object({
   tagsJson: z.string().default("[]"),
 });
 
-export const updateNotePageSchema = notePageSchema.partial();
+export const updateNotePageSchema = z.object({
+  subjectId: z.string().min(1).optional(),
+  title: z.string().trim().min(1, "El título del apunte es obligatorio").optional(),
+  studyMethod: z.enum(["FREE", "CORNELL", "FEYNMAN"]).optional(),
+  masteryLevel: z.enum(["RED_HARD", "YELLOW_MEDIUM", "GREEN_READY"]).optional(),
+  isFavorite: z.boolean().optional(),
+  freeContent: z.string().optional(),
+  cornellCues: z.string().optional(),
+  cornellSummary: z.string().optional(),
+  feynmanSimple: z.string().optional(),
+  feynmanGaps: z.string().optional(),
+  feynmanExample: z.string().optional(),
+  attachmentsJson: z.string().optional(),
+  tagsJson: z.string().optional(),
+});
 
 export const taskAssignmentSchema = z.object({
   subjectId: z.string().min(1),
@@ -190,7 +211,20 @@ export const taskAssignmentSchema = z.object({
   isCompleted: z.boolean().default(false),
 });
 
-export const updateTaskAssignmentSchema = taskAssignmentSchema.partial();
+export const updateTaskAssignmentSchema = z.object({
+  subjectId: z.string().min(1).optional(),
+  title: z.string().trim().min(1, "El título de la entrega es obligatorio").optional(),
+  type: z.enum(["EXAM", "HOMEWORK", "QUIZ", "READING"]).optional(),
+  dueDate: z.preprocess((val) => parseCalendarDate(val) ?? val, z.date()).optional(),
+  dueTime: z
+    .string()
+    .regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Formato HH:MM inválido")
+    .optional(),
+  description: z.string().optional(),
+  resourcesJson: z.string().optional(),
+  guideNoteId: z.string().optional().nullable(),
+  isCompleted: z.boolean().optional(),
+});
 
 export const gradeItemSchema = z.object({
   subjectId: z.string().min(1),
@@ -200,7 +234,13 @@ export const gradeItemSchema = z.object({
   maxScore: z.coerce.number().default(5.0),
 });
 
-export const updateGradeItemSchema = gradeItemSchema.partial();
+export const updateGradeItemSchema = z.object({
+  subjectId: z.string().min(1).optional(),
+  name: z.string().trim().min(1, "El nombre del corte es obligatorio").optional(),
+  weightPercent: z.coerce.number().min(1).max(100).optional(),
+  score: z.coerce.number().min(0).max(10).optional().nullable(),
+  maxScore: z.coerce.number().optional(),
+});
 
 export const GEMINI_AVAILABLE_MODELS = [
   { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", tagline: "Recomendado: Ultrarrápido, inteligente y estable" },

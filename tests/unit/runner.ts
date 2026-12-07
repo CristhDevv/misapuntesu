@@ -24,3 +24,4 @@ import "./qa_full_suite.test";
 import "./cohort_guided.test";
 import "./sessions_transcript.test";
 import "./study_plan_mcp.test";
+import "./task_completion_persistence.test";

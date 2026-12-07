@@ -554,7 +554,11 @@ const MCP_TOOLS: McpToolDef[] = [
         },
         topicIds: { type: "array", items: { type: "string" } },
         topicExternalKeys: { type: "array", items: { type: "string" } },
-        isCompleted: { type: "boolean" },
+        isCompleted: {
+          type: "boolean",
+          description:
+            "Solo enviar si quieres cambiar explícitamente el estado completado; omitir al sincronizar fechas o descripciones para no desmarcar tareas que el estudiante ya completó.",
+        },
       },
       required: ["taskId"],
     },
@@ -1832,6 +1836,21 @@ async function executeMcpTool(
         },
       });
 
+      if (args.isCompleted !== undefined) {
+        await prisma.studentTaskProgress.upsert({
+          where: { userId_taskId: { userId: auth.userId, taskId: updatedTask.id } },
+          create: {
+            userId: auth.userId,
+            taskId: updatedTask.id,
+            completedStepsJson: "[]",
+            isCompleted: Boolean(args.isCompleted),
+          },
+          update: {
+            isCompleted: Boolean(args.isCompleted),
+          },
+        });
+      }
+
       if (Array.isArray(args.topicIds) || Array.isArray(args.topicExternalKeys)) {
         const linkEntries: Array<{ topicId?: string; externalKey?: string }> = [];
         if (Array.isArray(args.topicIds)) {
@@ -1849,15 +1868,35 @@ async function executeMcpTool(
     case "toggle_task": {
       const task = await prisma.taskAssignment.findUnique({
         where: { id: String(args.taskId) },
-        include: { subject: { select: { userId: true } } },
+        select: { id: true, subjectId: true, cohortId: true },
       });
-      if (!task || task.subject.userId !== auth.userId) {
+      if (!task) {
         throw new Error("Entrega no encontrada para este estudiante.");
       }
-      return prisma.taskAssignment.update({
-        where: { id: task.id },
-        data: { isCompleted: Boolean(args.isCompleted) },
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access) {
+        throw new Error("Entrega no encontrada para este estudiante.");
+      }
+      const nextCompleted = Boolean(args.isCompleted);
+      await prisma.studentTaskProgress.upsert({
+        where: { userId_taskId: { userId: auth.userId, taskId: task.id } },
+        create: {
+          userId: auth.userId,
+          taskId: task.id,
+          completedStepsJson: "[]",
+          isCompleted: nextCompleted,
+        },
+        update: {
+          isCompleted: nextCompleted,
+        },
       });
+      if (!task.cohortId && access.canManage) {
+        return prisma.taskAssignment.update({
+          where: { id: task.id },
+          data: { isCompleted: nextCompleted },
+        });
+      }
+      return { id: task.id, isCompleted: nextCompleted };
     }
 
     case "create_error_log": {

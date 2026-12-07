@@ -203,6 +203,8 @@ export function TodayView({
   const [isCohortManagerOpen, setIsCohortManagerOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
   const [optimisticTasks, setOptimisticTasks] = useState<Record<string, boolean>>({});
+  const [pendingTaskIds, setPendingTaskIds] = useState<Record<string, boolean>>({});
+  const [taskToggleError, setTaskToggleError] = useState<string | null>(null);
   const [optimisticHabits, setOptimisticHabits] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -278,15 +280,32 @@ export function TodayView({
   };
 
   const handleToggleTask = async (id: string, currentStatus: boolean) => {
+    if (pendingTaskIds[id]) return;
+    setPendingTaskIds((prev) => ({ ...prev, [id]: true }));
+    setTaskToggleError(null);
     setOptimisticTasks((prev) => ({ ...prev, [id]: !currentStatus }));
-    const res = await toggleTaskAction(id, !currentStatus);
-    if (!res?.success) {
+    try {
+      const res = await toggleTaskAction(id, !currentStatus);
+      if (!res?.success) {
+        setOptimisticTasks((prev) => ({ ...prev, [id]: currentStatus }));
+        setTaskToggleError(
+          res?.error || "No se pudo guardar el estado de la entrega. Intenta de nuevo."
+        );
+        return;
+      }
+      startTransition(() => {
+        router.refresh();
+      });
+    } catch {
       setOptimisticTasks((prev) => ({ ...prev, [id]: currentStatus }));
-      return;
+      setTaskToggleError("No se pudo guardar el estado de la entrega. Revisa tu conexión.");
+    } finally {
+      setPendingTaskIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     }
-    startTransition(() => {
-      router.refresh();
-    });
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -702,15 +721,18 @@ export function TodayView({
 
       {/* 4. Próximas Entregas (Talleres y Lecturas) */}
       {(() => {
-        const deliverablesList =
+        const deliverablesList = (
           data.upcomingDeliverables ||
-          data.upcomingTasks.filter((t) => isDeliverableTaskType(t.type));
-        const examsList =
+          data.upcomingTasks.filter((t) => isDeliverableTaskType(t.type))
+        ).filter((t) => optimisticTasks[t.id] !== true);
+        const examsList = (
           data.upcomingExams ||
-          data.upcomingTasks.filter((t) => isExamTaskType(t.type));
+          data.upcomingTasks.filter((t) => isExamTaskType(t.type))
+        ).filter((t) => optimisticTasks[t.id] !== true);
 
         const renderTaskCard = (task: TodayViewProps["data"]["upcomingTasks"][number]) => {
           const isCompleted = optimisticTasks[task.id] ?? task.isCompleted;
+          const isToggling = Boolean(pendingTaskIds[task.id]);
           const countdown = getCountdownBadge(task.dueDate, task.dueTime);
           const typeConfig = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
           let resourcesCount = 0;
@@ -726,11 +748,13 @@ export function TodayView({
               className="apple-card p-3.5 sm:p-4 rounded-2xl border border-black/5 bg-white flex items-start gap-3 transition-all duration-150 hover:shadow-sm hover:border-[#007AFF]/25 group cursor-pointer"
             >
               <button
+                type="button"
+                disabled={isToggling}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleToggleTask(task.id, isCompleted);
                 }}
-                className="mt-0.5 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90"
+                className="mt-0.5 p-1 -m-1 text-[#8E8E93] hover:text-[#007AFF] transition-colors shrink-0 active:scale-90 disabled:opacity-50"
                 title={isCompleted ? "Marcar como pendiente" : "Marcar como completada"}
               >
                 {isCompleted ? (
@@ -790,6 +814,18 @@ export function TodayView({
 
         return (
           <div className="space-y-6">
+            {taskToggleError && (
+              <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-medium text-red-700 flex items-center justify-between gap-2">
+                <span>{taskToggleError}</span>
+                <button
+                  type="button"
+                  onClick={() => setTaskToggleError(null)}
+                  className="text-red-700 hover:text-red-900 font-semibold shrink-0"
+                >
+                  Cerrar
+                </button>
+              </div>
+            )}
             {/* Sección Entregas */}
             <section className="space-y-3">
               <div className="flex items-center justify-between px-1">

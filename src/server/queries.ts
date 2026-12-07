@@ -32,8 +32,13 @@ function buildSubjectAccessWhere(userId: string | null, cohortIds: string[]) {
 
 export async function getTodayOverview(explicitUserId?: string) {
   const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
   const userScope = userId ? { userId } : {};
   const subjectRelationScope = userId ? { subject: { userId } } : {};
+  const taskSubjectScope =
+    userId && cohortIds.length > 0
+      ? { subject: buildSubjectAccessWhere(userId, cohortIds) }
+      : subjectRelationScope;
 
   const now = new Date();
   // En JS: 0=Domingo, 1=Lunes, 2=Martes... 6=Sábado -> convertimos a 1..7 (7 = Domingo)
@@ -45,7 +50,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     now.getMinutes()
   ).padStart(2, "0")}`;
 
-  const [todaySchedules, upcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs, flashcardTotalCount, flashcardDueCount] = await Promise.all([
+  const [todaySchedules, rawUpcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs, flashcardTotalCount, flashcardDueCount] = await Promise.all([
     // Horario del día actual con logs de hoy
     prisma.scheduleBlock.findMany({
       where: { dayOfWeek, ...userScope },
@@ -68,11 +73,14 @@ export async function getTodayOverview(explicitUserId?: string) {
       },
     }),
 
-    // Próximos parciales y entregas
+    // Próximos parciales y entregas (sincronizado con StudentTaskProgress)
     prisma.taskAssignment.findMany({
-      where: { isCompleted: false, ...subjectRelationScope },
+      where: {
+        ...taskSubjectScope,
+        OR: [{ cohortId: null, isCompleted: false }, { cohortId: { not: null } }],
+      },
       orderBy: { dueDate: "asc" },
-      take: 24,
+      take: 60,
       include: {
         subject: {
           select: { id: true, name: true, emoji: true, color: true },
@@ -80,6 +88,15 @@ export async function getTodayOverview(explicitUserId?: string) {
         guideNote: {
           select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
         },
+        ...(userId
+          ? {
+              studentProgress: {
+                where: { userId },
+                take: 1,
+                select: { isCompleted: true },
+              },
+            }
+          : {}),
       },
     }),
 
@@ -182,6 +199,28 @@ export async function getTodayOverview(explicitUserId?: string) {
     currentOrNextClass = formattedTodayBlocks[0];
     isHappeningNow = false;
   }
+
+  const upcomingTasks = rawUpcomingTasks
+    .filter((task) => {
+      const progress = Array.isArray((task as { studentProgress?: Array<{ isCompleted: boolean }> }).studentProgress)
+        ? (task as { studentProgress?: Array<{ isCompleted: boolean }> }).studentProgress![0]
+        : undefined;
+      const effectiveCompleted = task.cohortId
+        ? Boolean(progress?.isCompleted)
+        : progress !== undefined
+        ? progress.isCompleted
+        : task.isCompleted;
+      return !effectiveCompleted;
+    })
+    .slice(0, 24)
+    .map((task) => {
+      const cleanTask = { ...task };
+      delete (cleanTask as { studentProgress?: unknown }).studentProgress;
+      return {
+        ...cleanTask,
+        isCompleted: false,
+      };
+    });
 
   const upcomingDeliverables = upcomingTasks
     .filter((t) => isDeliverableTaskType(t.type))
