@@ -24,17 +24,52 @@ import {
   toggleStudentTaskStepAction,
 } from "@/server/cohort-actions";
 import { explainTaskEasyAction } from "@/server/tutor-actions";
+import {
+  getMyPrivateDraftAction,
+  getTaskGroupSynthesisAction,
+} from "@/server/antiplagiarism-actions";
+import { getMySocraticReviewsAction } from "@/server/rubric-audit-actions";
+import { translateTaskRubricAction } from "@/server/learning-pack-actions";
+import { enqueueOfflineMutation } from "@/lib/offline/sync-queue";
+import { parseRubricJson, parseSurvivalBlocksJson } from "@/lib/academic/survival-blocks";
 import { formatDate, formatDueTime, getCountdownBadge } from "@/lib/utils";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
 import type { LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { TaskLinkedTopicsBox } from "@/components/study-plan/TaskLinkedTopicsBox";
+import { TaskRubricAndBlocksSection } from "@/components/academic/TaskRubricAndBlocksSection";
+import {
+  PrivateDraftEditorCard,
+  type PrivateDraftData,
+} from "@/components/integrity/PrivateDraftEditorCard";
+import {
+  SocraticRubricReviewPanel,
+  type SocraticReviewViewItem,
+} from "@/components/integrity/SocraticRubricReviewPanel";
+import {
+  AnonymousSynthesisBoard,
+  type AnonymousSynthesisViewData,
+} from "@/components/integrity/AnonymousSynthesisBoard";
+import { PostDueReferenceGallery } from "@/components/integrity/PostDueReferenceGallery";
+
+export type GuidedTaskViewItem = GuidedTaskItem & {
+  rubricJson?: string | null;
+  survivalBlocksJson?: string | null;
+  dueAtUtc?: Date | string | null;
+  galleryUnlockAtUtc?: Date | string | null;
+  socraticMaxReviews?: number | null;
+  isGalleryUnlocked?: boolean;
+  galleryUnlockAtIso?: string | null;
+};
 
 interface GuidedTaskMissionModalProps {
-  task: GuidedTaskItem | null;
+  task: GuidedTaskViewItem | null;
   isOpen: boolean;
   onClose: () => void;
   linkedTopics?: LinkedStudyTopicSummary[];
+  canManage?: boolean;
 }
+
+type MissionModalTab = "details" | "guide" | "draft" | "group";
 
 interface ParsedResource {
   id?: string;
@@ -61,10 +96,12 @@ export function GuidedTaskMissionModal({
   isOpen,
   onClose,
   linkedTopics,
+  canManage = false,
 }: GuidedTaskMissionModalProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
+  const [activeTab, setActiveTab] = useState<MissionModalTab>("details");
   const [completedStepIds, setCompletedStepIds] = useState<string[]>([]);
   const [isCompleted, setIsCompleted] = useState(false);
 
@@ -75,14 +112,69 @@ export function GuidedTaskMissionModal({
   const [tutorError, setTutorError] = useState<string | null>(null);
   const [remainingToday, setRemainingToday] = useState<number | null>(null);
 
+  const [localRubricJson, setLocalRubricJson] = useState<string>("[]");
+  const [localSurvivalBlocksJson, setLocalSurvivalBlocksJson] = useState<string>("[]");
+  const [translatingRubric, setTranslatingRubric] = useState(false);
+
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftState, setDraftState] = useState<PrivateDraftData | null>(null);
+  const [reviewsState, setReviewsState] = useState<SocraticReviewViewItem[]>([]);
+  const [quotaRemaining, setQuotaRemaining] = useState(3);
+  const [maxQuota, setMaxQuota] = useState(3);
+  const [synthesisLoaded, setSynthesisLoaded] = useState(false);
+  const [synthesisState, setSynthesisState] = useState<AnonymousSynthesisViewData | null>(null);
+
   useEffect(() => {
     if (!task || !isOpen) return;
+    setActiveTab("details");
     setCompletedStepIds(task.completedStepIds || []);
     setIsCompleted(task.isCompleted);
     setQuestion("");
     setTutorMarkdown(null);
     setTutorError(null);
     setRemainingToday(null);
+    setLocalRubricJson(task.rubricJson || "[]");
+    setLocalSurvivalBlocksJson(task.survivalBlocksJson || "[]");
+    setDraftLoaded(false);
+    setDraftState(null);
+    setReviewsState([]);
+    setQuotaRemaining(task.socraticMaxReviews ?? 3);
+    setMaxQuota(task.socraticMaxReviews ?? 3);
+    setSynthesisLoaded(false);
+    setSynthesisState(null);
+
+    let cancelled = false;
+    Promise.all([
+      getMyPrivateDraftAction(task.id).catch(() => null),
+      getMySocraticReviewsAction(task.id).catch(() => null),
+      getTaskGroupSynthesisAction(task.id).catch(() => null),
+    ]).then(([draftRes, reviewsRes, synthRes]) => {
+      if (cancelled) return;
+      if (draftRes && draftRes.success && draftRes.data) {
+        setDraftState({
+          contentText: draftRes.data.contentText,
+          approachSummary: draftRes.data.approachSummary,
+          status: draftRes.data.status,
+          galleryOptIn: draftRes.data.galleryOptIn,
+          galleryAttribution: draftRes.data.galleryAttribution,
+        });
+      }
+      if (reviewsRes && reviewsRes.success && reviewsRes.data) {
+        setReviewsState(reviewsRes.data.reviews);
+        setQuotaRemaining(reviewsRes.data.quota.remainingReviews);
+        setMaxQuota(reviewsRes.data.quota.maxReviews);
+      }
+      setDraftLoaded(true);
+
+      if (synthRes && synthRes.success && synthRes.data) {
+        setSynthesisState(synthRes.data.synthesis);
+      }
+      setSynthesisLoaded(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [task, isOpen]);
 
   useEffect(() => {
@@ -98,25 +190,52 @@ export function GuidedTaskMissionModal({
 
   const resources = parseResources(task.resourcesJson);
   const typeMeta = TASK_TYPES[task.type as TaskTypeKey] || TASK_TYPES.HOMEWORK;
+  const effectiveCanManage = canManage || !task.cohortId;
+  const parsedCriteria = parseRubricJson(localRubricJson);
+  const parsedBlocks = parseSurvivalBlocksJson(localSurvivalBlocksJson);
 
   const handleToggleStep = (stepId: string) => {
     const prevSteps = completedStepIds;
     const exists = prevSteps.includes(stepId);
-    const optimistic = exists
-      ? prevSteps.filter((id) => id !== stepId)
-      : [...prevSteps, stepId];
+    const nextCompleted = !exists;
+    const optimistic = nextCompleted
+      ? [...prevSteps, stepId]
+      : prevSteps.filter((id) => id !== stepId);
     setCompletedStepIds(optimistic);
 
     startTransition(async () => {
-      const res = await toggleStudentTaskStepAction(task.id, stepId);
-      if (!res.success) {
-        setCompletedStepIds(prevSteps);
-        return;
+      try {
+        const res = await toggleStudentTaskStepAction(task.id, stepId);
+        if (res.success) {
+          setCompletedStepIds(res.data.completedStepIds);
+          setIsCompleted(res.data.isCompleted);
+          router.refresh();
+          return;
+        }
+      } catch {
+        // fallback offline queue below
       }
-      setCompletedStepIds(res.data.completedStepIds);
-      setIsCompleted(res.data.isCompleted);
-      router.refresh();
+      await enqueueOfflineMutation({
+        idempotencyKey: `step-${task.id}-${stepId}-${Date.now()}`,
+        type: "TASK_STEP_TOGGLE",
+        payload: { taskId: task.id, stepId, completed: nextCompleted },
+      }).catch(() => undefined);
     });
+  };
+
+  const handleTranslateRubric = async () => {
+    if (translatingRubric) return;
+    setTranslatingRubric(true);
+    try {
+      const res = await translateTaskRubricAction({ taskId: task.id });
+      if (res.success && res.data) {
+        setLocalRubricJson(JSON.stringify(res.data.criteria));
+        setLocalSurvivalBlocksJson(JSON.stringify(res.data.survivalBlocks));
+        router.refresh();
+      }
+    } finally {
+      setTranslatingRubric(false);
+    }
   };
 
   const handleToggleDone = () => {
@@ -204,8 +323,146 @@ export function GuidedTaskMissionModal({
           </button>
         </div>
 
+        {/* Pestañas segmentadas Apple HIG sin scroll horizontal */}
+        <div className="bg-white/90 border-b border-black/5 px-4 sm:px-5 py-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-[#E5E5EA]/70 p-1 rounded-2xl">
+            {(
+              [
+                { id: "details", label: "Detalles" },
+                { id: "guide", label: "Guía y Bloques" },
+                { id: "draft", label: "Mi Borrador y Auditoría" },
+                { id: "group", label: "Grupo" },
+              ] as Array<{ id: MissionModalTab; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`mission-modal-tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[38px] px-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all truncate text-center ${
+                  activeTab === tab.id
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
+                    : "text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Contenido */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+          {activeTab === "guide" && (
+            <div className="space-y-4">
+              {parsedCriteria.length === 0 && parsedBlocks.length === 0 ? (
+                <div className="bg-white rounded-3xl p-5 border border-black/5 text-center space-y-3">
+                  <p className="text-sm font-bold text-[#1C1C1E]">
+                    Aún no hay criterios traducidos ni bloques cortos
+                  </p>
+                  <p className="text-xs text-[#636366]">
+                    Cuando se configure la rúbrica, verás aquí qué te califican y bloques cortos de 15–30 minutos para avanzar sin conexión o con PC.
+                  </p>
+                  {effectiveCanManage && (
+                    <button
+                      type="button"
+                      disabled={translatingRubric}
+                      onClick={handleTranslateRubric}
+                      className="min-h-[44px] px-4 rounded-2xl bg-[#007AFF] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
+                    >
+                      {translatingRubric ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                      <span>
+                        {translatingRubric
+                          ? "Generando guía..."
+                          : "Traducir rúbrica y crear bloques"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <TaskRubricAndBlocksSection
+                  taskId={task.id}
+                  subjectId={task.subjectId}
+                  cohortId={task.cohortId ?? null}
+                  rubricJson={localRubricJson}
+                  survivalBlocksJson={localSurvivalBlocksJson}
+                  completedBlockIds={completedStepIds}
+                  onToggleBlock={handleToggleStep}
+                />
+              )}
+            </div>
+          )}
+
+          {activeTab === "draft" && (
+            <div className="space-y-4">
+              {!draftLoaded ? (
+                <div className="flex items-center gap-2 p-6 rounded-3xl bg-white border border-black/5 text-xs font-semibold text-[#636366]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+                  <span>Cargando tu borrador privado y auditoría...</span>
+                </div>
+              ) : (
+                <>
+                  <PrivateDraftEditorCard
+                    key={`draft-${task.id}`}
+                    taskId={task.id}
+                    dueAtUtc={task.dueAtUtc ?? null}
+                    initialDraft={draftState}
+                    onDraftSaved={(saved) => setDraftState(saved)}
+                  />
+                  <SocraticRubricReviewPanel
+                    key={`socratic-${task.id}`}
+                    taskId={task.id}
+                    hasDraft={Boolean(draftState?.contentText?.trim())}
+                    initialReviews={reviewsState}
+                    quotaRemaining={quotaRemaining}
+                    maxQuota={maxQuota}
+                    onReviewCompleted={(review, remaining) => {
+                      setQuotaRemaining(remaining);
+                      setReviewsState((prev) =>
+                        prev.some((r) => r.id === review.id)
+                          ? prev.map((r) => (r.id === review.id ? review : r))
+                          : [review, ...prev]
+                      );
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === "group" && (
+            <div className="space-y-4">
+              {!synthesisLoaded ? (
+                <div className="flex items-center gap-2 p-6 rounded-3xl bg-white border border-black/5 text-xs font-semibold text-[#636366]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+                  <span>Cargando síntesis anónima del grupo...</span>
+                </div>
+              ) : (
+                <AnonymousSynthesisBoard
+                  key={`synth-${task.id}`}
+                  taskId={task.id}
+                  canManage={effectiveCanManage}
+                  initialSynthesis={synthesisState}
+                />
+              )}
+              <PostDueReferenceGallery
+                key={`gallery-${task.id}`}
+                taskId={task.id}
+                unlocksAtIso={
+                  task.galleryUnlockAtIso ??
+                  (task.dueAtUtc ? new Date(task.dueAtUtc).toISOString() : null)
+                }
+                isUnlocked={Boolean(task.isGalleryUnlocked)}
+              />
+            </div>
+          )}
+
+          {activeTab === "details" && (
+            <>
           {/* Fecha, hora y tiempo estimado (solo lectura) */}
           <div className="bg-white rounded-3xl p-4 border border-black/5 shadow-2xs space-y-2.5">
             <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-[#1C1C1E]">
@@ -395,6 +652,8 @@ export function GuidedTaskMissionModal({
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
 
         {/* Footer: Botón principal para marcar entrega como lista */}

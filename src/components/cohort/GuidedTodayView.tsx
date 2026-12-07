@@ -20,6 +20,7 @@ import {
   MapPin,
   ArrowRight,
   PartyPopper,
+  Flame,
 } from "lucide-react";
 import type {
   CohortManagementData,
@@ -33,12 +34,19 @@ import {
 import { formatDate, formatDueTime, getCountdownBadge } from "@/lib/utils";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
 import { CohortManagerModal } from "./CohortManagerModal";
-import { GuidedTaskMissionModal } from "./GuidedTaskMissionModal";
+import { GuidedTaskMissionModal, type GuidedTaskViewItem } from "./GuidedTaskMissionModal";
 import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
+import { OfflineStatusBadge } from "@/components/offline/OfflineStatusBadge";
 
 interface GuidedTodayViewProps {
-  data: GuidedTodayOverview;
+  data: GuidedTodayOverview & {
+    nextMission: GuidedTaskViewItem | null;
+    todayTasks: GuidedTaskViewItem[];
+    weekTasks: GuidedTaskViewItem[];
+    completedTasks: GuidedTaskViewItem[];
+    rescuePlan: Array<{ task: GuidedTaskViewItem; reasonLabel: string }>;
+  };
   managementData: CohortManagementData | null;
   learningGoals?: {
     suggested: LearningGoalViewItem[];
@@ -61,7 +69,7 @@ export function GuidedTodayView({
 
   const [showWelcome, setShowWelcome] = useState(false);
   const [managerOpen, setManagerOpen] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<GuidedTaskItem | null>(null);
+  const [selectedTask, setSelectedTask] = useState<GuidedTaskViewItem | null>(null);
   const [optimisticDone, setOptimisticDone] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -127,10 +135,14 @@ export function GuidedTodayView({
   const pinnedAnnouncements = data.announcements.filter((a) => a.isPinned);
   const activeClass = data.currentOrNextClass || data.todayClasses[0] || null;
   const activeCohort = data.context.activeCohort;
-  const canManageCohort =
-    !activeCohort ||
-    activeCohort.role === "MONITOR" ||
-    activeCohort.role === "CO_MONITOR";
+  const isCohortLeader =
+    Boolean(
+      activeCohort &&
+        (activeCohort.role === "MONITOR" || activeCohort.role === "CO_MONITOR")
+    ) ||
+    managementData?.myRole === "MONITOR" ||
+    managementData?.myRole === "CO_MONITOR";
+  const canManageCohort = !activeCohort || isCohortLeader;
 
   const nextMission = data.nextMission;
   const weekly = data.weeklyProgress;
@@ -144,12 +156,15 @@ export function GuidedTodayView({
       {/* 1. Cabecera limpia con saludo, grupo y selector de modo */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
-          <p
-            suppressHydrationWarning
-            className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider capitalize"
-          >
-            {data.todayFormatted}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p
+              suppressHydrationWarning
+              className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider capitalize"
+            >
+              {data.todayFormatted}
+            </p>
+            <OfflineStatusBadge showWhenOnline />
+          </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1C1E]">
             ¿Qué hago hoy?
           </h1>
@@ -161,6 +176,17 @@ export function GuidedTodayView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isCohortLeader && (
+            <Link
+              href="/cohort/insights"
+              data-testid="cohort-insights-link"
+              className="min-h-[44px] px-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-xs font-semibold text-[#B25E00] shadow-2xs inline-flex items-center gap-2 active:scale-95 transition-all"
+            >
+              <Flame className="w-4 h-4" />
+              <span>Mapa de calor del grupo</span>
+            </Link>
+          )}
+
           {canManageCohort && (
             <button
               type="button"
@@ -494,6 +520,7 @@ export function GuidedTodayView({
         isOpen={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
         linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
+        canManage={!selectedTask?.cohortId || isCohortLeader}
       />
     </div>
   );
@@ -502,10 +529,10 @@ export function GuidedTodayView({
 interface TaskGroupSectionProps {
   title: string;
   emptyText: string;
-  tasks: GuidedTaskItem[];
+  tasks: GuidedTaskViewItem[];
   optimisticDone: Record<string, boolean>;
-  onSelectTask: (task: GuidedTaskItem) => void;
-  onToggleDone: (task: GuidedTaskItem) => void;
+  onSelectTask: (task: GuidedTaskViewItem) => void;
+  onToggleDone: (task: GuidedTaskViewItem) => void;
 }
 
 function TaskGroupSection({

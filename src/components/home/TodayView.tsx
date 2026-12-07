@@ -51,6 +51,7 @@ import {
   generateDailyBriefingAction,
 } from "@/server/actions";
 import { AINotificationsBell } from "@/components/ai/AINotificationsBell";
+import { OfflineStatusBadge } from "@/components/offline/OfflineStatusBadge";
 import { normalizeInlineLatexSymbols } from "@/lib/rich-text";
 import { useSpanishAutocorrect } from "@/hooks/useSpanishAutocorrect";
 import ReactMarkdown from "react-markdown";
@@ -111,10 +112,19 @@ interface TodayViewProps {
     upcomingTasks: Array<{
       id: string;
       subjectId: string;
+      cohortId?: string | null;
       title: string;
       type: string;
       dueDate: Date;
       dueTime?: string | null;
+      dueAtUtc?: Date | string | null;
+      galleryUnlockAtUtc?: Date | string | null;
+      rubricJson?: string | null;
+      survivalBlocksJson?: string | null;
+      socraticMaxReviews?: number | null;
+      completedStepIds?: string[];
+      isGalleryUnlocked?: boolean;
+      galleryUnlockAtIso?: string | null;
       description?: string | null;
       resourcesJson?: string | null;
       guideNoteId?: string | null;
@@ -354,25 +364,44 @@ export function TodayView({
     : active.subject?.color || "#007AFF"
     : "#007AFF";
 
+  const isCohortLeader =
+    cohortManagementData?.myRole === "MONITOR" ||
+    cohortManagementData?.myRole === "CO_MONITOR";
+
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
       {/* 1. Header estilo Apple Large Title con Acciones IA */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <p
-            suppressHydrationWarning
-            className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider capitalize"
-          >
-            {data.todayDateLabel || formatDateFull()}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p
+              suppressHydrationWarning
+              className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider capitalize"
+            >
+              {data.todayDateLabel || formatDateFull()}
+            </p>
+            <OfflineStatusBadge showWhenOnline />
+          </div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1C1C1E] flex items-center gap-2">
             <span>Hoy</span>
             <span className="text-2xl animate-pulse">👋</span>
           </h1>
         </div>
 
-        {/* Botones de Cabecera: Grupo + Modo Sencillo + Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
+        {/* Botones de Cabecera: Grupo + Mapa de calor (solo líderes) + Modo Sencillo + Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
         <div className="flex flex-wrap items-center gap-2">
+          {isCohortLeader && (
+            <Link
+              href="/cohort/insights"
+              data-testid="cohort-insights-link"
+              className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-[#B25E00] border border-amber-200/80 text-xs font-semibold shadow-2xs transition-all active:scale-95"
+              title="Ver mapa de calor de temas difíciles del grupo"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>Mapa de calor del grupo</span>
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={() => setIsCohortManagerOpen(true)}
@@ -1211,6 +1240,7 @@ export function TodayView({
         onClose={() => setSelectedTask(null)}
         subjectNotes={data.subjectNotesOptions || []}
         linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
+        canManage={!selectedTask?.cohortId || isCohortLeader}
       />
 
       <CohortManagerModal

@@ -5,6 +5,14 @@ import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 import { getLocalIsoDate, isFlashcardDue } from "@/lib/flashcards";
 import { toSessionVideoClipViewItem } from "@/lib/session-clips";
+import { toSessionAudioCapsuleViewItem } from "@/lib/audio-capsules";
+import {
+  parseMicroCheckOptions,
+  parseSubtopicTakeaways,
+  type SessionSubtopicViewItem,
+} from "@/lib/academic/micro-checks";
+import { isTaskGalleryUnlocked, resolveGalleryUnlockAtUtc } from "@/lib/cohort-security";
+import { parseCompletedStepIds } from "@/lib/cohort";
 
 async function resolveScopeUserId(explicitUserId?: string): Promise<string | null> {
   if (explicitUserId) return explicitUserId;
@@ -89,12 +97,15 @@ export async function getTodayOverview(explicitUserId?: string) {
         guideNote: {
           select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
         },
+        cohort: {
+          select: { timezone: true, postDueGalleryEnabled: true },
+        },
         ...(userId
           ? {
               studentProgress: {
                 where: { userId },
                 take: 1,
-                select: { isCompleted: true },
+                select: { isCompleted: true, completedStepsJson: true },
               },
             }
           : {}),
@@ -215,11 +226,36 @@ export async function getTodayOverview(explicitUserId?: string) {
     })
     .slice(0, 24)
     .map((task) => {
+      const progress = Array.isArray(
+        (task as { studentProgress?: Array<{ isCompleted: boolean; completedStepsJson?: string }> }).studentProgress
+      )
+        ? (task as { studentProgress?: Array<{ isCompleted: boolean; completedStepsJson?: string }> }).studentProgress![0]
+        : undefined;
+      const unlockAt = resolveGalleryUnlockAtUtc({
+        dueDate: task.dueDate,
+        dueTime: task.dueTime,
+        dueAtUtc: task.dueAtUtc,
+        galleryUnlockAtUtc: task.galleryUnlockAtUtc,
+        timezone: task.cohort?.timezone,
+      });
+      const isGalleryUnlocked = isTaskGalleryUnlocked({
+        dueDate: task.dueDate,
+        dueTime: task.dueTime,
+        dueAtUtc: task.dueAtUtc,
+        galleryUnlockAtUtc: task.galleryUnlockAtUtc,
+        timezone: task.cohort?.timezone,
+        postDueGalleryEnabled: task.cohort?.postDueGalleryEnabled,
+        now,
+      });
       const cleanTask = { ...task };
       delete (cleanTask as { studentProgress?: unknown }).studentProgress;
+      delete (cleanTask as { cohort?: unknown }).cohort;
       return {
         ...cleanTask,
         isCompleted: false,
+        completedStepIds: parseCompletedStepIds(progress?.completedStepsJson),
+        isGalleryUnlocked,
+        galleryUnlockAtIso: unlockAt.toISOString(),
       };
     });
 
@@ -403,6 +439,9 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
           guideNote: {
             select: { id: true, title: true, attachmentsJson: true, studyMethod: true },
           },
+          cohort: {
+            select: { timezone: true, postDueGalleryEnabled: true },
+          },
           studentProgress: userId
             ? {
                 where: { userId },
@@ -460,6 +499,7 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
     userId && isSharedCohort
       ? subject.sessions.filter((s) => s.userId === userId)
       : subject.sessions;
+  const now = new Date();
   const scopedTasks = subject.tasks.map((t) => {
     const progress = Array.isArray(t.studentProgress) ? t.studentProgress[0] : undefined;
     const isCompleted = t.cohortId
@@ -467,11 +507,71 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
       : progress
         ? progress.isCompleted
         : t.isCompleted;
+    const unlockAt = resolveGalleryUnlockAtUtc({
+      dueDate: t.dueDate,
+      dueTime: t.dueTime,
+      dueAtUtc: t.dueAtUtc,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc,
+      timezone: t.cohort?.timezone,
+    });
+    const isGalleryUnlocked = isTaskGalleryUnlocked({
+      dueDate: t.dueDate,
+      dueTime: t.dueTime,
+      dueAtUtc: t.dueAtUtc,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc,
+      timezone: t.cohort?.timezone,
+      postDueGalleryEnabled: t.cohort?.postDueGalleryEnabled,
+      now,
+    });
+    const cleanTask = { ...t };
+    delete (cleanTask as { cohort?: unknown }).cohort;
     return {
-      ...t,
+      ...cleanTask,
       isCompleted,
+      completedStepIds: parseCompletedStepIds(progress?.completedStepsJson),
+      dueAtUtc: t.dueAtUtc ?? null,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc ?? null,
+      rubricJson: t.rubricJson ?? "[]",
+      survivalBlocksJson: t.survivalBlocksJson ?? "[]",
+      socraticMaxReviews: t.socraticMaxReviews ?? null,
+      isGalleryUnlocked,
+      galleryUnlockAtIso: unlockAt.toISOString(),
     };
   });
+
+  const remediationCohortFilter = subject.cohortId
+    ? { cohortId: subject.cohortId }
+    : cohortIds.length > 0
+      ? { cohortId: { in: cohortIds } }
+      : null;
+
+  const remediationCapsules = remediationCohortFilter
+    ? await prisma.remediationCapsule.findMany({
+        where: {
+          subjectId: subject.id,
+          status: "PUBLISHED",
+          ...remediationCohortFilter,
+        },
+        orderBy: { generatedAt: "desc" },
+        select: {
+          id: true,
+          cohortId: true,
+          subjectId: true,
+          sessionId: true,
+          subtopicId: true,
+          studyTopicId: true,
+          triggerKey: true,
+          title: true,
+          explanationMarkdown: true,
+          workedAnalogy: true,
+          quickCheckJson: true,
+          triggerFrictionPct: true,
+          triggerSampleCount: true,
+          status: true,
+          generatedAt: true,
+        },
+      })
+    : [];
 
   const effectiveUserId = userId ?? subject.userId;
   const allUserNotesRaw = await prisma.notePage.findMany({
@@ -545,6 +645,7 @@ export async function getSubjectDetail(id: string, explicitUserId?: string) {
     grades: scopedGrades,
     errorLogs: scopedErrorLogs,
     sessions: scopedSessions,
+    remediationCapsules,
     allUserNotes,
     accumulatedScore: Number(accumulatedScore.toFixed(2)),
     completedWeight: totalCompletedWeight,
@@ -1029,7 +1130,11 @@ export async function getClassSessionsList(subjectId?: string, explicitUserId?: 
   const subjectWhere = buildSubjectAccessWhere(userId, cohortIds);
   return prisma.classSession.findMany({
     where: {
-      ...(userId ? { subject: subjectWhere } : {}),
+      ...(userId
+        ? cohortIds.length > 0
+          ? { OR: [{ subject: subjectWhere }, { cohortId: { in: cohortIds } }] }
+          : { subject: subjectWhere }
+        : {}),
       ...(subjectId ? { subjectId } : {}),
     },
     orderBy: { date: "desc" },
@@ -1062,22 +1167,222 @@ export async function getClassSessionById(id: string, explicitUserId?: string) {
       videoClips: {
         orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
       },
+      subtopics: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: {
+          microChecks: {
+            orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+            include: {
+              attempts: userId
+                ? {
+                    where: { userId },
+                    orderBy: { answeredAt: "desc" },
+                    take: 1,
+                    select: {
+                      microCheckId: true,
+                      selectedOptionId: true,
+                      isCorrect: true,
+                    },
+                  }
+                : false,
+            },
+          },
+        },
+      },
+      audioCapsules: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+      },
     },
   });
 
   if (!session) return null;
+  const effectiveCohortId = session.cohortId ?? session.subject.cohortId ?? null;
+  let canManage = true;
   if (userId) {
-    const isOwner = session.subject.userId === userId;
-    const isCohortMember = session.subject.cohortId
-      ? cohortIds.includes(session.subject.cohortId)
-      : false;
+    const isOwner = session.subject.userId === userId || session.userId === userId;
+    const isCohortMember = effectiveCohortId ? cohortIds.includes(effectiveCohortId) : false;
     if (!isOwner && !isCohortMember) return null;
+
+    if (!isOwner && effectiveCohortId) {
+      const membership = await prisma.cohortMember.findUnique({
+        where: { cohortId_userId: { cohortId: effectiveCohortId, userId } },
+        select: { role: true },
+      });
+      canManage = membership?.role === "MONITOR" || membership?.role === "CO_MONITOR";
+    }
   }
+
+  const subtopics: SessionSubtopicViewItem[] = session.subtopics.map((st) => ({
+    id: st.id,
+    sessionId: st.sessionId,
+    subjectId: st.subjectId,
+    cohortId: st.cohortId ?? effectiveCohortId,
+    studyTopicId: st.studyTopicId,
+    externalKey: st.externalKey,
+    orderIndex: st.orderIndex,
+    title: st.title,
+    plainSummary: st.plainSummary,
+    keyTakeaways: parseSubtopicTakeaways(st.keyTakeawaysJson),
+    startSeconds: st.startSeconds,
+    endSeconds: st.endSeconds,
+    estimatedMinutes: st.estimatedMinutes,
+    microChecks: st.microChecks.map((mc) => ({
+      id: mc.id,
+      subtopicId: mc.subtopicId,
+      externalKey: mc.externalKey,
+      orderIndex: mc.orderIndex,
+      prompt: mc.prompt,
+      options: parseMicroCheckOptions(mc.optionsJson),
+      correctOptionId: mc.correctOptionId,
+      explanation: mc.explanation,
+    })),
+  }));
+
+  const microCheckAttemptsBySubtopic: Record<
+    string,
+    Record<string, { selectedOptionId: string; isCorrect: boolean }>
+  > = {};
+  for (const st of session.subtopics) {
+    const attemptsMap: Record<string, { selectedOptionId: string; isCorrect: boolean }> = {};
+    for (const mc of st.microChecks) {
+      const latest = Array.isArray((mc as { attempts?: Array<{ selectedOptionId: string; isCorrect: boolean }> }).attempts)
+        ? (mc as { attempts?: Array<{ selectedOptionId: string; isCorrect: boolean }> }).attempts![0]
+        : undefined;
+      if (latest) {
+        attemptsMap[mc.id] = {
+          selectedOptionId: latest.selectedOptionId,
+          isCorrect: latest.isCorrect,
+        };
+      }
+    }
+    microCheckAttemptsBySubtopic[st.id] = attemptsMap;
+  }
+
+  const subtopicIds = session.subtopics.map((s) => s.id);
+  const remediationCapsules = effectiveCohortId
+    ? await prisma.remediationCapsule.findMany({
+        where: {
+          cohortId: effectiveCohortId,
+          status: "PUBLISHED",
+          OR: [
+            { sessionId: session.id },
+            ...(subtopicIds.length > 0 ? [{ subtopicId: { in: subtopicIds } }] : []),
+          ],
+        },
+        orderBy: { generatedAt: "desc" },
+        select: {
+          id: true,
+          cohortId: true,
+          subjectId: true,
+          sessionId: true,
+          subtopicId: true,
+          studyTopicId: true,
+          triggerKey: true,
+          title: true,
+          explanationMarkdown: true,
+          workedAnalogy: true,
+          quickCheckJson: true,
+          triggerFrictionPct: true,
+          triggerSampleCount: true,
+          status: true,
+          generatedAt: true,
+        },
+      })
+    : [];
 
   return {
     ...session,
+    effectiveCohortId,
+    canManage,
     videoClips: session.videoClips.map((c) => toSessionVideoClipViewItem(c)),
+    subtopics,
+    microCheckAttemptsBySubtopic,
+    audioCapsules: session.audioCapsules.map((c) => toSessionAudioCapsuleViewItem(c)),
+    remediationCapsules,
   };
+}
+
+export interface TaskAdaptiveDetails {
+  cohortId: string | null;
+  rubricJson: string;
+  survivalBlocksJson: string;
+  dueAtUtc: Date | null;
+  galleryUnlockAtUtc: Date | null;
+  socraticMaxReviews: number | null;
+  isGalleryUnlocked: boolean;
+  galleryUnlockAtIso: string;
+}
+
+export async function getTasksAdaptiveDetailsMap(
+  taskIds: string[],
+  explicitUserId?: string
+): Promise<Record<string, TaskAdaptiveDetails>> {
+  const uniqueIds = Array.from(new Set(taskIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  const userId = await resolveScopeUserId(explicitUserId);
+  const cohortIds = await getUserCohortIds(userId);
+  const subjectWhere = buildSubjectAccessWhere(userId, cohortIds);
+
+  const tasks = await prisma.taskAssignment.findMany({
+    where: {
+      id: { in: uniqueIds },
+      ...(userId
+        ? cohortIds.length > 0
+          ? { OR: [{ subject: subjectWhere }, { cohortId: { in: cohortIds } }] }
+          : { subject: subjectWhere }
+        : {}),
+    },
+    select: {
+      id: true,
+      cohortId: true,
+      dueDate: true,
+      dueTime: true,
+      dueAtUtc: true,
+      galleryUnlockAtUtc: true,
+      rubricJson: true,
+      survivalBlocksJson: true,
+      socraticMaxReviews: true,
+      cohort: {
+        select: {
+          timezone: true,
+          postDueGalleryEnabled: true,
+        },
+      },
+    },
+  });
+
+  const now = new Date();
+  const map: Record<string, TaskAdaptiveDetails> = {};
+  for (const t of tasks) {
+    const unlockAt = resolveGalleryUnlockAtUtc({
+      dueDate: t.dueDate,
+      dueTime: t.dueTime,
+      dueAtUtc: t.dueAtUtc,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc,
+      timezone: t.cohort?.timezone,
+    });
+    const isGalleryUnlocked = isTaskGalleryUnlocked({
+      dueDate: t.dueDate,
+      dueTime: t.dueTime,
+      dueAtUtc: t.dueAtUtc,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc,
+      timezone: t.cohort?.timezone,
+      postDueGalleryEnabled: t.cohort?.postDueGalleryEnabled,
+      now,
+    });
+    map[t.id] = {
+      cohortId: t.cohortId,
+      rubricJson: t.rubricJson ?? "[]",
+      survivalBlocksJson: t.survivalBlocksJson ?? "[]",
+      dueAtUtc: t.dueAtUtc ?? null,
+      galleryUnlockAtUtc: t.galleryUnlockAtUtc ?? null,
+      socraticMaxReviews: t.socraticMaxReviews ?? null,
+      isGalleryUnlocked,
+      galleryUnlockAtIso: unlockAt.toISOString(),
+    };
+  }
+  return map;
 }
 
 // ============================================================================

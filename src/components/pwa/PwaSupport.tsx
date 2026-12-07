@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Download, RefreshCw, Share, Sparkles, X } from "lucide-react";
+import {
+  OFFLINE_SYNC_COMPLETE_EVENT,
+  emitOfflineStateChanged,
+} from "@/lib/offline/db";
+import { initOfflineSyncListeners } from "@/lib/offline/sync-queue";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -25,6 +30,7 @@ export function PwaSupport() {
     let cancelled = false;
 
     const checkServerVersion = async () => {
+      if (!navigator.onLine) return;
       try {
         const res = await fetch("/api/version", { cache: "no-store" });
         if (!res.ok) return;
@@ -44,7 +50,18 @@ export function PwaSupport() {
 
     checkServerVersion();
 
+    // Registro único consolidado de /sw.js y escucha de mensajes de sincronización offline
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === "OFFLINE_SYNC_COMPLETE") {
+        emitOfflineStateChanged();
+        window.dispatchEvent(
+          new CustomEvent(OFFLINE_SYNC_COMPLETE_EVENT, { detail: event.data })
+        );
+      }
+    };
+
     if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
         .then((reg) => {
@@ -63,8 +80,12 @@ export function PwaSupport() {
             });
           });
         })
-        .catch(() => {});
+        .catch(() => {
+          // Silencioso si el entorno bloquea SW
+        });
     }
+
+    const cleanupOfflineSync = initOfflineSyncListeners();
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
@@ -80,10 +101,59 @@ export function PwaSupport() {
 
     document.addEventListener("visibilitychange", handleVisibility);
 
+    // Detección de instalación PWA (Chrome/Android e iOS Safari)
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true;
+
+    let listenersAttached = false;
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsDismissed(true);
+    };
+
+    if (!isStandalone) {
+      let alreadyDismissed = false;
+      try {
+        if (sessionStorage.getItem("misapuntesu_pwa_dismissed") === "1") {
+          alreadyDismissed = true;
+          setIsDismissed(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (!alreadyDismissed) {
+        listenersAttached = true;
+        window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+        window.addEventListener("appinstalled", handleAppInstalled);
+
+        const ua = window.navigator.userAgent;
+        const isIos = /iPad|iPhone|iPod/.test(ua);
+        const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+        if (isIos && isSafari) {
+          setIsIosInstallable(true);
+        }
+      }
+    }
+
     return () => {
       cancelled = true;
       clearInterval(interval);
+      cleanupOfflineSync();
       document.removeEventListener("visibilitychange", handleVisibility);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+      }
+      if (listenersAttached) {
+        window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+        window.removeEventListener("appinstalled", handleAppInstalled);
+      }
     };
   }, []);
 
@@ -96,68 +166,24 @@ export function PwaSupport() {
           reg.waiting.postMessage({ type: "SKIP_WAITING" });
         }
       }
+      // Borrar únicamente cachés de app shell y estáticos; NUNCA borrar misapuntesu-audio-*
       if ("caches" in window) {
         const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
+        await Promise.all(
+          keys
+            .filter(
+              (k) =>
+                k.startsWith("misapuntesu-static-") ||
+                k.startsWith("misapuntesu-shell-")
+            )
+            .map((k) => caches.delete(k))
+        );
       }
     } catch {
       // Continuar con recarga aunque falle limpieza
     }
     window.location.reload();
   };
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    // 1. Registrar Service Worker de forma segura
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-        // Silencioso si el entorno bloquea SW
-      });
-    }
-
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as { standalone?: boolean }).standalone === true;
-
-    if (isStandalone) return;
-
-    try {
-      if (sessionStorage.getItem("misapuntesu_pwa_dismissed") === "1") {
-        setIsDismissed(true);
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-
-    // 2. Detectar evento nativo de instalación en Chrome / Edge / Android
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setIsDismissed(true);
-    };
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", handleAppInstalled);
-
-    // 3. Detectar iOS Safari para guía discreta de instalación
-    const ua = window.navigator.userAgent;
-    const isIos = /iPad|iPhone|iPod/.test(ua);
-    const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
-    if (isIos && isSafari) {
-      setIsIosInstallable(true);
-    }
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
-      window.removeEventListener("appinstalled", handleAppInstalled);
-    };
-  }, []);
 
   const handleInstallClick = async () => {
     if (!deferredPrompt) return;

@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { getTodayOverview } from "@/server/queries";
+import { getTasksAdaptiveDetailsMap, getTodayOverview } from "@/server/queries";
 import {
   getCohortContextForUser,
   getCohortManagementData,
@@ -39,10 +39,28 @@ export default async function HomePage() {
           ...guidedData.completedTasks.map((t) => t.id),
         ])
       );
-      const taskTopicsMap = await getLinkedTopicsForTasks(guidedTaskIds, user.id);
+      const [taskTopicsMap, taskAdaptiveMap] = await Promise.all([
+        getLinkedTopicsForTasks(guidedTaskIds, user.id),
+        getTasksAdaptiveDetailsMap(guidedTaskIds, user.id),
+      ]);
+      const attachAdaptive = <T extends { id: string }>(task: T) => {
+        const extra = taskAdaptiveMap[task.id];
+        return extra ? { ...task, ...extra } : task;
+      };
+      const enrichedGuidedData = {
+        ...guidedData,
+        nextMission: guidedData.nextMission ? attachAdaptive(guidedData.nextMission) : null,
+        todayTasks: guidedData.todayTasks.map(attachAdaptive),
+        weekTasks: guidedData.weekTasks.map(attachAdaptive),
+        completedTasks: guidedData.completedTasks.map(attachAdaptive),
+        rescuePlan: guidedData.rescuePlan.map((item) => ({
+          ...item,
+          task: attachAdaptive(item.task),
+        })),
+      };
       return (
         <GuidedTodayView
-          data={guidedData}
+          data={enrichedGuidedData}
           managementData={managementData}
           learningGoals={learningGoals}
           taskTopicsMap={taskTopicsMap}

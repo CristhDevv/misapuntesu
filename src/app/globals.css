@@ -1191,6 +1191,109 @@ html.dark option {
 }
 
 /* ============================================================================
+   MODO AHORRO OLED DE ALTO CONTRASTE (BATERÍA Y GAMA MEDIA/BAJA)
+   ============================================================================ */
+
+html.oled-hc {
+  --background: #000000;
+  --foreground: #FFFFFF;
+  --surface: #0A0A0D;
+  --surface-elevated: #141418;
+  --border: #141418;
+  --muted: #C7C7CC;
+  --apple-blue: #409CFF;
+  color-scheme: dark;
+}
+
+html.oled-hc body {
+  background-color: #000000;
+  color: #FFFFFF;
+}
+
+html.oled-hc .apple-card {
+  background-color: #0A0A0D;
+  border: 1px solid #141418;
+  box-shadow: none !important;
+}
+
+html.oled-hc .glass-nav,
+html.oled-hc [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.oled-hc .glass-nav {
+  background: #000000;
+  border-color: #141418;
+}
+
+html.oled-hc .segmented-control {
+  background-color: #141418;
+}
+
+html.oled-hc .bg-\[\#F2F2F7\],
+html.oled-hc .bg-\[\#F2F2F7\]\/96 {
+  background-color: #000000;
+}
+
+html.oled-hc .bg-white .bg-\[\#F2F2F7\],
+html.oled-hc .apple-card .bg-\[\#F2F2F7\],
+html.oled-hc form .bg-\[\#F2F2F7\],
+html.oled-hc [role="dialog"] .bg-\[\#F2F2F7\] {
+  background-color: #141418;
+}
+
+html.oled-hc .bg-white,
+html.oled-hc .bg-white\/95,
+html.oled-hc .bg-white\/90,
+html.oled-hc .bg-white\/85,
+html.oled-hc .bg-white\/80,
+html.oled-hc .bg-white\/75,
+html.oled-hc .bg-white\/70,
+html.oled-hc .bg-white\/60 {
+  background-color: #0A0A0D;
+}
+
+html.oled-hc .bg-\[\#1C1C1E\] {
+  background-color: #0A0A0D;
+  border-color: #141418;
+}
+
+html.oled-hc .border-black\/5,
+html.oled-hc .border-black\/10,
+html.oled-hc .border-black\/15 {
+  border-color: #141418;
+}
+
+html.oled-hc .text-\[\#1C1C1E\] {
+  color: #FFFFFF;
+}
+
+html.oled-hc .text-\[\#3A3A3C\] {
+  color: #F2F2F7;
+}
+
+html.oled-hc .text-\[\#636366\],
+html.oled-hc .text-\[\#8E8E93\] {
+  color: #C7C7CC;
+}
+
+html.oled-hc .shadow-xs,
+html.oled-hc .shadow-sm,
+html.oled-hc .shadow-md,
+html.oled-hc .shadow-lg,
+html.oled-hc .shadow-xl,
+html.oled-hc .shadow-2xl {
+  box-shadow: none !important;
+}
+
+html.oled-hc select,
+html.oled-hc option {
+  background-color: #0A0A0D;
+  color: #FFFFFF;
+}
+
+/* ============================================================================
    ERGONOMÍA TÁCTIL MÓVIL Y PREVENCIÓN DE AUTO-ZOOM EN iOS/ANDROID
    ============================================================================ */
 

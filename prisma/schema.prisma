@@ -49,6 +49,9 @@ model User {
   topicProgress        StudentTopicProgress[]
   learningGoals        LearningGoal[]
   sessionVideoClips    SessionVideoClip[]
+  microCheckAttempts   StudentMicroCheckAttempt[]
+  taskDrafts           StudentTaskDraft[]
+  socraticReviews      SocraticRubricReview[]
 
   @@map("users")
 }
@@ -92,9 +95,13 @@ model Subject {
   sessions       ClassSession[]
   flashcardDecks FlashcardDeck[]
   flashcardItems FlashcardItem[]
-  studyTopics    StudyTopic[]
-  learningGoals  LearningGoal[]
-  videoClips     SessionVideoClip[]
+  studyTopics         StudyTopic[]
+  learningGoals       LearningGoal[]
+  videoClips          SessionVideoClip[]
+  sessionSubtopics    SessionSubtopic[]
+  audioCapsules       SessionAudioCapsule[]
+  frictionEvents      FrictionTelemetryEvent[]
+  remediationCapsules RemediationCapsule[]
 
   @@index([userId])
   @@index([cohortId])
@@ -209,24 +216,36 @@ model TaskAssignment {
   subject          Subject               @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   title            String                // ej. "Parcial 1", "Taller en grupo", "Quiz de lectura"
   type             String                @default("HOMEWORK") // EXAM, HOMEWORK, QUIZ, READING
-  dueDate          DateTime              // Fecha límite
-  dueTime          String                @default("23:59") // Hora límite explícita HH:mm (ej. "23:59", "12:00")
-  description      String                @default("") // Guía, instrucciones o temas a estudiar
-  resourcesJson    String                @default("[]") // JSON string de [{ id, title, url }]
-  stepsJson        String                @default("[]") // JSON string de [{ id, title }]
-  estimatedMinutes Int?
-  guideNoteId      String?               // Vínculo opcional con un apunte guía de la materia
-  guideNote        NotePage?             @relation(fields: [guideNoteId], references: [id], onDelete: SetNull)
-  isCompleted      Boolean               @default(false)
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
+  dueDate             DateTime              // Fecha límite
+  dueTime             String                @default("23:59") // Hora límite explícita HH:mm (ej. "23:59", "12:00")
+  dueAtUtc            DateTime?             // Timestamp autoritativo UTC calculado con CohortGroup.timezone
+  galleryUnlockAtUtc  DateTime?             // Desbloqueo opcional >= dueAtUtc para galería post-entrega
+  description         String                @default("") // Guía, instrucciones o temas a estudiar
+  resourcesJson       String                @default("[]") // JSON string de [{ id, title, url }]
+  stepsJson           String                @default("[]") // JSON string de [{ id, title }]
+  officialRubricRaw   String                @default("") // Rúbrica oficial pegada por Monitor/Agente
+  rubricJson          String                @default("[]") // Criterios traducidos [{ id, title, weightPct, plainMeaning, mustHaveChecklist[] }]
+  survivalBlocksJson  String                @default("[]") // Bloques de supervivencia 15-30m [{ id, title, minutes, mode, materials[], checklist[], criterionIds[] }]
+  socraticMaxReviews  Int?                  // Override opcional de revisiones socráticas por tarea
+  packVersion         Int                   @default(1) // Versión incremental para caché offline PWA
+  estimatedMinutes    Int?
+  guideNoteId         String?               // Vínculo opcional con un apunte guía de la materia
+  guideNote           NotePage?             @relation(fields: [guideNoteId], references: [id], onDelete: SetNull)
+  isCompleted         Boolean               @default(false)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
 
-  studentProgress  StudentTaskProgress[]
-  topicLinks       TaskStudyTopic[]
+  studentProgress     StudentTaskProgress[]
+  topicLinks          TaskStudyTopic[]
+  drafts              StudentTaskDraft[]
+  groupSynthesis      TaskGroupSynthesis?
+  socraticReviews     SocraticRubricReview[]
+  frictionEvents      FrictionTelemetryEvent[]
 
   @@index([cohortId])
   @@index([subjectId])
   @@index([dueDate])
+  @@index([dueAtUtc])
   @@index([guideNoteId])
   @@map("task_assignments")
 }
@@ -416,31 +435,39 @@ model McpApiKey {
 
 // 14. Sesiones de Clase Grabadas y Transcritas (solo texto, sin audio en servidor)
 model ClassSession {
-  id              String    @id @default(cuid())
-  userId          String?
-  user            User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  subjectId       String
-  subject         Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  title           String
-  date            DateTime  @default(now())
-  durationSeconds Int       @default(0)
-  transcript         String    @default("")
-  topicsJson         String    @default("[]") // [{ title, easyExplanation, teacherExamples, startMinute }]
-  summaryBulletsJson String    @default("[]") // string[]
-  examSignalsJson    String    @default("[]") // [{ signal, quote, startMinute, importance }]
-  detectedTasksJson  String    @default("[]") // [{ id, title, type, dueHint, details, approvedTaskId }]
-  glossaryJson       String    @default("[]") // [{ term, definition, teacherExample }]
-  momentsJson        String    @default("[]") // [{ id, tag, label, quote, startMinute, createdAt }]
-  segmentsJson       String    @default("[]") // [{ startMinute, speaker, text }]
-  status             String    @default("READY") // "TRANSCRIBING" | "READY"
-  sourceNoteId    String?
-  sourceNote      NotePage? @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
-  studyTopics     StudyTopic[]
-  videoClips      SessionVideoClip[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                  String                 @id @default(cuid())
+  userId              String?
+  user                User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohortId            String?
+  cohort              CohortGroup?           @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  subjectId           String
+  subject             Subject                @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  title               String
+  date                DateTime               @default(now())
+  durationSeconds     Int                    @default(0)
+  transcript          String                 @default("")
+  topicsJson          String                 @default("[]") // [{ title, easyExplanation, teacherExamples, startMinute }]
+  summaryBulletsJson  String                 @default("[]") // string[]
+  examSignalsJson     String                 @default("[]") // [{ signal, quote, startMinute, importance }]
+  detectedTasksJson   String                 @default("[]") // [{ id, title, type, dueHint, details, approvedTaskId }]
+  glossaryJson        String                 @default("[]") // [{ term, definition, teacherExample }]
+  momentsJson         String                 @default("[]") // [{ id, tag, label, quote, startMinute, createdAt }]
+  segmentsJson        String                 @default("[]") // [{ startMinute, speaker, text }]
+  status              String                 @default("READY") // "TRANSCRIBING" | "READY"
+  packVersion         Int                    @default(1) // Versión incremental para caché offline PWA
+  sourceNoteId        String?
+  sourceNote          NotePage?              @relation(fields: [sourceNoteId], references: [id], onDelete: SetNull)
+  studyTopics         StudyTopic[]
+  videoClips          SessionVideoClip[]
+  subtopics           SessionSubtopic[]
+  audioCapsules       SessionAudioCapsule[]
+  frictionEvents      FrictionTelemetryEvent[]
+  remediationCapsules RemediationCapsule[]
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
 
   @@index([userId])
+  @@index([cohortId])
   @@index([subjectId, date])
   @@index([sourceNoteId])
   @@map("class_sessions")
@@ -501,22 +528,35 @@ model FlashcardItem {
 
 // 16. Grupos de Carrera (Cohortes), Anuncios, Progreso Privado y Uso del Tutor IA
 model CohortGroup {
-  id          String   @id @default(cuid())
-  name        String
-  description String?
-  inviteCode  String   @unique
-  createdById String
-  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                        String   @id @default(cuid())
+  name                      String
+  description               String?
+  inviteCode                String   @unique
+  createdById               String
+  createdBy                 User     @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  timezone                  String   @default("America/Bogota")
+  frictionThresholdPct      Int      @default(35)
+  frictionMinSamples        Int      @default(5)
+  socraticMaxReviewsPerTask Int      @default(3)
+  synthesisMinDrafts        Int      @default(3)
+  postDueGalleryEnabled     Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
-  members        CohortMember[]
-  announcements  CohortAnnouncement[]
-  subjects       Subject[]
-  scheduleBlocks ScheduleBlock[]
-  tasks          TaskAssignment[]
-  studyTopics    StudyTopic[]
-  videoClips     SessionVideoClip[]
+  members             CohortMember[]
+  announcements       CohortAnnouncement[]
+  subjects            Subject[]
+  scheduleBlocks      ScheduleBlock[]
+  tasks               TaskAssignment[]
+  studyTopics         StudyTopic[]
+  videoClips          SessionVideoClip[]
+  classSessions       ClassSession[]
+  sessionSubtopics    SessionSubtopic[]
+  audioCapsules       SessionAudioCapsule[]
+  taskDrafts          StudentTaskDraft[]
+  taskSyntheses       TaskGroupSynthesis[]
+  frictionEvents      FrictionTelemetryEvent[]
+  remediationCapsules RemediationCapsule[]
 
   @@index([createdById])
   @@map("cohort_groups")
@@ -553,14 +593,15 @@ model CohortAnnouncement {
 }
 
 model StudentTaskProgress {
-  id                 String         @id @default(cuid())
-  userId             String
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  taskId             String
-  task               TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  completedStepsJson String         @default("[]")
-  isCompleted        Boolean        @default(false)
-  updatedAt          DateTime       @updatedAt
+  id                    String         @id @default(cuid())
+  userId                String
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId                String
+  task                  TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  completedStepsJson    String         @default("[]")
+  isCompleted           Boolean        @default(false)
+  socraticQuotaOverride Int?
+  updatedAt             DateTime       @updatedAt
 
   @@unique([userId, taskId])
   @@index([userId])
@@ -604,9 +645,11 @@ model StudyTopic {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
-  taskLinks       TaskStudyTopic[]
-  studentProgress StudentTopicProgress[]
-  videoClips      SessionVideoClip[]
+  taskLinks           TaskStudyTopic[]
+  studentProgress     StudentTopicProgress[]
+  videoClips          SessionVideoClip[]
+  sessionSubtopics    SessionSubtopic[]
+  remediationCapsules RemediationCapsule[]
 
   @@unique([subjectId, externalKey])
   @@index([subjectId, orderIndex])
@@ -711,4 +754,238 @@ model SessionVideoClip {
   @@index([subjectId])
   @@index([cohortId])
   @@map("session_video_clips")
+}
+
+// 20. Subtemas Micro-Dosificados por Sesión de Clase (con Micro-Checks offline)
+model SessionSubtopic {
+  id               String        @id @default(cuid())
+  sessionId        String
+  session          ClassSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  subjectId        String
+  subject          Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  cohortId         String?
+  cohort           CohortGroup?  @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  studyTopicId     String?
+  studyTopic       StudyTopic?   @relation(fields: [studyTopicId], references: [id], onDelete: SetNull)
+  externalKey      String?
+  orderIndex       Int           @default(0)
+  title            String
+  plainSummary     String        @default("")
+  keyTakeawaysJson String        @default("[]") // string[]
+  startSeconds     Int?
+  endSeconds       Int?
+  estimatedMinutes Int?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  microChecks         SubtopicMicroCheck[]
+  audioCapsules       SessionAudioCapsule[]
+  frictionEvents      FrictionTelemetryEvent[]
+  remediationCapsules RemediationCapsule[]
+
+  @@unique([sessionId, externalKey])
+  @@index([sessionId, orderIndex])
+  @@index([subjectId])
+  @@index([cohortId])
+  @@index([studyTopicId])
+  @@map("session_subtopics")
+}
+
+// 20.1 Micro-Checks de Autoevaluación Rápida (offline-ready con explicación)
+model SubtopicMicroCheck {
+  id              String          @id @default(cuid())
+  subtopicId      String
+  subtopic        SessionSubtopic @relation(fields: [subtopicId], references: [id], onDelete: Cascade)
+  externalKey     String?
+  orderIndex      Int             @default(0)
+  prompt          String
+  optionsJson     String          @default("[]") // [{ id, text }]
+  correctOptionId String
+  explanation     String          @default("")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  attempts        StudentMicroCheckAttempt[]
+
+  @@unique([subtopicId, externalKey])
+  @@index([subtopicId, orderIndex])
+  @@map("subtopic_micro_checks")
+}
+
+// 20.2 Intentos de Micro-Checks del Estudiante (con idempotencia para sincronización offline)
+model StudentMicroCheckAttempt {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  microCheckId     String
+  microCheck       SubtopicMicroCheck @relation(fields: [microCheckId], references: [id], onDelete: Cascade)
+  selectedOptionId String
+  isCorrect        Boolean
+  clientEventId    String?            @unique
+  answeredAt       DateTime           @default(now())
+
+  @@index([userId, microCheckId])
+  @@index([microCheckId, isCorrect])
+  @@map("student_micro_check_attempts")
+}
+
+// 21. Audio-Cápsulas Ultra-Comprimidas de Repaso (almacenadas en Supabase Storage privado)
+model SessionAudioCapsule {
+  id              String           @id @default(cuid())
+  sessionId       String
+  session         ClassSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  subtopicId      String?
+  subtopic        SessionSubtopic? @relation(fields: [subtopicId], references: [id], onDelete: SetNull)
+  subjectId       String
+  subject         Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  cohortId        String?
+  cohort          CohortGroup?     @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  externalKey     String?
+  title           String
+  summary         String           @default("")
+  storageBucket   String           @default("audio-capsules")
+  storagePath     String
+  mimeType        String           @default("audio/ogg; codecs=opus")
+  bitrateKbps     Int?
+  durationSeconds Int              @default(0)
+  fileSizeBytes   Int              @default(0)
+  sha256Hash      String?
+  orderIndex      Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([sessionId, externalKey])
+  @@index([sessionId, orderIndex])
+  @@index([subtopicId])
+  @@index([subjectId])
+  @@index([cohortId])
+  @@map("session_audio_capsules")
+}
+
+// 22. Borradores Privados del Estudiante para Entregas (aislados pre-cierre, galería opcional post-cierre)
+model StudentTaskDraft {
+  id                 String         @id @default(cuid())
+  taskId             String
+  task               TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cohortId           String?
+  cohort             CohortGroup?   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  contentText        String         @default("")
+  approachSummary    String         @default("")
+  status             String         @default("DRAFT") // "DRAFT" | "SUBMITTED"
+  galleryOptIn       Boolean        @default(false)
+  galleryAttribution String         @default("ANONYMOUS") // "ANONYMOUS" | "FIRST_NAME"
+  submittedAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  socraticReviews    SocraticRubricReview[]
+
+  @@unique([taskId, userId])
+  @@index([taskId, galleryOptIn])
+  @@index([userId])
+  @@index([cohortId])
+  @@map("student_task_drafts")
+}
+
+// 23. Síntesis Anónima del Grupo de Carrera (sin citas literales ni datos personales)
+model TaskGroupSynthesis {
+  id                       String         @id @default(cuid())
+  taskId                   String         @unique
+  task                     TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  cohortId                 String
+  cohort                   CohortGroup    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  sourceDraftCount         Int            @default(0)
+  commonApproachesJson     String         @default("[]") // string[]
+  commonMistakesJson       String         @default("[]") // string[]
+  synthesisMarkdown        String         @default("")
+  analogousExampleMarkdown String         @default("")
+  modelUsed                String         @default("gemini-3.5-flash")
+  contentHash              String?
+  generatedAt              DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+
+  @@index([cohortId])
+  @@map("task_group_syntheses")
+}
+
+// 24. Auditor Socrático contra Rúbrica (cuota transaccional por estudiante y entrega)
+model SocraticRubricReview {
+  id                  String            @id @default(cuid())
+  taskId              String
+  task                TaskAssignment    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId              String
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  draftId             String?
+  draft               StudentTaskDraft? @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  attemptNumber       Int
+  draftSnapshotHash   String
+  criteriaResultsJson String            @default("[]") // [{ criterionId, status: "CUMPLIDO"|"PARCIAL"|"FALTANTE", socraticQuestion, hint }]
+  summaryFeedback     String            @default("")
+  modelUsed           String            @default("gemini-3.5-flash")
+  createdAt           DateTime          @default(now())
+
+  @@unique([userId, taskId, attemptNumber])
+  @@index([userId, taskId])
+  @@index([draftId])
+  @@map("socratic_rubric_reviews")
+}
+
+// 25. Telemetría Anónima de Fricción (CERO PII: sin columna userId)
+model FrictionTelemetryEvent {
+  id                String           @id @default(cuid())
+  cohortId          String
+  cohort            CohortGroup      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  subjectId         String
+  subject           Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  sessionId         String?
+  session           ClassSession?    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  subtopicId        String?
+  subtopic          SessionSubtopic? @relation(fields: [subtopicId], references: [id], onDelete: Cascade)
+  taskId            String?
+  task              TaskAssignment?  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  rubricCriterionId String?
+  signalType        String           // "LOST_HERE" | "MICROCHECK_MISS" | "RUBRIC_MISS"
+  targetKey         String           // ej. "subtopic:<id>" o "task:<id>:crit:<cid>"
+  anonVoterHash     String           // HMAC-SHA256 no reversible por objetivo
+  clientEventId     String?          @unique
+  createdAt         DateTime         @default(now())
+
+  @@unique([cohortId, signalType, targetKey, anonVoterHash])
+  @@index([cohortId, subjectId, signalType])
+  @@index([subtopicId, signalType])
+  @@index([taskId, rubricCriterionId])
+  @@map("friction_telemetry_events")
+}
+
+// 26. Cápsulas Compartidas de Nivelación (disparadas automáticamente una sola vez por cohorte y tema)
+model RemediationCapsule {
+  id                  String           @id @default(cuid())
+  cohortId            String
+  cohort              CohortGroup      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  subjectId           String
+  subject             Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  sessionId           String?
+  session             ClassSession?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  subtopicId          String?
+  subtopic            SessionSubtopic? @relation(fields: [subtopicId], references: [id], onDelete: SetNull)
+  studyTopicId        String?
+  studyTopic          StudyTopic?      @relation(fields: [studyTopicId], references: [id], onDelete: SetNull)
+  triggerKey          String
+  title               String
+  explanationMarkdown String           @default("")
+  workedAnalogy       String           @default("")
+  quickCheckJson      String           @default("[]")
+  triggerFrictionPct  Float            @default(0)
+  triggerSampleCount  Int              @default(0)
+  modelUsed           String           @default("gemini-3.5-flash")
+  status              String           @default("PUBLISHED") // "GENERATING" | "PUBLISHED" | "ARCHIVED"
+  generatedAt         DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@unique([cohortId, triggerKey])
+  @@index([cohortId, subjectId, status])
+  @@index([subtopicId])
+  @@map("remediation_capsules")
 }

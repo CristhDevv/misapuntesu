@@ -63,10 +63,13 @@ import type {
   StudyTopicViewItem,
 } from "@/lib/study-plan";
 import { SubjectStudyRoadmapTab } from "../study-plan/SubjectStudyRoadmapTab";
+import { OfflinePackDownloadButton } from "../offline/OfflinePackDownloadButton";
+import { RemediationCapsuleBanner } from "../telemetry/RemediationCapsuleBanner";
 
 interface SubjectDetailProps {
   subject: {
     id: string;
+    cohortId?: string | null;
     name: string;
     emoji: string;
     color: string;
@@ -83,10 +86,19 @@ interface SubjectDetailProps {
     tasks: Array<{
       id: string;
       subjectId: string;
+      cohortId?: string | null;
       title: string;
       type: string;
       dueDate: Date;
       dueTime?: string | null;
+      dueAtUtc?: Date | string | null;
+      galleryUnlockAtUtc?: Date | string | null;
+      rubricJson?: string | null;
+      survivalBlocksJson?: string | null;
+      socraticMaxReviews?: number | null;
+      completedStepIds?: string[];
+      isGalleryUnlocked?: boolean;
+      galleryUnlockAtIso?: string | null;
       description?: string | null;
       resourcesJson?: string | null;
       guideNoteId?: string | null;
@@ -162,6 +174,16 @@ interface SubjectDetailProps {
       status: string;
       sourceNoteId?: string | null;
       sourceNote?: { id: string; title: string } | null;
+    }>;
+    remediationCapsules?: Array<{
+      id: string;
+      subtopicId?: string | null;
+      sessionId?: string | null;
+      title: string;
+      explanationMarkdown: string;
+      workedAnalogy: string;
+      quickCheckJson?: string;
+      triggerFrictionPct: number;
     }>;
   };
   initialNoteId?: string;
@@ -414,7 +436,14 @@ export function SubjectDetailView({
     return (
       <div
         key={task.id}
-        onClick={() => setSelectedTask({ ...task, isCompleted, subject })}
+        onClick={() =>
+          setSelectedTask({
+            ...task,
+            cohortId: task.cohortId ?? subject.cohortId ?? null,
+            isCompleted,
+            subject,
+          })
+        }
         className="apple-card p-4 rounded-2xl border border-black/5 flex items-start justify-between gap-3 cursor-pointer hover:shadow-xs hover:border-[#007AFF]/25 transition-all"
       >
         <div className="flex items-start gap-3 min-w-0">
@@ -562,6 +591,14 @@ export function SubjectDetailView({
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        {/* Descarga explícita offline por materia con estimador KB/MB */}
+        <div className="pt-1">
+          <OfflinePackDownloadButton
+            subjectId={subject.id}
+            subjectTitle={subject.name}
+          />
         </div>
 
         {/* Apple Segmented Control para Sub-pestañas (grid responsivo sin scroll horizontal) */}
@@ -963,22 +1000,31 @@ export function SubjectDetailView({
 
       {/* PESTAÑA: TEMARIO / RUTA DE ESTUDIO Y METAS */}
       {activeTab === "roadmap" && (
-        <SubjectStudyRoadmapTab
-          subjectId={subject.id}
-          canManage={studyRoadmap?.canManage ?? true}
-          topics={studyRoadmap?.topics || []}
-          stats={
-            studyRoadmap?.stats || {
-              total: 0,
-              mastered: 0,
-              inProgress: 0,
-              notStarted: 0,
-              percent: 0,
+        <div className="space-y-4">
+          {subject.remediationCapsules && subject.remediationCapsules.length > 0 && (
+            <div className="space-y-3">
+              {subject.remediationCapsules.map((cap) => (
+                <RemediationCapsuleBanner key={cap.id} capsule={cap} />
+              ))}
+            </div>
+          )}
+          <SubjectStudyRoadmapTab
+            subjectId={subject.id}
+            canManage={studyRoadmap?.canManage ?? true}
+            topics={studyRoadmap?.topics || []}
+            stats={
+              studyRoadmap?.stats || {
+                total: 0,
+                mastered: 0,
+                inProgress: 0,
+                notStarted: 0,
+                percent: 0,
+              }
             }
-          }
-          goals={subjectGoals || { suggested: [], active: [], completed: [] }}
-          tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
-        />
+            goals={subjectGoals || { suggested: [], active: [], completed: [] }}
+            tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
+          />
+        </div>
       )}
 
       {/* =====================================================================
@@ -1088,22 +1134,31 @@ export function SubjectDetailView({
 
       {/* PESTAÑA: TEMARIO / RUTA DE ESTUDIO Y METAS */}
       {activeTab === "roadmap" && (
-        <SubjectStudyRoadmapTab
-          subjectId={subject.id}
-          canManage={studyRoadmap?.canManage ?? true}
-          topics={studyRoadmap?.topics || []}
-          stats={
-            studyRoadmap?.stats || {
-              total: 0,
-              mastered: 0,
-              inProgress: 0,
-              notStarted: 0,
-              percent: 0,
+        <div className="space-y-4">
+          {subject.remediationCapsules && subject.remediationCapsules.length > 0 && (
+            <div className="space-y-3">
+              {subject.remediationCapsules.map((cap) => (
+                <RemediationCapsuleBanner key={cap.id} capsule={cap} />
+              ))}
+            </div>
+          )}
+          <SubjectStudyRoadmapTab
+            subjectId={subject.id}
+            canManage={studyRoadmap?.canManage ?? true}
+            topics={studyRoadmap?.topics || []}
+            stats={
+              studyRoadmap?.stats || {
+                total: 0,
+                mastered: 0,
+                inProgress: 0,
+                notStarted: 0,
+                percent: 0,
+              }
             }
-          }
-          goals={subjectGoals || { suggested: [], active: [], completed: [] }}
-          tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
-        />
+            goals={subjectGoals || { suggested: [], active: [], completed: [] }}
+            tasksOptions={subject.tasks.map((t) => ({ id: t.id, title: t.title }))}
+          />
+        </div>
       )}
 
       {/* Modal / Bottom Sheet: Crear Apunte */}
@@ -1531,6 +1586,7 @@ export function SubjectDetailView({
           subjectId: subject.id,
         }))}
         linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
+        canManage={studyRoadmap?.canManage ?? true}
       />
 
       {/* Modal de Confirmación Estilizado */}

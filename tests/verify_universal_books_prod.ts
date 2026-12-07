@@ -79,7 +79,7 @@ async function run() {
     console.log(`✔ /books cargó la estantería física completa con ${shelfCount} repisas visibles.`);
 
     // 2. Importar libro MD y libro PDF usando el modal
-    await page.locator('button:has-text("Importar")').first().click();
+    await page.locator('button:has-text("Importar"):visible').first().click();
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles([mdPath, pdfPath]);
 

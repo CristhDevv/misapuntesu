@@ -132,7 +132,7 @@ export interface CohortManagementData {
     user: {
       id: string;
       name: string;
-      email: string;
+      email?: string;
       uiMode: string;
     };
   }>;
@@ -466,6 +466,8 @@ export async function getCohortManagementData(
   const membership = context.memberships.find((m) => m.cohortId === targetCohortId);
   if (!membership) return null;
 
+  const isLeader = membership.role === "MONITOR" || membership.role === "CO_MONITOR";
+
   const [cohort, members, announcements, subjects, scheduleBlocks, tasks] =
     await Promise.all([
       prisma.cohortGroup.findUnique({
@@ -486,7 +488,7 @@ export async function getCohortManagementData(
             select: {
               id: true,
               name: true,
-              email: true,
+              email: isLeader,
               uiMode: true,
             },
           },
@@ -558,7 +560,18 @@ export async function getCohortManagementData(
       userId: m.userId,
       role: normalizeCohortRole(m.role),
       joinedAt: m.joinedAt,
-      user: m.user,
+      user: isLeader
+        ? {
+            id: m.user.id,
+            name: m.user.name,
+            email: m.user.email,
+            uiMode: m.user.uiMode,
+          }
+        : {
+            id: m.user.id,
+            name: m.user.name,
+            uiMode: m.user.uiMode,
+          },
     })),
     announcements: announcements.map((a) => ({
       id: a.id,

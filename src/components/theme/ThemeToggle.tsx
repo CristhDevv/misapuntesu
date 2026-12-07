@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { BatteryCharging, Moon, Sun } from "lucide-react";
 import {
   THEME_EVENT_NAME,
   THEME_STORAGE_KEY,
-  getNextThemeToggle,
+  type ResolvedTheme,
+  getNextThemeCycle,
   normalizeThemePreference,
   resolveTheme,
 } from "@/lib/theme";
@@ -15,14 +16,53 @@ interface ThemeToggleProps {
   className?: string;
 }
 
+const THEME_OPTIONS: Array<{
+  id: ResolvedTheme;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: "light", label: "Claro", shortLabel: "Claro" },
+  { id: "dark", label: "Noche", shortLabel: "Noche" },
+  { id: "oled-hc", label: "Ahorro OLED", shortLabel: "OLED" },
+];
+
+function readResolvedThemeFromDom(): ResolvedTheme {
+  const root = document.documentElement;
+  if (root.classList.contains("oled-hc") || root.dataset.theme === "oled-hc") {
+    return "oled-hc";
+  }
+  if (root.classList.contains("dark") || root.dataset.theme === "dark") {
+    return "dark";
+  }
+  return "light";
+}
+
+function applyResolvedThemeToDom(nextResolved: ResolvedTheme) {
+  const isDark = nextResolved === "dark" || nextResolved === "oled-hc";
+  const isOled = nextResolved === "oled-hc";
+
+  const root = document.documentElement;
+  root.classList.toggle("dark", isDark);
+  root.classList.toggle("oled-hc", isOled);
+  root.dataset.theme = nextResolved;
+  root.style.colorScheme = isDark ? "dark" : "light";
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute(
+      "content",
+      isOled ? "#000000" : isDark ? "#0B0B0F" : "#007AFF"
+    );
+  }
+}
+
 export function ThemeToggle({ variant = "pill", className = "" }: ThemeToggleProps) {
   const [mounted, setMounted] = useState(false);
-  const [isDark, setIsDark] = useState(false);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
   useEffect(() => {
     const syncFromDom = () => {
-      const root = document.documentElement;
-      setIsDark(root.classList.contains("dark"));
+      setResolvedTheme(readResolvedThemeFromDom());
     };
 
     const handleStorage = (e: StorageEvent) => {
@@ -30,11 +70,8 @@ export function ThemeToggle({ variant = "pill", className = "" }: ThemeTogglePro
       const pref = normalizeThemePreference(e.newValue);
       const sysDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
       const nextResolved = resolveTheme(pref, sysDark);
-      const dark = nextResolved === "dark";
-      document.documentElement.classList.toggle("dark", dark);
-      document.documentElement.dataset.theme = nextResolved;
-      document.documentElement.style.colorScheme = nextResolved;
-      setIsDark(dark);
+      applyResolvedThemeToDom(nextResolved);
+      setResolvedTheme(nextResolved);
     };
 
     syncFromDom();
@@ -48,46 +85,47 @@ export function ThemeToggle({ variant = "pill", className = "" }: ThemeTogglePro
     };
   }, []);
 
-  const handleToggle = () => {
-    const currentResolved = document.documentElement.classList.contains("dark") ? "dark" : "light";
-    const nextResolved = getNextThemeToggle(currentResolved);
-    const nextDark = nextResolved === "dark";
-
-    const root = document.documentElement;
-    root.classList.toggle("dark", nextDark);
-    root.dataset.theme = nextResolved;
-    root.style.colorScheme = nextResolved;
-
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute("content", nextDark ? "#0B0B0F" : "#007AFF");
-    }
-
+  const selectTheme = (nextResolved: ResolvedTheme) => {
+    applyResolvedThemeToDom(nextResolved);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, nextResolved);
     } catch {
       // ignore storage failures
     }
-
-    setIsDark(nextDark);
+    setResolvedTheme(nextResolved);
     window.dispatchEvent(new CustomEvent(THEME_EVENT_NAME, { detail: nextResolved }));
   };
 
-  const activeDark = mounted ? isDark : false;
-  const label = activeDark ? "Modo noche activo" : "Modo noche";
-  const ariaLabel = activeDark ? "Activar modo claro" : "Activar modo noche";
+  const handleCycleToggle = () => {
+    const currentResolved = readResolvedThemeFromDom();
+    const nextResolved = getNextThemeCycle(currentResolved);
+    selectTheme(nextResolved);
+  };
+
+  const activeTheme: ResolvedTheme = mounted ? resolvedTheme : "light";
+  const activeOption =
+    THEME_OPTIONS.find((opt) => opt.id === activeTheme) ?? THEME_OPTIONS[0];
+  const nextTheme = getNextThemeCycle(activeTheme);
+  const nextLabel =
+    nextTheme === "oled-hc"
+      ? "Activar Ahorro OLED"
+      : nextTheme === "dark"
+        ? "Activar modo noche"
+        : "Activar modo claro";
 
   if (variant === "icon") {
     return (
       <button
         type="button"
-        onClick={handleToggle}
+        onClick={handleCycleToggle}
         data-testid="theme-toggle-btn"
-        aria-label={ariaLabel}
-        title={ariaLabel}
-        className={`min-w-[36px] min-h-[36px] p-2 rounded-full hover:bg-black/5 inline-flex items-center justify-center transition-all active:scale-90 text-[#1C1C1E] ${className}`}
+        aria-label={nextLabel}
+        title={`${activeOption.label} · ${nextLabel}`}
+        className={`min-w-[40px] min-h-[40px] p-2 rounded-full hover:bg-black/5 inline-flex items-center justify-center transition-all active:scale-90 text-[#1C1C1E] ${className}`}
       >
-        {activeDark ? (
+        {activeTheme === "oled-hc" ? (
+          <BatteryCharging className="w-4.5 h-4.5 text-[#30D158]" />
+        ) : activeTheme === "dark" ? (
           <Sun className="w-4.5 h-4.5 text-[#FF9F0A]" />
         ) : (
           <Moon className="w-4.5 h-4.5" />
@@ -97,34 +135,39 @@ export function ThemeToggle({ variant = "pill", className = "" }: ThemeTogglePro
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleToggle}
+    <div
+      role="group"
+      aria-label="Tema de pantalla"
       data-testid="theme-toggle-btn"
-      aria-label={ariaLabel}
-      aria-pressed={activeDark}
-      title={ariaLabel}
-      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-[#1C1C1E] border border-black/5 text-xs font-semibold transition-all active:scale-[0.98] shadow-2xs ${className}`}
+      className={`w-full rounded-xl bg-white/80 border border-black/5 p-1 grid grid-cols-3 gap-1 shadow-2xs ${className}`}
     >
-      <div className="flex items-center gap-2">
-        <span
-          className={`p-1 rounded-lg ${
-            activeDark ? "bg-[#FF9F0A]/15 text-[#FF9F0A]" : "bg-black/5 text-[#636366]"
-          }`}
-        >
-          {activeDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-        </span>
-        <span>{label}</span>
-      </div>
-
-      {/* Interruptor estilo iOS */}
-      <span
-        className={`w-8 h-4.5 rounded-full p-0.5 transition-colors flex items-center ${
-          activeDark ? "bg-[#007AFF] justify-end" : "bg-black/15 justify-start"
-        }`}
-      >
-        <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
-      </span>
-    </button>
+      {THEME_OPTIONS.map((option) => {
+        const isActive = activeTheme === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => selectTheme(option.id)}
+            aria-pressed={isActive}
+            data-testid={`theme-option-${option.id}`}
+            title={option.label}
+            className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-all active:scale-95 ${
+              isActive
+                ? option.id === "oled-hc"
+                  ? "bg-black text-white border border-white/20"
+                  : option.id === "dark"
+                    ? "bg-[#1C1C1E] text-white"
+                    : "bg-[#007AFF] text-white"
+                : "text-[#636366] hover:text-[#1C1C1E] hover:bg-black/5"
+            }`}
+          >
+            {option.id === "light" && <Sun className="w-3 h-3 shrink-0" />}
+            {option.id === "dark" && <Moon className="w-3 h-3 shrink-0" />}
+            {option.id === "oled-hc" && <BatteryCharging className="w-3 h-3 shrink-0" />}
+            <span className="truncate">{option.shortLabel}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

@@ -1,6 +1,9 @@
 export const SESSION_CLIPS_BUCKET = "session-clips";
 export const MAX_SESSION_CLIP_BYTES = 52_428_800; // 50 MB
 
+export const AUDIO_CAPSULES_BUCKET = "audio-capsules";
+export const MAX_AUDIO_CAPSULE_BYTES = 10_485_760; // 10 MB
+
 function getSupabaseStorageConfig(): { supabaseUrl: string; serviceKey: string } {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

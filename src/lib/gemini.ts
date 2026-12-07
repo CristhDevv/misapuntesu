@@ -58,9 +58,17 @@ export async function getGeminiModel(customModel?: string) {
   return genAI.getGenerativeModel({ model: customModel || config.modelName });
 }
 
+export interface GenerateContentResilientOptions {
+  timeoutMs?: number;
+  jsonMode?: boolean;
+  maxOutputTokens?: number;
+  temperature?: number;
+}
+
 export async function generateContentResilient(
   prompt: string,
-  customModel?: string
+  customModel?: string,
+  options?: GenerateContentResilientOptions
 ): Promise<string> {
   const config = await getGeminiConfig();
   if (!config.apiKey) {
@@ -84,6 +92,34 @@ export async function generateContentResilient(
     ])
   );
 
+  const timeoutMs = Math.max(
+    2000,
+    Math.min(60000, Math.round(options?.timeoutMs ?? 12000))
+  );
+
+  const generationConfig: {
+    responseMimeType?: string;
+    maxOutputTokens?: number;
+    temperature?: number;
+  } = {};
+  if (options?.jsonMode) {
+    generationConfig.responseMimeType = "application/json";
+  }
+  if (
+    typeof options?.maxOutputTokens === "number" &&
+    Number.isFinite(options.maxOutputTokens) &&
+    options.maxOutputTokens > 0
+  ) {
+    generationConfig.maxOutputTokens = Math.round(options.maxOutputTokens);
+  }
+  if (
+    typeof options?.temperature === "number" &&
+    Number.isFinite(options.temperature)
+  ) {
+    generationConfig.temperature = Math.min(2, Math.max(0, options.temperature));
+  }
+  const hasGenerationConfig = Object.keys(generationConfig).length > 0;
+
   let lastError: unknown = null;
 
   const withTimeout = <T>(promise: Promise<T>, ms: number, modelName: string): Promise<T> =>
@@ -96,8 +132,10 @@ export async function generateContentResilient(
 
   for (const m of candidateModels) {
     try {
-      const model = genAI.getGenerativeModel({ model: m });
-      const result = await withTimeout(model.generateContent(prompt), 12000, m);
+      const model = genAI.getGenerativeModel(
+        hasGenerationConfig ? { model: m, generationConfig } : { model: m }
+      );
+      const result = await withTimeout(model.generateContent(prompt), timeoutMs, m);
       return result.response.text();
     } catch (err: unknown) {
       lastError = err;

@@ -25,6 +25,7 @@ import {
   MessageSquare,
   Play,
   Film,
+  Volume2,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import {
@@ -33,6 +34,14 @@ import {
   matchClipsForSessionTopic,
   type SessionVideoClipViewItem,
 } from "@/lib/session-clips";
+import type { SessionAudioCapsuleViewItem } from "@/lib/audio-capsules";
+import type { SessionSubtopicViewItem } from "@/lib/academic/micro-checks";
+import { buildSubtopicTargetKey } from "@/lib/telemetry";
+import { generateSessionSubtopicsAndChecksAction } from "@/server/learning-pack-actions";
+import { AudioCapsulePlayer } from "@/components/academic/AudioCapsulePlayer";
+import { SubtopicMicroCheckCard } from "@/components/academic/SubtopicMicroCheckCard";
+import { FrictionLostButton } from "@/components/telemetry/FrictionLostButton";
+import { RemediationCapsuleBanner } from "@/components/telemetry/RemediationCapsuleBanner";
 import { SessionClipPlayerModal } from "./SessionClipPlayerModal";
 import {
   formatSessionDuration,
@@ -91,7 +100,25 @@ interface SessionDetailViewProps {
       id: string;
       title: string;
     } | null;
+    cohortId?: string | null;
+    effectiveCohortId?: string | null;
+    canManage?: boolean;
     videoClips?: SessionVideoClipViewItem[];
+    subtopics?: SessionSubtopicViewItem[];
+    microCheckAttemptsBySubtopic?: Record<
+      string,
+      Record<string, { selectedOptionId: string; isCorrect: boolean }>
+    >;
+    audioCapsules?: SessionAudioCapsuleViewItem[];
+    remediationCapsules?: Array<{
+      id: string;
+      subtopicId?: string | null;
+      title: string;
+      explanationMarkdown: string;
+      workedAnalogy: string;
+      quickCheckJson?: string;
+      triggerFrictionPct: number;
+    }>;
   };
 }
 
@@ -151,6 +178,15 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
     () => session.videoClips ?? []
   );
   const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
+  const subtopics = session.subtopics ?? [];
+  const audioCapsules = session.audioCapsules ?? [];
+  const remediationCapsules = session.remediationCapsules ?? [];
+  const effectiveCohortId = session.effectiveCohortId ?? session.cohortId ?? null;
+  const [showHeaderAudio, setShowHeaderAudio] = useState(false);
+  const [generatingSubtopics, setGeneratingSubtopics] = useState(false);
+  const [openSubtopicIds, setOpenSubtopicIds] = useState<Record<string, boolean>>(() =>
+    subtopics.length > 0 ? { [subtopics[0].id]: true } : {}
+  );
 
   // Temas acordeón + salto a minuto
   const [openTopicIndices, setOpenTopicIndices] = useState<Record<number, boolean>>(() =>
@@ -570,6 +606,15 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                 </span>
               </span>
             )}
+            {audioCapsules.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] font-semibold">
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>
+                  {audioCapsules.length}{" "}
+                  {audioCapsules.length === 1 ? "audio-cápsula" : "audio-cápsulas"}
+                </span>
+              </span>
+            )}
             {linkedNote && (
               <Link
                 href={`/subjects/${session.subject.id}/notes/${linkedNote.id}`}
@@ -627,7 +672,27 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
             <ClipboardCheck className="w-3.5 h-3.5" />
             <span>Mini-Parcial</span>
           </button>
+
+          {audioCapsules.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowHeaderAudio((prev) => !prev)}
+              data-testid="toggle-header-audio-btn"
+              className="min-h-[38px] px-3 rounded-2xl bg-[#007AFF]/10 text-[#007AFF] text-xs font-semibold hover:bg-[#007AFF]/15 inline-flex items-center gap-1.5"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>{showHeaderAudio ? "Ocultar audio-cápsula" : "Escuchar audio-cápsula"}</span>
+            </button>
+          )}
         </div>
+
+        {showHeaderAudio && audioCapsules.length > 0 && (
+          <div className="pt-3 border-t border-black/5 space-y-2.5">
+            {audioCapsules.map((cap) => (
+              <AudioCapsulePlayer key={`header-audio-${cap.id}`} capsule={cap} />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Pestañas segmentadas Apple HIG */}
@@ -635,7 +700,10 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         {(
           [
             { id: "summary", label: "Resumen y Parcial" },
-            { id: "topics", label: `Temas (${topics.length})` },
+            {
+              id: "topics",
+              label: `Temas (${subtopics.length > 0 ? subtopics.length : topics.length})`,
+            },
             { id: "transcript", label: "Transcripción" },
             { id: "ask", label: "Preguntar" },
           ] as Array<{ id: DetailTab; label: string }>
@@ -815,16 +883,207 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
         </div>
       )}
 
-      {/* TAB 2: TEMAS DESGLOSADOS */}
-      {/* TAB 2: TEMAS DESGLOSADOS POR MINUTO Y CLIPS DEL PROFE */}
+      {/* TAB 2: TEMAS DESGLOSADOS POR MINUTO, SUBTEMAS, MICRO-CHECKS Y AUDIO-CÁPSULAS */}
       {activeTab === "topics" && (
-        <section className="space-y-3">
-          {topics.length === 0 && localClips.length === 0 ? (
+        <section className="space-y-4">
+          {/* Cápsulas de nivelación a nivel de sesión (o todas si no hay subtemas) */}
+          {remediationCapsules
+            .filter((cap) => subtopics.length === 0 || !cap.subtopicId)
+            .map((cap) => (
+              <RemediationCapsuleBanner key={cap.id} capsule={cap} defaultExpanded />
+            ))}
+
+          {/* Audio-cápsulas generales de la sesión */}
+          {audioCapsules
+            .filter((cap) => subtopics.length === 0 || !cap.subtopicId)
+            .map((cap) => (
+              <AudioCapsulePlayer key={cap.id} capsule={cap} />
+            ))}
+
+          {/* Subtemas estructurados con micro-checks y telemetría "Aquí me perdí" */}
+          {subtopics.length > 0 && (
+            <div className="space-y-3">
+              {subtopics.map((st, sIdx) => {
+                const isOpen = Boolean(openSubtopicIds[st.id]);
+                const stAudios = audioCapsules.filter((c) => c.subtopicId === st.id);
+                const stRemediations = remediationCapsules.filter((r) => r.subtopicId === st.id);
+                return (
+                  <div
+                    key={st.id}
+                    data-testid={`session-subtopic-${st.id}`}
+                    className="apple-card rounded-3xl border border-black/5 bg-white overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenSubtopicIds((prev) => ({ ...prev, [st.id]: !prev[st.id] }))
+                      }
+                      className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-black/[0.02]"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        {st.startSeconds !== null && st.endSeconds !== null ? (
+                          <span className="px-2.5 py-1 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold shrink-0">
+                            {formatClipRange(st.startSeconds, st.endSeconds)}
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-xl bg-[#F2F2F7] text-[#3A3A3C] text-[11px] font-bold shrink-0">
+                            Subtema {sIdx + 1}
+                          </span>
+                        )}
+                        <h3 className="text-sm sm:text-base font-bold text-[#1C1C1E] break-words">
+                          {st.title}
+                        </h3>
+                        {st.estimatedMinutes && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-[#636366] shrink-0">
+                            ~{st.estimatedMinutes} min
+                          </span>
+                        )}
+                        {stAudios.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#007AFF] text-[11px] font-bold shrink-0">
+                            <Volume2 className="w-3 h-3" />
+                            <span>{stAudios.length} audio</span>
+                          </span>
+                        )}
+                        {st.microChecks.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold shrink-0">
+                            {st.microChecks.length} preguntas
+                          </span>
+                        )}
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#8E8E93] shrink-0 transition-transform ${
+                          isOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-4 sm:px-5 pb-5 pt-3 space-y-3.5 border-t border-black/5">
+                        {stRemediations.map((cap) => (
+                          <RemediationCapsuleBanner key={cap.id} capsule={cap} defaultExpanded />
+                        ))}
+
+                        {st.plainSummary && (
+                          <div className="p-3.5 rounded-2xl bg-[#F2F2F7] space-y-1">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] block">
+                              En palabras simples
+                            </span>
+                            <p className="text-xs sm:text-sm text-[#1C1C1E] leading-relaxed whitespace-pre-wrap">
+                              {st.plainSummary}
+                            </p>
+                          </div>
+                        )}
+
+                        {st.keyTakeaways.length > 0 && (
+                          <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70 space-y-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
+                              Ideas clave
+                            </span>
+                            <ul className="space-y-1">
+                              {st.keyTakeaways.map((idea, kIdx) => (
+                                <li
+                                  key={kIdx}
+                                  className="text-xs sm:text-sm text-[#1C1C1E] flex items-start gap-2"
+                                >
+                                  <span className="text-emerald-600 font-bold">•</span>
+                                  <span>{idea}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {stAudios.map((cap) => (
+                          <AudioCapsulePlayer key={cap.id} capsule={cap} />
+                        ))}
+
+                        {st.microChecks.length > 0 && (
+                          <SubtopicMicroCheckCard
+                            subtopicId={st.id}
+                            subjectId={session.subjectId}
+                            cohortId={effectiveCohortId}
+                            microChecks={st.microChecks}
+                            initialAttempts={session.microCheckAttemptsBySubtopic?.[st.id]}
+                          />
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <FrictionLostButton
+                            subjectId={session.subjectId}
+                            cohortId={effectiveCohortId}
+                            sessionId={session.id}
+                            subtopicId={st.id}
+                            signalType="LOST_HERE"
+                            targetKey={buildSubtopicTargetKey(st.id)}
+                          />
+
+                          {st.startSeconds !== null && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToMinute(Math.floor(st.startSeconds! / 60))}
+                              className="text-xs font-semibold text-[#007AFF] hover:underline"
+                            >
+                              Ver en transcripción (min {Math.floor(st.startSeconds / 60)}) →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {session.canManage && subtopics.length === 0 && (topics.length > 0 || session.transcript.trim().length > 0) && (
+            <div className="apple-card p-4 rounded-3xl border border-black/5 bg-white flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#1C1C1E]">
+                  Micro-cápsulas y preguntas rápidas
+                </p>
+                <p className="text-[11px] text-[#636366]">
+                  Divide esta clase en subtemas cortos con 3–4 preguntas rápidas para estudiar sin conexión.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={generatingSubtopics}
+                onClick={async () => {
+                  setGeneratingSubtopics(true);
+                  const res = await generateSessionSubtopicsAndChecksAction({
+                    sessionId: session.id,
+                  });
+                  setGeneratingSubtopics(false);
+                  if (res.success) {
+                    showToast("Subtemas y preguntas rápidas generados");
+                    router.refresh();
+                  } else {
+                    showToast(res.error);
+                  }
+                }}
+                className="min-h-[40px] px-4 rounded-2xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {generatingSubtopics ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>{generatingSubtopics ? "Generando..." : "Generar subtemas y preguntas"}</span>
+              </button>
+            </div>
+          )}
+
+          {subtopics.length === 0 && topics.length === 0 && localClips.length === 0 && audioCapsules.length === 0 ? (
             <div className="apple-card p-8 rounded-3xl border border-black/5 bg-white text-center text-xs text-[#8E8E93]">
               No hay temas desglosados todavía. Pulsa &ldquo;Procesar con Gemini&rdquo; para extraerlos automáticamente.
             </div>
           ) : (
             <>
+              {subtopics.length > 0 && topics.length > 0 && (
+                <p className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] px-1 pt-2">
+                  Capítulos y clips del profesor
+                </p>
+              )}
               {topics.map((topic, idx) => {
                 const isOpen = Boolean(openTopicIndices[idx]);
                 const topicClips = matchClipsForSessionTopic(
@@ -948,7 +1207,14 @@ export function SessionDetailView({ session }: SessionDetailViewProps) {
                           </div>
                         )}
 
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <FrictionLostButton
+                            subjectId={session.subjectId}
+                            cohortId={effectiveCohortId}
+                            sessionId={session.id}
+                            signalType="LOST_HERE"
+                            targetKey={`session:${session.id}:topic:${idx}`}
+                          />
                           <button
                             type="button"
                             onClick={() => jumpToMinute(topic.startMinute)}

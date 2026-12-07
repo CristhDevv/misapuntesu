@@ -1,3 +1,4 @@
+import "./_setup_als";
 import "./validations.test";
 import "./utils.test";
 import "./queries.test";
@@ -26,3 +27,8 @@ import "./sessions_transcript.test";
 import "./study_plan_mcp.test";
 import "./task_completion_persistence.test";
 import "./session_video_clips.test";
+import "./wave0_foundation.test";
+import "./offline_pwa.test";
+import "./wave1_backend_ai.test";
+import "./mcp_learning_pipeline.test";
+import "./antiplagiarism_e2e_security.test";

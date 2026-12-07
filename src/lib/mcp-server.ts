@@ -60,6 +60,40 @@ import {
   validateClipMimeType,
   validateThumbnailMimeType,
 } from "@/lib/session-clips";
+import {
+  AUDIO_CAPSULES_BUCKET,
+  MAX_AUDIO_CAPSULE_BYTES,
+  buildAudioCapsuleStoragePath,
+  isAllowedAudioCapsuleMime,
+  isSafeAudioStoragePath,
+  normalizeAudioCapsuleExternalKey,
+  normalizeAudioCapsuleMimeType,
+  toSessionAudioCapsuleViewItem,
+  validateAudioCapsuleSize,
+} from "@/lib/audio-capsules";
+import {
+  parseMicroCheckOptions,
+  parseSubtopicTakeaways,
+  sessionSubtopicInputSchema,
+} from "@/lib/academic/micro-checks";
+import {
+  parseRubricJson,
+  parseSurvivalBlocksJson,
+  RubricCriterion,
+  serializeRubricJson,
+  serializeSurvivalBlocksJson,
+  SurvivalBlock,
+} from "@/lib/academic/survival-blocks";
+import { requireCohortLeader } from "@/lib/cohort-security";
+import {
+  buildRubricCriterionTargetKey,
+  buildSubtopicTargetKey,
+  DEFAULT_FRICTION_MIN_SAMPLES,
+  DEFAULT_FRICTION_THRESHOLD_PCT,
+  evaluateFrictionThreshold,
+} from "@/lib/telemetry";
+import { generateTaskGroupSynthesisInternal } from "@/server/antiplagiarism-actions";
+import { evaluateRemediationThresholdInternal } from "@/server/telemetry-actions";
 
 interface McpToolDef {
   name: string;
@@ -1099,7 +1133,343 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["clipId"],
     },
   },
+  {
+    name: "upsert_session_subtopics",
+    description:
+      "Crea o actualiza de forma idempotente (por sessionId + externalKey) los subtemas micro-dosificados de una sesión y sus 3-4 micro-checks (por subtopicId + externalKey).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        subtopics: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              externalKey: { type: ["string", "null"] },
+              studyTopicId: { type: ["string", "null"] },
+              studyTopicExternalKey: { type: ["string", "null"] },
+              orderIndex: { type: "number" },
+              title: { type: "string" },
+              plainSummary: { type: "string" },
+              keyTakeaways: { type: "array", items: { type: "string" } },
+              startSeconds: { type: ["number", "null"] },
+              endSeconds: { type: ["number", "null"] },
+              startMinute: { type: ["number", "null"] },
+              endMinute: { type: ["number", "null"] },
+              estimatedMinutes: { type: ["number", "null"] },
+              microChecks: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    externalKey: { type: ["string", "null"] },
+                    orderIndex: { type: "number" },
+                    prompt: { type: "string" },
+                    question: { type: "string" },
+                    options: {
+                      type: "array",
+                      items: { type: ["object", "string"] },
+                    },
+                    correctOptionId: { type: "string" },
+                    correctIndex: { type: "number" },
+                    explanation: { type: "string" },
+                  },
+                },
+              },
+            },
+            required: ["title"],
+          },
+        },
+      },
+      required: ["sessionId", "subtopics"],
+    },
+  },
+  {
+    name: "request_audio_capsule_upload",
+    description:
+      "Genera una URL firmada (HTTP PUT) para subir una audio-cápsula comprimida (Opus/OGG/WebM/MP3/M4A, máx. 10 MB) al bucket privado audio-capsules antes de registrarla con upsert_audio_capsule.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        subtopicId: { type: ["string", "null"] },
+        subtopicExternalKey: { type: ["string", "null"] },
+        fileName: { type: "string", description: "Ej. capsula_subtema_1.ogg" },
+        contentType: {
+          type: "string",
+          description: "MIME permitido: audio/ogg, audio/opus, audio/webm, audio/mpeg, audio/mp4",
+        },
+        fileSizeBytes: { type: "number", description: "Tamaño en bytes (máx. 10485760)" },
+        externalKey: { type: "string", description: "Clave estable opcional de la audio-cápsula" },
+      },
+      required: ["sessionId", "fileName", "contentType", "fileSizeBytes"],
+    },
+  },
+  {
+    name: "upsert_audio_capsule",
+    description:
+      "Registra o actualiza de forma idempotente (por sessionId + externalKey) una audio-cápsula de repaso asociada a una sesión y opcionalmente a un subtema.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        externalKey: { type: "string" },
+        subtopicId: { type: ["string", "null"] },
+        subtopicExternalKey: { type: ["string", "null"] },
+        title: { type: "string" },
+        summary: { type: "string" },
+        storagePath: { type: "string" },
+        mimeType: { type: "string" },
+        bitrateKbps: { type: ["number", "null"] },
+        durationSeconds: { type: "number" },
+        fileSizeBytes: { type: "number" },
+        sha256Hash: { type: ["string", "null"] },
+        orderIndex: { type: "number" },
+      },
+      required: ["sessionId", "title", "storagePath"],
+    },
+  },
+  {
+    name: "list_audio_capsules",
+    description:
+      "Lista las audio-cápsulas registradas para una sesión, materia o subtema accesible para el usuario.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sessionId: { type: "string" },
+        subjectId: { type: "string" },
+        subtopicId: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "delete_audio_capsule",
+    description:
+      "Elimina una audio-cápsula en DB y borra su objeto del bucket privado audio-capsules.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: { capsuleId: { type: "string" } },
+      required: ["capsuleId"],
+    },
+  },
+  {
+    name: "upsert_task_rubric_and_blocks",
+    description:
+      "Guarda la rúbrica oficial, criterios traducidos a lenguaje claro y bloques de supervivencia (15-30 min, OFFLINE_PAPEL o ONLINE_PC) de una entrega incrementando packVersion sin borrar pasos ni progreso de estudiantes.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        officialRubricRaw: { type: "string" },
+        criteria: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              weightPct: { type: "number" },
+              plainMeaning: { type: "string" },
+              mustHaveChecklist: { type: "array", items: { type: "string" } },
+            },
+            required: ["title"],
+          },
+        },
+        survivalBlocks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              minutes: { type: "number" },
+              mode: { type: "string", enum: ["OFFLINE_PAPEL", "ONLINE_PC"] },
+              materials: { type: "array", items: { type: "string" } },
+              checklist: { type: "array", items: { type: "string" } },
+              criterionIds: { type: "array", items: { type: "string" } },
+            },
+            required: ["title"],
+          },
+        },
+      },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "run_task_group_synthesis",
+    description:
+      "Ejecuta la generación de síntesis anónima del grupo (respetando mínimo de borradores y guardrail cero citas literales / cero PII).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        forceRegenerate: { type: "boolean" },
+      },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "get_task_group_synthesis",
+    description:
+      "Obtiene únicamente la síntesis grupal anónima cacheada en DB para una entrega (cero PII, cero borradores).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: { taskId: { type: "string" } },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "get_rubric_audit_summary",
+    description:
+      "Si el usuario gestiona la entrega de cohorte devuelve conteos anónimos agregados por criterio (CUMPLIDO/PARCIAL/FALTANTE); de lo contrario devuelve sus propias revisiones socráticas y cuota restante.",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: { taskId: { type: "string" } },
+      required: ["taskId"],
+    },
+  },
+  {
+    name: "get_cohort_friction_heatmap",
+    description:
+      "Obtiene el mapa de calor anónimo de fricción de la cohorte (estrictamente solo MONITOR o CO_MONITOR, con piso de k-anonimato y cero PII).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cohortId: { type: "string" },
+        subjectId: { type: "string" },
+        windowDays: { type: "number" },
+      },
+      required: ["cohortId"],
+    },
+  },
+  {
+    name: "generate_or_get_remediation_capsule",
+    description:
+      "Evalúa el umbral de fricción o regenera con lock single-flight la Cápsula de Nivelación compartida de un subtema (solo MONITOR / CO_MONITOR).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cohortId: { type: "string" },
+        subtopicId: { type: "string" },
+        forceRegenerate: { type: "boolean" },
+      },
+      required: ["cohortId", "subtopicId"],
+    },
+  },
+  {
+    name: "upsert_remediation_capsule",
+    description:
+      "Publica o actualiza de forma idempotente (por cohortId + triggerKey) una Cápsula de Nivelación para un subtema, sesión o materia de la cohorte (solo MONITOR / CO_MONITOR).",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cohortId: { type: "string" },
+        subjectId: { type: "string" },
+        sessionId: { type: ["string", "null"] },
+        subtopicId: { type: ["string", "null"] },
+        studyTopicId: { type: ["string", "null"] },
+        triggerKey: { type: "string" },
+        title: { type: "string" },
+        explanationMarkdown: { type: "string" },
+        workedAnalogy: { type: "string" },
+        quickCheck: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              prompt: { type: "string" },
+              options: { type: "array", items: { type: "object" } },
+              correctOptionId: { type: "string" },
+              explanation: { type: "string" },
+            },
+          },
+        },
+        triggerFrictionPct: { type: "number" },
+        triggerSampleCount: { type: "number" },
+        status: { type: "string", enum: ["PUBLISHED", "ARCHIVED"] },
+      },
+      required: ["cohortId", "title"],
+    },
+  },
 ];
+
+function parseJsonStringArray(raw: string | null | undefined): string[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((x) => String(x ?? "").trim()).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseJsonArrayOfObjects<T = Record<string, unknown>>(
+  raw: string | null | undefined
+): T[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function serializeRemediationCapsuleRow(row: {
+  id: string;
+  cohortId: string;
+  subjectId: string;
+  sessionId: string | null;
+  subtopicId: string | null;
+  studyTopicId: string | null;
+  triggerKey: string;
+  title: string;
+  explanationMarkdown: string;
+  workedAnalogy: string;
+  quickCheckJson: string;
+  triggerFrictionPct: number;
+  triggerSampleCount: number;
+  modelUsed: string;
+  status: string;
+  generatedAt: Date;
+  updatedAt: Date;
+}) {
+  return {
+    id: row.id,
+    cohortId: row.cohortId,
+    subjectId: row.subjectId,
+    sessionId: row.sessionId,
+    subtopicId: row.subtopicId,
+    studyTopicId: row.studyTopicId,
+    triggerKey: row.triggerKey,
+    title: row.title,
+    explanationMarkdown: row.explanationMarkdown,
+    workedAnalogy: row.workedAnalogy,
+    quickCheck: parseJsonArrayOfObjects(row.quickCheckJson),
+    triggerFrictionPct: row.triggerFrictionPct,
+    triggerSampleCount: row.triggerSampleCount,
+    modelUsed: row.modelUsed,
+    status: row.status,
+    generatedAt: row.generatedAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
 function parseTaskStepsForMcp(raw: unknown): string | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -1451,18 +1821,67 @@ async function executeMcpTool(
           subject: { select: { id: true, userId: true, cohortId: true, name: true, emoji: true } },
           sourceNote: { select: { id: true, title: true } },
           videoClips: { orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }] },
+          subtopics: {
+            orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+            include: {
+              microChecks: {
+                orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+              },
+            },
+          },
+          audioCapsules: {
+            orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+          },
         },
       });
       if (!session) {
         throw new Error("Sesión no encontrada para este estudiante.");
       }
       const access = await resolveSubjectAccess(session.subjectId, auth.userId);
-      if (!access) {
+      if (!access || !access.canView) {
         throw new Error("Sesión no encontrada para este estudiante.");
       }
+      const subtopicIds = session.subtopics.map((s) => s.id);
+      const matchingRemediationCapsules = await prisma.remediationCapsule.findMany({
+        where: {
+          status: "PUBLISHED",
+          OR: [
+            { sessionId: session.id },
+            ...(subtopicIds.length > 0 ? [{ subtopicId: { in: subtopicIds } }] : []),
+          ],
+        },
+        orderBy: { updatedAt: "desc" },
+      });
       return {
         ...session,
         videoClips: session.videoClips.map((c) => toSessionVideoClipViewItem(c)),
+        subtopics: session.subtopics.map((st) => ({
+          id: st.id,
+          sessionId: st.sessionId,
+          subjectId: st.subjectId,
+          cohortId: st.cohortId,
+          studyTopicId: st.studyTopicId,
+          externalKey: st.externalKey,
+          orderIndex: st.orderIndex,
+          title: st.title,
+          plainSummary: st.plainSummary,
+          keyTakeaways: parseSubtopicTakeaways(st.keyTakeawaysJson),
+          startSeconds: st.startSeconds,
+          endSeconds: st.endSeconds,
+          estimatedMinutes: st.estimatedMinutes,
+          microChecks: st.microChecks.map((mc) => ({
+            id: mc.id,
+            subtopicId: mc.subtopicId,
+            externalKey: mc.externalKey,
+            orderIndex: mc.orderIndex,
+            prompt: mc.prompt,
+            options: parseMicroCheckOptions(mc.optionsJson),
+            correctOptionId: mc.correctOptionId,
+            explanation: mc.explanation,
+          })),
+        })),
+        audioCapsules: session.audioCapsules.map((c) => toSessionAudioCapsuleViewItem(c)),
+        remediationCapsules: matchingRemediationCapsules.map(serializeRemediationCapsuleRow),
       };
     }
 
@@ -1581,16 +2000,27 @@ async function executeMcpTool(
         include: {
           subject: { select: { userId: true } },
           videoClips: { select: { storagePath: true, thumbnailPath: true } },
+          audioCapsules: { select: { storagePath: true } },
         },
       });
-      if (!existing || existing.subject.userId !== auth.userId) {
+      if (!existing) {
+        throw new Error("Sesión no encontrada para este estudiante.");
+      }
+      const access = await resolveSubjectAccess(existing.subjectId, auth.userId);
+      if (!access || !access.canManage) {
         throw new Error("Sesión no encontrada para este estudiante.");
       }
       await prisma.classSession.delete({ where: { id: existing.id } });
-      await deleteStorageObjects(
-        SESSION_CLIPS_BUCKET,
-        existing.videoClips.flatMap((c) => [c.storagePath, c.thumbnailPath])
-      );
+      await Promise.all([
+        deleteStorageObjects(
+          SESSION_CLIPS_BUCKET,
+          existing.videoClips.flatMap((c) => [c.storagePath, c.thumbnailPath])
+        ),
+        deleteStorageObjects(
+          AUDIO_CAPSULES_BUCKET,
+          existing.audioCapsules.map((c) => c.storagePath)
+        ),
+      ]);
       return { deleted: true, id: existing.id };
     }
 
@@ -2962,6 +3392,1309 @@ async function executeMcpTool(
         existing.thumbnailPath,
       ]);
       return { deleted: true, id: existing.id };
+    }
+
+    case "upsert_session_subtopics": {
+      const sessionId = String(args.sessionId || "").trim();
+      if (!sessionId) throw new Error("sessionId es obligatorio.");
+
+      const session = await prisma.classSession.findUnique({
+        where: { id: sessionId },
+        select: { id: true, subjectId: true, cohortId: true },
+      });
+      if (!session) throw new Error("Sesión no encontrada.");
+
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para editar los subtemas de esta sesión.");
+      }
+
+      const rawSubtopics = Array.isArray(args.subtopics) ? args.subtopics : [];
+      if (rawSubtopics.length === 0) {
+        throw new Error("subtopics debe contener al menos un subtema.");
+      }
+
+      const cohortId = session.cohortId ?? access.subject.cohortId ?? null;
+
+      const normalizedSubtopics: Array<{
+        existingId: string | null;
+        parsed: ReturnType<typeof sessionSubtopicInputSchema.parse>;
+      }> = [];
+      for (let idx = 0; idx < rawSubtopics.length; idx++) {
+        const raw = (rawSubtopics[idx] || {}) as Record<string, unknown>;
+        let resolvedStudyTopicId: string | null = null;
+        if (raw.studyTopicId) {
+          const st = await prisma.studyTopic.findUnique({
+            where: { id: String(raw.studyTopicId).trim() },
+            select: { id: true, subjectId: true },
+          });
+          if (st && st.subjectId === session.subjectId) {
+            resolvedStudyTopicId = st.id;
+          }
+        } else if (raw.studyTopicExternalKey) {
+          const normTopicKey =
+            normalizeExternalKey(String(raw.studyTopicExternalKey)) ||
+            String(raw.studyTopicExternalKey).trim();
+          if (normTopicKey) {
+            const st = await prisma.studyTopic.findUnique({
+              where: {
+                subjectId_externalKey: {
+                  subjectId: session.subjectId,
+                  externalKey: normTopicKey,
+                },
+              },
+              select: { id: true },
+            });
+            if (st) resolvedStudyTopicId = st.id;
+          }
+        }
+
+        const startSeconds =
+          raw.startSeconds !== undefined && raw.startSeconds !== null
+            ? Math.max(0, Math.round(Number(raw.startSeconds)))
+            : raw.startMinute !== undefined && raw.startMinute !== null
+            ? Math.max(0, Math.round(Number(raw.startMinute) * 60))
+            : null;
+        const endSeconds =
+          raw.endSeconds !== undefined && raw.endSeconds !== null
+            ? Math.max(0, Math.round(Number(raw.endSeconds)))
+            : raw.endMinute !== undefined && raw.endMinute !== null
+            ? Math.max(0, Math.round(Number(raw.endMinute) * 60))
+            : null;
+
+        const rawChecks = Array.isArray(raw.microChecks) ? raw.microChecks : [];
+        const formattedChecks = rawChecks.map((mcRaw, cIdx) => {
+          const mc = (mcRaw || {}) as Record<string, unknown>;
+          const rawOpts = Array.isArray(mc.options) ? mc.options : [];
+          const options = rawOpts
+            .map((opt, oIdx) => {
+              if (typeof opt === "string") {
+                const text = opt.trim();
+                return text ? { id: `opt-${oIdx + 1}`, text } : null;
+              }
+              if (opt && typeof opt === "object") {
+                const oRec = opt as Record<string, unknown>;
+                const text = String(oRec.text ?? "").trim();
+                if (!text) return null;
+                const id =
+                  typeof oRec.id === "string" && oRec.id.trim()
+                    ? oRec.id.trim()
+                    : `opt-${oIdx + 1}`;
+                return { id, text };
+              }
+              return null;
+            })
+            .filter((o): o is { id: string; text: string } => o !== null);
+
+          let correctOptionId =
+            typeof mc.correctOptionId === "string" && mc.correctOptionId.trim()
+              ? mc.correctOptionId.trim()
+              : "";
+          if (!correctOptionId && typeof mc.correctIndex === "number") {
+            const idxOpt = options[Math.round(mc.correctIndex)];
+            correctOptionId = idxOpt?.id ?? options[0]?.id ?? "opt-1";
+          }
+          if (!correctOptionId) {
+            correctOptionId = options[0]?.id ?? "opt-1";
+          }
+
+          return {
+            externalKey:
+              typeof mc.externalKey === "string" && mc.externalKey.trim()
+                ? mc.externalKey.trim()
+                : `mc_${cIdx + 1}`,
+            orderIndex:
+              mc.orderIndex !== undefined && mc.orderIndex !== null
+                ? Math.max(0, Math.round(Number(mc.orderIndex)))
+                : cIdx,
+            prompt: String(mc.prompt ?? mc.question ?? "").trim(),
+            options,
+            correctOptionId,
+            explanation: typeof mc.explanation === "string" ? mc.explanation.trim() : "",
+          };
+        });
+
+        const parsed = sessionSubtopicInputSchema.parse({
+          externalKey:
+            typeof raw.externalKey === "string" && raw.externalKey.trim()
+              ? raw.externalKey.trim()
+              : null,
+          studyTopicId: resolvedStudyTopicId,
+          orderIndex:
+            raw.orderIndex !== undefined && raw.orderIndex !== null
+              ? Math.max(0, Math.round(Number(raw.orderIndex)))
+              : idx,
+          title: String(raw.title ?? "").trim(),
+          plainSummary: typeof raw.plainSummary === "string" ? raw.plainSummary.trim() : "",
+          keyTakeaways: Array.isArray(raw.keyTakeaways)
+            ? raw.keyTakeaways.map((k) => String(k ?? "").trim()).filter(Boolean)
+            : [],
+          startSeconds,
+          endSeconds,
+          estimatedMinutes:
+            raw.estimatedMinutes !== undefined && raw.estimatedMinutes !== null
+              ? Number(raw.estimatedMinutes)
+              : null,
+          microChecks: formattedChecks,
+        });
+
+        normalizedSubtopics.push({
+          existingId: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : null,
+          parsed,
+        });
+      }
+
+      const txResult = await prisma.$transaction(async (tx) => {
+        const subtopicIds: string[] = [];
+
+        for (const { existingId, parsed } of normalizedSubtopics) {
+          const cleanExternalKey = parsed.externalKey?.trim() || null;
+          const subtopicPayload = {
+            sessionId: session.id,
+            subjectId: session.subjectId,
+            cohortId,
+            studyTopicId: parsed.studyTopicId || null,
+            externalKey: cleanExternalKey,
+            orderIndex: parsed.orderIndex,
+            title: parsed.title,
+            plainSummary: parsed.plainSummary,
+            keyTakeawaysJson: JSON.stringify(parsed.keyTakeaways),
+            startSeconds: parsed.startSeconds ?? null,
+            endSeconds: parsed.endSeconds ?? null,
+            estimatedMinutes: parsed.estimatedMinutes ?? null,
+          };
+
+          let subtopicId: string;
+          if (existingId) {
+            const target = await tx.sessionSubtopic.findUnique({
+              where: { id: existingId },
+              select: { id: true, sessionId: true },
+            });
+            if (!target || target.sessionId !== session.id) {
+              throw new Error("Subtema no encontrado en esta sesión.");
+            }
+            const updated = await tx.sessionSubtopic.update({
+              where: { id: existingId },
+              data: subtopicPayload,
+              select: { id: true },
+            });
+            subtopicId = updated.id;
+          } else if (cleanExternalKey) {
+            const upserted = await tx.sessionSubtopic.upsert({
+              where: {
+                sessionId_externalKey: {
+                  sessionId: session.id,
+                  externalKey: cleanExternalKey,
+                },
+              },
+              update: subtopicPayload,
+              create: subtopicPayload,
+              select: { id: true },
+            });
+            subtopicId = upserted.id;
+          } else {
+            const created = await tx.sessionSubtopic.create({
+              data: subtopicPayload,
+              select: { id: true },
+            });
+            subtopicId = created.id;
+          }
+
+          subtopicIds.push(subtopicId);
+
+          if (parsed.microChecks.length > 0) {
+            const incomingKeys = parsed.microChecks
+              .map((mc) => mc.externalKey?.trim() || null)
+              .filter((k): k is string => Boolean(k));
+
+            if (incomingKeys.length === parsed.microChecks.length) {
+              await tx.subtopicMicroCheck.deleteMany({
+                where: {
+                  subtopicId,
+                  externalKey: { notIn: incomingKeys },
+                },
+              });
+
+              for (let cIdx = 0; cIdx < parsed.microChecks.length; cIdx++) {
+                const mc = parsed.microChecks[cIdx];
+                const mcKey = mc.externalKey!.trim();
+                const validCorrect = mc.options.some((o) => o.id === mc.correctOptionId)
+                  ? mc.correctOptionId
+                  : mc.options[0].id;
+                await tx.subtopicMicroCheck.upsert({
+                  where: {
+                    subtopicId_externalKey: {
+                      subtopicId,
+                      externalKey: mcKey,
+                    },
+                  },
+                  update: {
+                    orderIndex: mc.orderIndex ?? cIdx,
+                    prompt: mc.prompt,
+                    optionsJson: JSON.stringify(mc.options),
+                    correctOptionId: validCorrect,
+                    explanation: mc.explanation,
+                  },
+                  create: {
+                    subtopicId,
+                    externalKey: mcKey,
+                    orderIndex: mc.orderIndex ?? cIdx,
+                    prompt: mc.prompt,
+                    optionsJson: JSON.stringify(mc.options),
+                    correctOptionId: validCorrect,
+                    explanation: mc.explanation,
+                  },
+                });
+              }
+            }
+          }
+        }
+
+        const updatedSession = await tx.classSession.update({
+          where: { id: session.id },
+          data: { packVersion: { increment: 1 } },
+          select: { packVersion: true },
+        });
+
+        const savedSubtopics = await tx.sessionSubtopic.findMany({
+          where: { id: { in: subtopicIds } },
+          orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+          include: {
+            microChecks: {
+              orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+            },
+          },
+        });
+
+        return {
+          subtopicIds,
+          packVersion: updatedSession.packVersion,
+          subtopics: savedSubtopics.map((st) => ({
+            id: st.id,
+            sessionId: st.sessionId,
+            subjectId: st.subjectId,
+            cohortId: st.cohortId,
+            studyTopicId: st.studyTopicId,
+            externalKey: st.externalKey,
+            orderIndex: st.orderIndex,
+            title: st.title,
+            plainSummary: st.plainSummary,
+            keyTakeaways: parseSubtopicTakeaways(st.keyTakeawaysJson),
+            startSeconds: st.startSeconds,
+            endSeconds: st.endSeconds,
+            estimatedMinutes: st.estimatedMinutes,
+            microChecks: st.microChecks.map((mc) => ({
+              id: mc.id,
+              subtopicId: mc.subtopicId,
+              externalKey: mc.externalKey,
+              orderIndex: mc.orderIndex,
+              prompt: mc.prompt,
+              options: parseMicroCheckOptions(mc.optionsJson),
+              correctOptionId: mc.correctOptionId,
+              explanation: mc.explanation,
+            })),
+          })),
+        };
+      });
+
+      return {
+        sessionId: session.id,
+        subtopicIds: txResult.subtopicIds,
+        packVersion: txResult.packVersion,
+        subtopics: txResult.subtopics,
+      };
+    }
+
+    case "request_audio_capsule_upload": {
+      const sessionId = String(args.sessionId || "").trim();
+      const fileName = String(args.fileName || "").trim();
+      if (!sessionId || !fileName) {
+        throw new Error("sessionId y fileName son obligatorios.");
+      }
+
+      const session = await prisma.classSession.findUnique({
+        where: { id: sessionId },
+        select: { id: true, subjectId: true, cohortId: true },
+      });
+      if (!session) throw new Error("Sesión no encontrada.");
+
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para subir audio-cápsulas en esta sesión.");
+      }
+
+      const rawMime = String(args.contentType ?? args.mimeType ?? "").trim();
+      if (!isAllowedAudioCapsuleMime(rawMime)) {
+        throw new Error(
+          "Formato de audio no permitido. Usa audio/ogg, audio/opus, audio/webm, audio/mpeg o audio/mp4."
+        );
+      }
+      const contentType = normalizeAudioCapsuleMimeType(rawMime)!;
+
+      const fileSizeBytes = Number(args.fileSizeBytes ?? 0);
+      const sizeCheck = validateAudioCapsuleSize(fileSizeBytes);
+      if (!sizeCheck.ok) {
+        throw new Error(sizeCheck.error || "Tamaño de audio-cápsula inválido (máx. 10 MB).");
+      }
+
+      const storagePath = buildAudioCapsuleStoragePath({
+        cohortId: session.cohortId ?? access.subject.cohortId ?? null,
+        userId: auth.userId,
+        sessionId: session.id,
+        externalKey: args.externalKey ? String(args.externalKey) : null,
+        fileName,
+      });
+
+      if (!isSafeAudioStoragePath(storagePath, session.id)) {
+        throw new Error("Ruta de almacenamiento inválida para esta sesión.");
+      }
+
+      const signed = await createSignedUploadUrl(AUDIO_CAPSULES_BUCKET, storagePath);
+
+      return {
+        bucket: AUDIO_CAPSULES_BUCKET,
+        method: "PUT",
+        maxFileSizeBytes: MAX_AUDIO_CAPSULE_BYTES,
+        storagePath: signed.storagePath,
+        uploadUrl: signed.signedUrl,
+        uploadToken: signed.token,
+        contentType,
+      };
+    }
+
+    case "upsert_audio_capsule": {
+      const sessionId = String(args.sessionId || "").trim();
+      if (!sessionId) throw new Error("sessionId es obligatorio.");
+
+      const session = await prisma.classSession.findUnique({
+        where: { id: sessionId },
+        select: { id: true, subjectId: true, cohortId: true },
+      });
+      if (!session) throw new Error("Sesión no encontrada.");
+
+      const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para registrar audio-cápsulas en esta sesión.");
+      }
+
+      const storagePath = String(args.storagePath || "").trim();
+      if (!isSafeAudioStoragePath(storagePath, session.id)) {
+        throw new Error("storagePath inválido o inseguro para esta sesión.");
+      }
+
+      const rawMime = String(args.mimeType ?? args.contentType ?? "audio/ogg; codecs=opus").trim();
+      const mimeType = normalizeAudioCapsuleMimeType(rawMime);
+      if (!mimeType) {
+        throw new Error(
+          "mimeType no permitido. Usa audio/ogg, audio/opus, audio/webm, audio/mpeg o audio/mp4."
+        );
+      }
+
+      if (args.fileSizeBytes !== undefined) {
+        const sizeCheck = validateAudioCapsuleSize(Number(args.fileSizeBytes));
+        if (!sizeCheck.ok) {
+          throw new Error(sizeCheck.error || "La audio-cápsula excede el máximo de 10 MB.");
+        }
+      }
+
+      let resolvedSubtopicId: string | null = null;
+      if (args.subtopicId) {
+        const subtopic = await prisma.sessionSubtopic.findUnique({
+          where: { id: String(args.subtopicId).trim() },
+          select: { id: true, sessionId: true },
+        });
+        if (!subtopic || subtopic.sessionId !== session.id) {
+          throw new Error("subtopicId no pertenece a esta sesión.");
+        }
+        resolvedSubtopicId = subtopic.id;
+      } else if (args.subtopicExternalKey) {
+        const rawKey = String(args.subtopicExternalKey).trim();
+        const normKey = normalizeExternalKey(rawKey);
+        const subtopic =
+          (rawKey
+            ? await prisma.sessionSubtopic.findUnique({
+                where: {
+                  sessionId_externalKey: { sessionId: session.id, externalKey: rawKey },
+                },
+                select: { id: true },
+              })
+            : null) ??
+          (normKey && normKey !== rawKey
+            ? await prisma.sessionSubtopic.findUnique({
+                where: {
+                  sessionId_externalKey: { sessionId: session.id, externalKey: normKey },
+                },
+                select: { id: true },
+              })
+            : null);
+        if (subtopic) resolvedSubtopicId = subtopic.id;
+      }
+
+      const externalKey = normalizeAudioCapsuleExternalKey(
+        args.externalKey ? String(args.externalKey) : null
+      );
+      const title = String(args.title || "").trim();
+      if (!title) throw new Error("title es obligatorio.");
+
+      const commonData = {
+        subtopicId: resolvedSubtopicId,
+        title,
+        summary: args.summary ? String(args.summary).trim() : "",
+        storageBucket: AUDIO_CAPSULES_BUCKET,
+        storagePath,
+        mimeType,
+        bitrateKbps:
+          args.bitrateKbps !== undefined && args.bitrateKbps !== null
+            ? Math.max(1, Math.round(Number(args.bitrateKbps)))
+            : null,
+        durationSeconds: Math.max(0, Math.round(Number(args.durationSeconds) || 0)),
+        fileSizeBytes:
+          args.fileSizeBytes !== undefined
+            ? Math.max(0, Math.round(Number(args.fileSizeBytes)))
+            : 0,
+        sha256Hash: args.sha256Hash ? String(args.sha256Hash).trim() || null : null,
+        orderIndex:
+          args.orderIndex !== undefined && !Number.isNaN(Number(args.orderIndex))
+            ? Math.max(0, Math.round(Number(args.orderIndex)))
+            : 0,
+      };
+
+      if (externalKey) {
+        const existing = await prisma.sessionAudioCapsule.findUnique({
+          where: {
+            sessionId_externalKey: { sessionId: session.id, externalKey },
+          },
+          select: { id: true, storageBucket: true, storagePath: true },
+        });
+        if (existing) {
+          const [updated] = await prisma.$transaction([
+            prisma.sessionAudioCapsule.update({
+              where: { id: existing.id },
+              data: commonData,
+            }),
+            prisma.classSession.update({
+              where: { id: session.id },
+              data: { packVersion: { increment: 1 } },
+            }),
+          ]);
+
+          if (existing.storagePath && existing.storagePath !== storagePath) {
+            await deleteStorageObjects(
+              existing.storageBucket || AUDIO_CAPSULES_BUCKET,
+              [existing.storagePath]
+            );
+          }
+
+          return toSessionAudioCapsuleViewItem(updated);
+        }
+      }
+
+      const [created] = await prisma.$transaction([
+        prisma.sessionAudioCapsule.create({
+          data: {
+            sessionId: session.id,
+            subjectId: session.subjectId,
+            cohortId: session.cohortId ?? access.subject.cohortId ?? null,
+            externalKey,
+            ...commonData,
+          },
+        }),
+        prisma.classSession.update({
+          where: { id: session.id },
+          data: { packVersion: { increment: 1 } },
+        }),
+      ]);
+
+      return toSessionAudioCapsuleViewItem(created);
+    }
+
+    case "list_audio_capsules": {
+      if (args.sessionId) {
+        const session = await prisma.classSession.findUnique({
+          where: { id: String(args.sessionId) },
+          select: { id: true, subjectId: true },
+        });
+        if (!session) throw new Error("Sesión no encontrada.");
+        const access = await resolveSubjectAccess(session.subjectId, auth.userId);
+        if (!access || !access.canView) throw new Error("Sin acceso a esta sesión.");
+      } else if (args.subjectId) {
+        const access = await resolveSubjectAccess(String(args.subjectId), auth.userId);
+        if (!access || !access.canView) throw new Error("Sin acceso a esta materia.");
+      } else if (args.subtopicId) {
+        const subtopic = await prisma.sessionSubtopic.findUnique({
+          where: { id: String(args.subtopicId) },
+          select: { id: true, subjectId: true },
+        });
+        if (!subtopic) throw new Error("Subtema no encontrado.");
+        const access = await resolveSubjectAccess(subtopic.subjectId, auth.userId);
+        if (!access || !access.canView) throw new Error("Sin acceso a este subtema.");
+      }
+
+      const memberships = await prisma.cohortMember.findMany({
+        where: { userId: auth.userId },
+        select: { cohortId: true },
+      });
+      const cohortIds = memberships.map((m) => m.cohortId);
+
+      const rows = await prisma.sessionAudioCapsule.findMany({
+        where: {
+          ...(args.sessionId ? { sessionId: String(args.sessionId) } : {}),
+          ...(args.subjectId ? { subjectId: String(args.subjectId) } : {}),
+          ...(args.subtopicId ? { subtopicId: String(args.subtopicId) } : {}),
+          subject:
+            cohortIds.length > 0
+              ? { OR: [{ userId: auth.userId }, { cohortId: { in: cohortIds } }] }
+              : { userId: auth.userId },
+        },
+        orderBy: [{ sessionId: "asc" }, { orderIndex: "asc" }, { createdAt: "asc" }],
+      });
+
+      return rows.map((r) => toSessionAudioCapsuleViewItem(r));
+    }
+
+    case "delete_audio_capsule": {
+      const existing = await prisma.sessionAudioCapsule.findUnique({
+        where: { id: String(args.capsuleId) },
+        select: {
+          id: true,
+          sessionId: true,
+          subjectId: true,
+          storageBucket: true,
+          storagePath: true,
+        },
+      });
+      if (!existing) throw new Error("Audio-cápsula no encontrada.");
+
+      const access = await resolveSubjectAccess(existing.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para eliminar esta audio-cápsula.");
+      }
+
+      await prisma.sessionAudioCapsule.delete({ where: { id: existing.id } });
+      await deleteStorageObjects(AUDIO_CAPSULES_BUCKET, [existing.storagePath]);
+      return { deleted: true, id: existing.id };
+    }
+
+    case "upsert_task_rubric_and_blocks": {
+      const taskId = String(args.taskId || "").trim();
+      if (!taskId) throw new Error("taskId es obligatorio.");
+
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: taskId },
+        select: {
+          id: true,
+          subjectId: true,
+          officialRubricRaw: true,
+          rubricJson: true,
+          survivalBlocksJson: true,
+        },
+      });
+      if (!task) throw new Error("Actividad no encontrada.");
+
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para editar la rúbrica de esta actividad.");
+      }
+
+      let nextRubricJson = task.rubricJson;
+      if (Array.isArray(args.criteria)) {
+        const normalizedCriteria: RubricCriterion[] = args.criteria.map((c, idx) => {
+          const rec = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+          return {
+            id:
+              typeof rec.id === "string" && rec.id.trim()
+                ? rec.id.trim()
+                : `crit-${idx + 1}`,
+            title: String(rec.title ?? "").trim(),
+            weightPct: Number(rec.weightPct ?? 0) || 0,
+            plainMeaning:
+              typeof rec.plainMeaning === "string" ? rec.plainMeaning.trim() : "",
+            mustHaveChecklist: Array.isArray(rec.mustHaveChecklist)
+              ? rec.mustHaveChecklist.map((s) => String(s ?? "").trim()).filter(Boolean)
+              : [],
+          };
+        });
+        nextRubricJson = serializeRubricJson(normalizedCriteria);
+      }
+
+      let nextSurvivalBlocksJson = task.survivalBlocksJson;
+      if (Array.isArray(args.survivalBlocks)) {
+        const normalizedBlocks: SurvivalBlock[] = args.survivalBlocks.map((b, idx) => {
+          const rec = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
+          return {
+            id:
+              typeof rec.id === "string" && rec.id.trim()
+                ? rec.id.trim()
+                : `block-${idx + 1}`,
+            title: String(rec.title ?? "").trim(),
+            minutes: Number(rec.minutes ?? 20),
+            mode: rec.mode as SurvivalBlock["mode"],
+            materials: Array.isArray(rec.materials)
+              ? rec.materials.map((s) => String(s ?? "").trim()).filter(Boolean)
+              : [],
+            checklist: Array.isArray(rec.checklist)
+              ? rec.checklist.map((s) => String(s ?? "").trim()).filter(Boolean)
+              : [],
+            criterionIds: Array.isArray(rec.criterionIds)
+              ? rec.criterionIds.map((s) => String(s ?? "").trim()).filter(Boolean)
+              : [],
+          };
+        });
+        nextSurvivalBlocksJson = serializeSurvivalBlocksJson(normalizedBlocks);
+      }
+
+      const updated = await prisma.taskAssignment.update({
+        where: { id: task.id },
+        data: {
+          ...(args.officialRubricRaw !== undefined
+            ? { officialRubricRaw: String(args.officialRubricRaw ?? "") }
+            : {}),
+          rubricJson: nextRubricJson,
+          survivalBlocksJson: nextSurvivalBlocksJson,
+          packVersion: { increment: 1 },
+        },
+        select: {
+          id: true,
+          officialRubricRaw: true,
+          rubricJson: true,
+          survivalBlocksJson: true,
+          packVersion: true,
+        },
+      });
+
+      return {
+        taskId: updated.id,
+        officialRubricRaw: updated.officialRubricRaw,
+        criteria: parseRubricJson(updated.rubricJson),
+        survivalBlocks: parseSurvivalBlocksJson(updated.survivalBlocksJson),
+        packVersion: updated.packVersion,
+      };
+    }
+
+    case "run_task_group_synthesis": {
+      const taskId = String(args.taskId || "").trim();
+      if (!taskId) throw new Error("taskId es obligatorio.");
+
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: taskId },
+        select: { id: true, subjectId: true, cohortId: true },
+      });
+      if (!task) throw new Error("Actividad no encontrada.");
+
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Solo el Monitor o Co-Monitor puede generar la síntesis del grupo.");
+      }
+      if (!task.cohortId) {
+        throw new Error("Esta actividad no pertenece a un grupo de carrera.");
+      }
+
+      const result = await generateTaskGroupSynthesisInternal({
+        taskId: task.id,
+        forceRegenerate: Boolean(args.forceRegenerate),
+      });
+
+      return {
+        generated: result.generated,
+        cached: result.cached,
+        insufficientDrafts: Boolean(result.insufficientDrafts),
+        minDraftsRequired: result.minDraftsRequired,
+        currentDraftCount: result.currentDraftCount,
+        synthesis: result.synthesis,
+      };
+    }
+
+    case "get_task_group_synthesis": {
+      const taskId = String(args.taskId || "").trim();
+      if (!taskId) throw new Error("taskId es obligatorio.");
+
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: taskId },
+        select: {
+          id: true,
+          subjectId: true,
+          cohort: { select: { synthesisMinDrafts: true } },
+          groupSynthesis: true,
+        },
+      });
+      if (!task) throw new Error("Actividad no encontrada.");
+
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access || !access.canView) {
+        throw new Error("No tienes acceso a esta actividad.");
+      }
+
+      const currentDraftCount = await prisma.studentTaskDraft.count({
+        where: {
+          taskId: task.id,
+          contentText: { not: "" },
+        },
+      });
+
+      const minDraftsRequired = task.cohort?.synthesisMinDrafts ?? 3;
+      const row = task.groupSynthesis;
+
+      return {
+        ready: Boolean(row),
+        minDraftsRequired,
+        currentDraftCount,
+        synthesis: row
+          ? {
+              id: row.id,
+              taskId: row.taskId,
+              cohortId: row.cohortId,
+              sourceDraftCount: row.sourceDraftCount,
+              commonApproaches: parseJsonStringArray(row.commonApproachesJson),
+              commonMistakes: parseJsonStringArray(row.commonMistakesJson),
+              analogousExampleMarkdown: row.analogousExampleMarkdown,
+              synthesisMarkdown: row.synthesisMarkdown,
+              modelUsed: row.modelUsed,
+              generatedAt: row.generatedAt,
+              updatedAt: row.updatedAt,
+            }
+          : null,
+      };
+    }
+
+    case "get_rubric_audit_summary": {
+      const taskId = String(args.taskId || "").trim();
+      if (!taskId) throw new Error("taskId es obligatorio.");
+
+      const task = await prisma.taskAssignment.findUnique({
+        where: { id: taskId },
+        select: {
+          id: true,
+          subjectId: true,
+          cohortId: true,
+          rubricJson: true,
+          socraticMaxReviews: true,
+          cohort: { select: { socraticMaxReviewsPerTask: true } },
+        },
+      });
+      if (!task) throw new Error("Actividad no encontrada.");
+
+      const access = await resolveSubjectAccess(task.subjectId, auth.userId);
+      if (!access || !access.canView) {
+        throw new Error("No tienes acceso a esta actividad.");
+      }
+
+      const effectiveCohortId = task.cohortId ?? access.subject.cohortId ?? null;
+
+      if (access.canManage && effectiveCohortId) {
+        const reviews = await prisma.socraticRubricReview.findMany({
+          where: {
+            taskId: task.id,
+            summaryFeedback: { not: "__PENDING__" },
+          },
+          select: {
+            criteriaResultsJson: true,
+          },
+        });
+
+        const countsByCriterion = new Map<
+          string,
+          {
+            criterionId: string;
+            criterionTitle: string;
+            CUMPLIDO: number;
+            PARCIAL: number;
+            FALTANTE: number;
+          }
+        >();
+
+        for (const crit of parseRubricJson(task.rubricJson)) {
+          countsByCriterion.set(crit.id, {
+            criterionId: crit.id,
+            criterionTitle: crit.title,
+            CUMPLIDO: 0,
+            PARCIAL: 0,
+            FALTANTE: 0,
+          });
+        }
+
+        const totals = { CUMPLIDO: 0, PARCIAL: 0, FALTANTE: 0 };
+
+        for (const review of reviews) {
+          const results = parseJsonArrayOfObjects<{
+            criterionId?: string;
+            criterionTitle?: string;
+            status?: string;
+          }>(review.criteriaResultsJson);
+
+          for (const item of results) {
+            const criterionId = String(item.criterionId || "").trim();
+            if (!criterionId) continue;
+            const entry = countsByCriterion.get(criterionId) ?? {
+              criterionId,
+              criterionTitle: String(item.criterionTitle || criterionId).trim(),
+              CUMPLIDO: 0,
+              PARCIAL: 0,
+              FALTANTE: 0,
+            };
+            const status = String(item.status || "").toUpperCase();
+            if (status === "CUMPLIDO") {
+              entry.CUMPLIDO += 1;
+              totals.CUMPLIDO += 1;
+            } else if (status === "FALTANTE") {
+              entry.FALTANTE += 1;
+              totals.FALTANTE += 1;
+            } else {
+              entry.PARCIAL += 1;
+              totals.PARCIAL += 1;
+            }
+            countsByCriterion.set(criterionId, entry);
+          }
+        }
+
+        return {
+          mode: "COHORT_AGGREGATED",
+          taskId: task.id,
+          cohortId: effectiveCohortId,
+          totalReviews: reviews.length,
+          criteriaSummary: Array.from(countsByCriterion.values()),
+          totals,
+        };
+      }
+
+      const [progress, ownReviews] = await Promise.all([
+        prisma.studentTaskProgress.findUnique({
+          where: { userId_taskId: { userId: auth.userId, taskId: task.id } },
+          select: { socraticQuotaOverride: true },
+        }),
+        prisma.socraticRubricReview.findMany({
+          where: {
+            taskId: task.id,
+            userId: auth.userId,
+            summaryFeedback: { not: "__PENDING__" },
+          },
+          orderBy: { attemptNumber: "desc" },
+          select: {
+            id: true,
+            taskId: true,
+            attemptNumber: true,
+            draftSnapshotHash: true,
+            criteriaResultsJson: true,
+            summaryFeedback: true,
+            modelUsed: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+
+      const maxReviews = Math.max(
+        0,
+        Math.min(
+          50,
+          Math.floor(
+            Number(
+              progress?.socraticQuotaOverride ??
+                task.socraticMaxReviews ??
+                task.cohort?.socraticMaxReviewsPerTask ??
+                3
+            )
+          )
+        )
+      );
+      const usedReviews = ownReviews.length;
+      const remainingReviews = Math.max(0, maxReviews - usedReviews);
+
+      return {
+        mode: "SELF",
+        taskId: task.id,
+        reviews: ownReviews.map((row) => {
+          const criteriaResults = parseJsonArrayOfObjects<{
+            criterionId: string;
+            criterionTitle: string;
+            status: string;
+            gapExplanation?: string;
+            guidingQuestion?: string;
+          }>(row.criteriaResultsJson);
+          const overallStatus =
+            criteriaResults.length === 0
+              ? "PARCIAL"
+              : criteriaResults.every((r) => r.status === "CUMPLIDO")
+              ? "CUMPLIDO"
+              : criteriaResults.every((r) => r.status === "FALTANTE")
+              ? "FALTANTE"
+              : "PARCIAL";
+
+          return {
+            id: row.id,
+            taskId: row.taskId,
+            attemptNumber: row.attemptNumber,
+            draftSnapshotHash: row.draftSnapshotHash,
+            overallStatus,
+            criteriaResults,
+            summaryFeedback: row.summaryFeedback,
+            modelUsed: row.modelUsed,
+            createdAt: row.createdAt,
+          };
+        }),
+        quota: {
+          maxReviews,
+          usedReviews,
+          remainingReviews,
+        },
+        remainingQuota: remainingReviews,
+      };
+    }
+
+    case "get_cohort_friction_heatmap": {
+      const cohortId = String(args.cohortId || "").trim();
+      await requireCohortLeader(auth.userId, cohortId);
+
+      const subjectId = args.subjectId ? String(args.subjectId).trim() || null : null;
+      const windowDays =
+        args.windowDays !== undefined && Number(args.windowDays) > 0
+          ? Math.floor(Number(args.windowDays))
+          : null;
+      const sinceDate = windowDays
+        ? new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000)
+        : null;
+
+      const [cohort, cohortActiveCount, subtopics, tasks, events, capsules] =
+        await Promise.all([
+          prisma.cohortGroup.findUnique({
+            where: { id: cohortId },
+            select: {
+              id: true,
+              name: true,
+              frictionThresholdPct: true,
+              frictionMinSamples: true,
+            },
+          }),
+          prisma.cohortMember.count({ where: { cohortId } }),
+          prisma.sessionSubtopic.findMany({
+            where: {
+              OR: [{ cohortId }, { session: { cohortId } }],
+              ...(subjectId ? { subjectId } : {}),
+            },
+            select: {
+              id: true,
+              sessionId: true,
+              subjectId: true,
+              title: true,
+              session: { select: { title: true } },
+            },
+            orderBy: [{ createdAt: "desc" }, { orderIndex: "asc" }],
+          }),
+          prisma.taskAssignment.findMany({
+            where: {
+              cohortId,
+              ...(subjectId ? { subjectId } : {}),
+            },
+            select: {
+              id: true,
+              subjectId: true,
+              title: true,
+              rubricJson: true,
+            },
+          }),
+          prisma.frictionTelemetryEvent.findMany({
+            where: {
+              cohortId,
+              ...(subjectId ? { subjectId } : {}),
+              ...(sinceDate ? { createdAt: { gte: sinceDate } } : {}),
+            },
+            select: {
+              subtopicId: true,
+              taskId: true,
+              rubricCriterionId: true,
+              signalType: true,
+              targetKey: true,
+              anonVoterHash: true,
+            },
+          }),
+          prisma.remediationCapsule.findMany({
+            where: {
+              cohortId,
+              ...(subjectId ? { subjectId } : {}),
+            },
+            select: {
+              id: true,
+              subtopicId: true,
+              triggerKey: true,
+              title: true,
+              status: true,
+              generatedAt: true,
+            },
+          }),
+        ]);
+
+      if (!cohort) {
+        throw new Error("Grupo de carrera no encontrado.");
+      }
+
+      const thresholdPct = cohort.frictionThresholdPct ?? DEFAULT_FRICTION_THRESHOLD_PCT;
+      const minSamples = cohort.frictionMinSamples ?? DEFAULT_FRICTION_MIN_SAMPLES;
+      const isCohortKAnonymous = cohortActiveCount >= minSamples;
+
+      const capsuleBySubtopicId = new Map<
+        string,
+        { id: string; title: string; status: string; generatedAt: Date }
+      >();
+      for (const c of capsules) {
+        if (c.subtopicId) {
+          capsuleBySubtopicId.set(c.subtopicId, {
+            id: c.id,
+            title: c.title,
+            status: c.status,
+            generatedAt: c.generatedAt,
+          });
+        }
+      }
+
+      const subtopicRows = subtopics
+        .map((st) => {
+          const targetKey = buildSubtopicTargetKey(st.id);
+          const matching = events.filter(
+            (e) => e.subtopicId === st.id || e.targetKey === targetKey
+          );
+          const uniqueAll = new Set(matching.map((e) => e.anonVoterHash)).size;
+          const lostUnique = new Set(
+            matching
+              .filter((e) => e.signalType === "LOST_HERE")
+              .map((e) => e.anonVoterHash)
+          ).size;
+          const missUnique = new Set(
+            matching
+              .filter((e) => e.signalType === "MICROCHECK_MISS")
+              .map((e) => e.anonVoterHash)
+          ).size;
+
+          const evaluated = evaluateFrictionThreshold({
+            uniqueAffectedCount: uniqueAll,
+            cohortActiveCount,
+            thresholdPct,
+            minSamples,
+          });
+
+          return {
+            subtopicId: st.id,
+            sessionId: st.sessionId,
+            subjectId: st.subjectId,
+            title: st.title,
+            sessionTitle: st.session.title,
+            uniqueAffectedCount: evaluated.uniqueAffectedCount,
+            frictionPct: evaluated.frictionPct,
+            thresholdExceeded: evaluated.thresholdExceeded,
+            isGranularSignalSuppressed: evaluated.isGranularSignalSuppressed,
+            signalsByType: {
+              LOST_HERE: evaluated.isGranularSignalSuppressed ? 0 : lostUnique,
+              MICROCHECK_MISS: evaluated.isGranularSignalSuppressed ? 0 : missUnique,
+            },
+            remediationCapsule: capsuleBySubtopicId.get(st.id) ?? null,
+          };
+        })
+        .sort((a, b) => b.frictionPct - a.frictionPct);
+
+      const rubricRows: Array<{
+        taskId: string;
+        taskTitle: string;
+        subjectId: string;
+        criterionId: string;
+        criterionTitle: string;
+        uniqueAffectedCount: number;
+        frictionPct: number;
+        thresholdExceeded: boolean;
+        isGranularSignalSuppressed: boolean;
+      }> = [];
+
+      for (const task of tasks) {
+        const criteria = parseRubricJson(task.rubricJson);
+        for (const crit of criteria) {
+          const critTargetKey = buildRubricCriterionTargetKey(task.id, crit.id);
+          const matching = events.filter(
+            (e) =>
+              (e.taskId === task.id && e.rubricCriterionId === crit.id) ||
+              e.targetKey === critTargetKey
+          );
+          const uniqueCount = new Set(matching.map((e) => e.anonVoterHash)).size;
+          const evaluated = evaluateFrictionThreshold({
+            uniqueAffectedCount: uniqueCount,
+            cohortActiveCount,
+            thresholdPct,
+            minSamples,
+          });
+
+          if (uniqueCount > 0 || evaluated.thresholdExceeded) {
+            rubricRows.push({
+              taskId: task.id,
+              taskTitle: task.title,
+              subjectId: task.subjectId,
+              criterionId: crit.id,
+              criterionTitle: crit.title,
+              uniqueAffectedCount: evaluated.uniqueAffectedCount,
+              frictionPct: evaluated.frictionPct,
+              thresholdExceeded: evaluated.thresholdExceeded,
+              isGranularSignalSuppressed: evaluated.isGranularSignalSuppressed,
+            });
+          }
+        }
+      }
+
+      return {
+        cohortId: cohort.id,
+        cohortName: cohort.name,
+        cohortActiveCount,
+        frictionThresholdPct: thresholdPct,
+        frictionMinSamples: minSamples,
+        isCohortKAnonymous,
+        subtopics: subtopicRows,
+        rubricCriteria: rubricRows.sort((a, b) => b.frictionPct - a.frictionPct),
+      };
+    }
+
+    case "generate_or_get_remediation_capsule": {
+      const cohortId = String(args.cohortId || "").trim();
+      const subtopicId = String(args.subtopicId || "").trim();
+      if (!cohortId || !subtopicId) {
+        throw new Error("cohortId y subtopicId son obligatorios.");
+      }
+
+      await requireCohortLeader(auth.userId, cohortId);
+
+      const subtopic = await prisma.sessionSubtopic.findUnique({
+        where: { id: subtopicId },
+        select: { id: true, subjectId: true },
+      });
+      if (!subtopic) {
+        throw new Error("Subtema no encontrado.");
+      }
+
+      const access = await resolveSubjectAccess(subtopic.subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para gestionar la nivelación de este subtema.");
+      }
+
+      return evaluateRemediationThresholdInternal({
+        cohortId,
+        subtopicId,
+        force: Boolean(args.forceRegenerate),
+      });
+    }
+
+    case "upsert_remediation_capsule": {
+      const subtopicId = args.subtopicId ? String(args.subtopicId).trim() || null : null;
+      const sessionIdInput = args.sessionId ? String(args.sessionId).trim() || null : null;
+      const subjectIdInput = args.subjectId ? String(args.subjectId).trim() || null : null;
+
+      const [subtopicRow, sessionRow] = await Promise.all([
+        subtopicId
+          ? prisma.sessionSubtopic.findUnique({
+              where: { id: subtopicId },
+              select: {
+                id: true,
+                sessionId: true,
+                subjectId: true,
+                cohortId: true,
+                studyTopicId: true,
+              },
+            })
+          : null,
+        sessionIdInput
+          ? prisma.classSession.findUnique({
+              where: { id: sessionIdInput },
+              select: { id: true, subjectId: true, cohortId: true },
+            })
+          : null,
+      ]);
+
+      if (subtopicId && !subtopicRow) throw new Error("Subtema no encontrado.");
+      if (sessionIdInput && !sessionRow) throw new Error("Sesión no encontrada.");
+
+      const subjectId =
+        subjectIdInput || subtopicRow?.subjectId || sessionRow?.subjectId || "";
+      if (!subjectId) {
+        throw new Error("subjectId es obligatorio (o indica subtopicId / sessionId).");
+      }
+
+      const access = await resolveSubjectAccess(subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("No tienes permisos para publicar cápsulas en esta materia.");
+      }
+
+      const cohortId =
+        (args.cohortId ? String(args.cohortId).trim() : "") ||
+        subtopicRow?.cohortId ||
+        sessionRow?.cohortId ||
+        access.subject.cohortId ||
+        "";
+      if (!cohortId) {
+        throw new Error("cohortId es obligatorio para publicar una Cápsula de Nivelación.");
+      }
+
+      await requireCohortLeader(auth.userId, cohortId);
+
+      const resolvedSessionId = sessionIdInput ?? subtopicRow?.sessionId ?? null;
+      const resolvedStudyTopicId = args.studyTopicId
+        ? String(args.studyTopicId).trim() || null
+        : subtopicRow?.studyTopicId ?? null;
+
+      const triggerKey =
+        (args.triggerKey ? String(args.triggerKey).trim() : "") ||
+        (subtopicId
+          ? buildSubtopicTargetKey(subtopicId)
+          : resolvedSessionId
+          ? `session:${resolvedSessionId}`
+          : `subject:${subjectId}`);
+
+      const title = String(args.title || "").trim();
+      if (!title) throw new Error("title es obligatorio.");
+
+      const status = args.status === "ARCHIVED" ? "ARCHIVED" : "PUBLISHED";
+      const quickCheckJson = JSON.stringify(
+        Array.isArray(args.quickCheck) ? args.quickCheck : []
+      );
+      const modelUsed =
+        typeof args.modelUsed === "string" &&
+        args.modelUsed.trim() &&
+        !args.modelUsed.includes("2.5-flash")
+          ? args.modelUsed.trim()
+          : "gemini-3.5-flash";
+
+      const dataPayload = {
+        subjectId,
+        sessionId: resolvedSessionId,
+        subtopicId,
+        studyTopicId: resolvedStudyTopicId,
+        title,
+        explanationMarkdown:
+          args.explanationMarkdown !== undefined
+            ? String(args.explanationMarkdown)
+            : "",
+        workedAnalogy:
+          args.workedAnalogy !== undefined ? String(args.workedAnalogy) : "",
+        quickCheckJson,
+        triggerFrictionPct:
+          args.triggerFrictionPct !== undefined
+            ? Math.max(0, Math.min(100, Number(args.triggerFrictionPct) || 0))
+            : 0,
+        triggerSampleCount:
+          args.triggerSampleCount !== undefined
+            ? Math.max(0, Math.round(Number(args.triggerSampleCount) || 0))
+            : 0,
+        modelUsed,
+        status,
+        generatedAt: new Date(),
+      };
+
+      const saved = await prisma.remediationCapsule.upsert({
+        where: {
+          cohortId_triggerKey: {
+            cohortId,
+            triggerKey,
+          },
+        },
+        update: dataPayload,
+        create: {
+          cohortId,
+          triggerKey,
+          ...dataPayload,
+        },
+      });
+
+      return serializeRemediationCapsuleRow(saved);
     }
 
     default:

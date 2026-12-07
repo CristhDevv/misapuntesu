@@ -34,6 +34,7 @@ import {
   upsertStudyTopicAction,
 } from "@/server/study-plan-actions";
 import { LearningGoalsCard } from "./LearningGoalsCard";
+import { OfflinePackDownloadButton } from "../offline/OfflinePackDownloadButton";
 
 interface SubjectStudyRoadmapTabProps {
   subjectId: string;
@@ -289,18 +290,25 @@ export function SubjectStudyRoadmapTab({
         <div className="space-y-4">
           {groupedUnits.map((unit) => (
             <div key={unit.unitLabel} className="space-y-2.5">
-              <div className="px-1 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
-                  {unit.unitLabel}
-                </span>
-                <span className="text-[11px] font-semibold text-[#636366]">
-                  {
-                    unit.items.filter(
-                      (i) => (optimisticMastery[i.id] ?? i.masteryStatus) === "MASTERED"
-                    ).length
-                  }
-                  /{unit.items.length} listos
-                </span>
+              <div className="px-1 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
+                    {unit.unitLabel}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#636366]">
+                    {
+                      unit.items.filter(
+                        (i) => (optimisticMastery[i.id] ?? i.masteryStatus) === "MASTERED"
+                      ).length
+                    }
+                    /{unit.items.length} listos
+                  </span>
+                </div>
+                <OfflinePackDownloadButton
+                  subjectId={subjectId}
+                  unitLabel={unit.unitLabel}
+                  compact
+                />
               </div>
 
               <div className="space-y-2.5">

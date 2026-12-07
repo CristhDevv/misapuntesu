@@ -17,6 +17,7 @@ import {
   Loader2,
   BookOpen,
   Link2,
+  Sparkles,
 } from "lucide-react";
 import { TASK_TYPES, TaskTypeKey } from "@/lib/validations";
 import {
@@ -27,8 +28,31 @@ import {
   toCalendarDateIso,
 } from "@/lib/utils";
 import { updateTaskAction, deleteTaskAction, toggleTaskAction } from "@/server/actions";
+import { toggleStudentTaskStepAction } from "@/server/cohort-actions";
+import {
+  getMyPrivateDraftAction,
+  getTaskGroupSynthesisAction,
+} from "@/server/antiplagiarism-actions";
+import { getMySocraticReviewsAction } from "@/server/rubric-audit-actions";
+import { translateTaskRubricAction } from "@/server/learning-pack-actions";
+import { enqueueOfflineMutation } from "@/lib/offline/sync-queue";
+import { parseRubricJson, parseSurvivalBlocksJson } from "@/lib/academic/survival-blocks";
 import type { LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { TaskLinkedTopicsBox } from "@/components/study-plan/TaskLinkedTopicsBox";
+import { TaskRubricAndBlocksSection } from "@/components/academic/TaskRubricAndBlocksSection";
+import {
+  PrivateDraftEditorCard,
+  type PrivateDraftData,
+} from "@/components/integrity/PrivateDraftEditorCard";
+import {
+  SocraticRubricReviewPanel,
+  type SocraticReviewViewItem,
+} from "@/components/integrity/SocraticRubricReviewPanel";
+import {
+  AnonymousSynthesisBoard,
+  type AnonymousSynthesisViewData,
+} from "@/components/integrity/AnonymousSynthesisBoard";
+import { PostDueReferenceGallery } from "@/components/integrity/PostDueReferenceGallery";
 
 export interface TaskResourceItem {
   id: string;
@@ -39,10 +63,19 @@ export interface TaskResourceItem {
 export interface TaskDetailItem {
   id: string;
   subjectId: string;
+  cohortId?: string | null;
   title: string;
   type: string;
   dueDate: Date | string;
   dueTime?: string | null;
+  dueAtUtc?: Date | string | null;
+  galleryUnlockAtUtc?: Date | string | null;
+  rubricJson?: string | null;
+  survivalBlocksJson?: string | null;
+  socraticMaxReviews?: number | null;
+  completedStepIds?: string[];
+  isGalleryUnlocked?: boolean;
+  galleryUnlockAtIso?: string | null;
   description?: string | null;
   resourcesJson?: string | null;
   guideNoteId?: string | null;
@@ -67,7 +100,10 @@ interface TaskDetailModalProps {
   onClose: () => void;
   subjectNotes: Array<{ id: string; title: string; subjectId?: string }>;
   linkedTopics?: LinkedStudyTopicSummary[];
+  canManage?: boolean;
 }
+
+type TaskModalTab = "details" | "guide" | "draft" | "group";
 
 function parseResources(jsonStr?: string | null): TaskResourceItem[] {
   if (!jsonStr) return [];
@@ -85,10 +121,12 @@ export function TaskDetailModal({
   onClose,
   subjectNotes,
   linkedTopics,
+  canManage = false,
 }: TaskDetailModalProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
+  const [activeTab, setActiveTab] = useState<TaskModalTab>("details");
   const [title, setTitle] = useState("");
   const [type, setType] = useState<TaskTypeKey>("HOMEWORK");
   const [dueDate, setDueDate] = useState("");
@@ -102,8 +140,22 @@ export function TaskDetailModal({
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
 
+  const [localRubricJson, setLocalRubricJson] = useState<string>("[]");
+  const [localSurvivalBlocksJson, setLocalSurvivalBlocksJson] = useState<string>("[]");
+  const [completedBlockIds, setCompletedBlockIds] = useState<string[]>([]);
+  const [translatingRubric, setTranslatingRubric] = useState(false);
+
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftState, setDraftState] = useState<PrivateDraftData | null>(null);
+  const [reviewsState, setReviewsState] = useState<SocraticReviewViewItem[]>([]);
+  const [quotaRemaining, setQuotaRemaining] = useState(3);
+  const [maxQuota, setMaxQuota] = useState(3);
+  const [synthesisLoaded, setSynthesisLoaded] = useState(false);
+  const [synthesisState, setSynthesisState] = useState<AnonymousSynthesisViewData | null>(null);
+
   useEffect(() => {
     if (!task || !isOpen) return;
+    setActiveTab("details");
     setTitle(task.title);
     setType((task.type as TaskTypeKey) || "HOMEWORK");
     setDueDate(toCalendarDateIso(task.dueDate));
@@ -114,6 +166,49 @@ export function TaskDetailModal({
     setIsCompleted(Boolean(task.isCompleted));
     setIsAddingResource(false);
     setSavedFeedback(false);
+    setLocalRubricJson(task.rubricJson || "[]");
+    setLocalSurvivalBlocksJson(task.survivalBlocksJson || "[]");
+    setCompletedBlockIds(task.completedStepIds || []);
+    setDraftLoaded(false);
+    setDraftState(null);
+    setReviewsState([]);
+    setQuotaRemaining(task.socraticMaxReviews ?? 3);
+    setMaxQuota(task.socraticMaxReviews ?? 3);
+    setSynthesisLoaded(false);
+    setSynthesisState(null);
+
+    let cancelled = false;
+    Promise.all([
+      getMyPrivateDraftAction(task.id).catch(() => null),
+      getMySocraticReviewsAction(task.id).catch(() => null),
+      getTaskGroupSynthesisAction(task.id).catch(() => null),
+    ]).then(([draftRes, reviewsRes, synthRes]) => {
+      if (cancelled) return;
+      if (draftRes && draftRes.success && draftRes.data) {
+        setDraftState({
+          contentText: draftRes.data.contentText,
+          approachSummary: draftRes.data.approachSummary,
+          status: draftRes.data.status,
+          galleryOptIn: draftRes.data.galleryOptIn,
+          galleryAttribution: draftRes.data.galleryAttribution,
+        });
+      }
+      if (reviewsRes && reviewsRes.success && reviewsRes.data) {
+        setReviewsState(reviewsRes.data.reviews);
+        setQuotaRemaining(reviewsRes.data.quota.remainingReviews);
+        setMaxQuota(reviewsRes.data.quota.maxReviews);
+      }
+      setDraftLoaded(true);
+
+      if (synthRes && synthRes.success && synthRes.data) {
+        setSynthesisState(synthRes.data.synthesis);
+      }
+      setSynthesisLoaded(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [task, isOpen]);
 
   const handleToggleCompleted = () => {
@@ -214,6 +309,52 @@ export function TaskDetailModal({
     });
   };
 
+  const effectiveCanManage = canManage || !task.cohortId;
+  const parsedCriteria = parseRubricJson(localRubricJson);
+  const parsedBlocks = parseSurvivalBlocksJson(localSurvivalBlocksJson);
+
+  const handleToggleBlock = (blockId: string) => {
+    const exists = completedBlockIds.includes(blockId);
+    const nextCompleted = !exists;
+    const optimistic = nextCompleted
+      ? [...completedBlockIds, blockId]
+      : completedBlockIds.filter((id) => id !== blockId);
+    setCompletedBlockIds(optimistic);
+
+    startTransition(async () => {
+      try {
+        const res = await toggleStudentTaskStepAction(task.id, blockId);
+        if (res.success) {
+          setCompletedBlockIds(res.data.completedStepIds);
+          router.refresh();
+          return;
+        }
+      } catch {
+        // fallback offline queue below
+      }
+      await enqueueOfflineMutation({
+        idempotencyKey: `step-${task.id}-${blockId}-${Date.now()}`,
+        type: "TASK_STEP_TOGGLE",
+        payload: { taskId: task.id, stepId: blockId, completed: nextCompleted },
+      }).catch(() => undefined);
+    });
+  };
+
+  const handleTranslateRubric = async () => {
+    if (translatingRubric) return;
+    setTranslatingRubric(true);
+    try {
+      const res = await translateTaskRubricAction({ taskId: task.id });
+      if (res.success && res.data) {
+        setLocalRubricJson(JSON.stringify(res.data.criteria));
+        setLocalSurvivalBlocksJson(JSON.stringify(res.data.survivalBlocks));
+        router.refresh();
+      }
+    } finally {
+      setTranslatingRubric(false);
+    }
+  };
+
   return (
     <div
       onClick={onClose}
@@ -221,7 +362,7 @@ export function TaskDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-150"
+        className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-3xl border border-black/10 shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-150"
       >
         {/* Cabecera */}
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-black/5">
@@ -259,6 +400,142 @@ export function TaskDetailModal({
           </button>
         </div>
 
+        {/* Pestañas segmentadas sin scroll horizontal */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-[#F2F2F7] p-1 rounded-2xl">
+          {(
+            [
+              { id: "details", label: "Detalles" },
+              { id: "guide", label: "Guía y Bloques" },
+              { id: "draft", label: "Mi Borrador y Auditoría" },
+              { id: "group", label: "Grupo" },
+            ] as Array<{ id: TaskModalTab; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              data-testid={`task-modal-tab-${tab.id}`}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[38px] px-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all truncate text-center ${
+                activeTab === tab.id
+                  ? "bg-white text-[#1C1C1E] shadow-2xs"
+                  : "text-[#636366] hover:text-[#1C1C1E]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === "guide" && (
+          <div className="space-y-4">
+            {parsedCriteria.length === 0 && parsedBlocks.length === 0 ? (
+              <div className="p-5 rounded-2xl bg-[#F2F2F7] border border-black/5 text-center space-y-3">
+                <p className="text-xs font-semibold text-[#1C1C1E]">
+                  Aún no hay criterios traducidos ni bloques cortos para esta entrega.
+                </p>
+                <p className="text-[11px] text-[#636366]">
+                  Divide la entrega en pasos de 15–30 minutos para trabajar en papel o en PC.
+                </p>
+                {effectiveCanManage && (
+                  <button
+                    type="button"
+                    disabled={translatingRubric}
+                    onClick={handleTranslateRubric}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {translatingRubric ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {translatingRubric
+                        ? "Generando guía..."
+                        : "Traducir rúbrica y crear bloques"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <TaskRubricAndBlocksSection
+                taskId={task.id}
+                subjectId={task.subjectId}
+                cohortId={task.cohortId ?? null}
+                rubricJson={localRubricJson}
+                survivalBlocksJson={localSurvivalBlocksJson}
+                completedBlockIds={completedBlockIds}
+                onToggleBlock={handleToggleBlock}
+              />
+            )}
+          </div>
+        )}
+
+        {activeTab === "draft" && (
+          <div className="space-y-4">
+            {!draftLoaded ? (
+              <div className="flex items-center gap-2 p-6 rounded-2xl bg-[#F2F2F7] text-xs font-semibold text-[#636366]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+                <span>Cargando tu borrador privado y auditoría...</span>
+              </div>
+            ) : (
+              <>
+                <PrivateDraftEditorCard
+                  key={`draft-${task.id}`}
+                  taskId={task.id}
+                  dueAtUtc={task.dueAtUtc ?? null}
+                  initialDraft={draftState}
+                  onDraftSaved={(saved) => setDraftState(saved)}
+                />
+                <SocraticRubricReviewPanel
+                  key={`socratic-${task.id}`}
+                  taskId={task.id}
+                  hasDraft={Boolean(draftState?.contentText?.trim())}
+                  initialReviews={reviewsState}
+                  quotaRemaining={quotaRemaining}
+                  maxQuota={maxQuota}
+                  onReviewCompleted={(review, remaining) => {
+                    setQuotaRemaining(remaining);
+                    setReviewsState((prev) =>
+                      prev.some((r) => r.id === review.id)
+                        ? prev.map((r) => (r.id === review.id ? review : r))
+                        : [review, ...prev]
+                    );
+                  }}
+                />
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === "group" && (
+          <div className="space-y-4">
+            {!synthesisLoaded ? (
+              <div className="flex items-center gap-2 p-6 rounded-2xl bg-[#F2F2F7] text-xs font-semibold text-[#636366]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+                <span>Cargando síntesis anónima del grupo...</span>
+              </div>
+            ) : (
+              <AnonymousSynthesisBoard
+                key={`synth-${task.id}`}
+                taskId={task.id}
+                canManage={effectiveCanManage}
+                initialSynthesis={synthesisState}
+              />
+            )}
+            <PostDueReferenceGallery
+              key={`gallery-${task.id}`}
+              taskId={task.id}
+              unlocksAtIso={
+                task.galleryUnlockAtIso ??
+                (task.dueAtUtc ? new Date(task.dueAtUtc).toISOString() : null)
+              }
+              isUnlocked={Boolean(task.isGalleryUnlocked)}
+            />
+          </div>
+        )}
+
+        {activeTab === "details" && (
+          <>
         {/* Estado rápido de entrega */}
         <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F2F2F7] border border-black/5">
           <div className="min-w-0">
@@ -542,6 +819,8 @@ export function TaskDetailModal({
             </div>
           </div>
         </form>
+          </>
+        )}
       </div>
     </div>
   );
