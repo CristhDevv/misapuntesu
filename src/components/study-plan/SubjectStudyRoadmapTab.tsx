@@ -14,11 +14,7 @@ import {
   FileText,
   AudioLines,
   Play,
-  ChevronDown,
-  Check,
-  Sparkles,
 } from "lucide-react";
-import { ConceptPromptButton } from "./ConceptPromptButton";
 import {
   formatClipSeconds,
   type SessionVideoClipViewItem,
@@ -428,102 +424,7 @@ export function SubjectStudyRoadmapTab({
                             </button>
                           );
                         })}
-
-                        {topic.concepts && topic.concepts.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedConcepts((prev) => ({
-                                ...prev,
-                                [topic.id]: !prev[topic.id],
-                              }))
-                            }
-                            className="min-h-[38px] px-3 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-xs font-bold inline-flex items-center gap-1.5"
-                          >
-                            <span>
-                              Conceptos (
-                              {
-                                topic.concepts.filter((c) =>
-                                  (optimisticUnderstood[topic.id] ?? topic.understoodConceptIds ?? []).includes(c.id)
-                                ).length
-                              }
-                              /{topic.concepts.length})
-                            </span>
-                            <ChevronDown
-                              className={`w-3.5 h-3.5 transition-transform ${
-                                expandedConcepts[topic.id] ? "rotate-180" : ""
-                              }`}
-                            />
-                          </button>
-                        ) : canManage ? (
-                          <button
-                            type="button"
-                            disabled={generatingTopicId === topic.id}
-                            onClick={() => handleGenerateConceptsForTopic(topic.id)}
-                            className="min-h-[38px] px-3 rounded-xl bg-[#AF52DE]/12 text-[#8944AB] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#AF52DE]/20"
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>
-                              {generatingTopicId === topic.id
-                                ? "Aterrizando..."
-                                : "Aterrizar conceptos"}
-                            </span>
-                          </button>
-                        ) : null}
                       </div>
-
-                      {(!topic.concepts || topic.concepts.length === 0) && (
-                        <ConceptPromptButton
-                          conceptTitle={topic.title}
-                          taskContext={topic.learningOutcome || undefined}
-                        />
-                      )}
-
-                      {/* Conceptos puntuales aterrizados del tema */}
-                      {topic.concepts && topic.concepts.length > 0 && expandedConcepts[topic.id] && (
-                        <div className="space-y-2 p-3 rounded-2xl bg-[#F2F2F7]/80">
-                          {topic.concepts.map((concept) => {
-                            const understoodList =
-                              optimisticUnderstood[topic.id] ?? topic.understoodConceptIds ?? [];
-                            const understood = understoodList.includes(concept.id);
-                            return (
-                              <div
-                                key={concept.id}
-                                className={`p-3 rounded-2xl border space-y-1.5 ${
-                                  understood
-                                    ? "bg-emerald-50/75 border-emerald-200"
-                                    : "bg-white border-black/5"
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <p className="text-xs sm:text-sm font-bold text-[#1C1C1E]">
-                                    {concept.title}
-                                  </p>
-                                  <button
-                                    type="button"
-                                    disabled={isPending}
-                                    onClick={() => handleToggleRoadmapConcept(topic, concept.id)}
-                                    className={`shrink-0 min-h-[32px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border ${
-                                      understood
-                                        ? "bg-emerald-600 text-white border-emerald-600"
-                                        : "bg-[#F2F2F7] text-[#1C1C1E] border-black/10"
-                                    }`}
-                                  >
-                                    <Check className="w-3.5 h-3.5" />
-                                    <span>{understood ? "Entendido" : "Lo entiendo"}</span>
-                                  </button>
-                                </div>
-                                <ConceptPromptButton
-                                  conceptTitle={concept.title}
-                                  topicTitle={topic.title}
-                                  taskContext={concept.howUsedInTask || topic.learningOutcome || undefined}
-                                  customPrompt={concept.studyPrompt}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
 
                       {/* Tareas que requieren este tema */}
                       {topic.linkedTasks.length > 0 && (
