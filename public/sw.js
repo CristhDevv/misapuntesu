@@ -343,3 +343,64 @@ self.addEventListener("sync", (event) => {
     event.waitUntil(flushOfflineMutationsFromSw());
   }
 });
+
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "MisApuntesU · Dosis Diaria",
+    body: "Tienes un nuevo concepto corto y un reto de 15 segundos listo para repasar.",
+    url: "/?dose=1",
+    tag: "misapuntesu-daily-dose",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+  };
+
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        payload = { ...payload, ...parsed };
+      }
+    }
+  } catch {
+    try {
+      const txt = event.data ? event.data.text() : "";
+      if (txt) payload.body = txt;
+    } catch {}
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: payload.icon || "/icons/icon-192.png",
+      badge: payload.badge || "/icons/icon-192.png",
+      tag: payload.tag || "misapuntesu-daily-dose",
+      renotify: true,
+      data: { url: payload.url || "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification && event.notification.data && event.notification.data.url) || "/";
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if ("focus" in client) {
+            if ("navigate" in client && client.url !== targetUrl) {
+              return client.navigate(targetUrl).then((c) => (c ? c.focus() : client.focus()));
+            }
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
+      })
+  );
+});

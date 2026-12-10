@@ -11,12 +11,21 @@ export type LearningGoalMetricType =
   | "FLASHCARDS_MASTERED"
   | "RECALL_GREEN";
 
+export interface ConceptQuickQuiz {
+  prompt: string;
+  options: Array<{ id: string; text: string }>;
+  correctOptionId: string;
+  explanation: string;
+}
+
 export interface StudyConceptItem {
   id: string;
   title: string;
   plainExplanation: string;
   everydayExample: string;
+  technicalDefinition?: string;
   howUsedInTask?: string;
+  quickQuiz?: ConceptQuickQuiz;
 }
 
 export interface StudyTopicResource {
@@ -302,13 +311,46 @@ export function normalizeStudyConceptsList(rawItems: unknown): StudyConceptItem[
     const howUsedInTask = String(
       obj.howUsedInTask || obj.taskApplication || obj.comoSeUsa || ""
     ).trim();
+    const technicalDefinition = String(
+      obj.technicalDefinition || obj.definicionTecnica || obj.formalDefinition || ""
+    ).trim();
+
+    let quickQuiz: ConceptQuickQuiz | undefined;
+    if (obj.quickQuiz && typeof obj.quickQuiz === "object") {
+      const q = obj.quickQuiz as Record<string, unknown>;
+      const prompt = String(q.prompt || q.question || "").trim();
+      const rawOpts = Array.isArray(q.options) ? q.options : [];
+      const options = rawOpts
+        .map((opt, oIdx) => {
+          if (typeof opt === "string") {
+            const text = opt.trim();
+            return text ? { id: String.fromCharCode(97 + oIdx), text } : null;
+          }
+          if (opt && typeof opt === "object") {
+            const o = opt as Record<string, unknown>;
+            const text = String(o.text || o.label || "").trim();
+            const optId = String(o.id || String.fromCharCode(97 + oIdx)).trim();
+            return text ? { id: optId, text } : null;
+          }
+          return null;
+        })
+        .filter((x): x is { id: string; text: string } => x !== null)
+        .slice(0, 4);
+      const correctOptionId = String(q.correctOptionId || options[0]?.id || "a").trim();
+      const explanation = String(q.explanation || "").trim();
+      if (prompt && options.length >= 2) {
+        quickQuiz = { prompt, options, correctOptionId, explanation };
+      }
+    }
 
     result.push({
       id,
       title,
       plainExplanation: plainExplanation || "Concepto clave necesario para desarrollar este tema.",
       everydayExample,
+      ...(technicalDefinition ? { technicalDefinition } : {}),
       ...(howUsedInTask ? { howUsedInTask } : {}),
+      ...(quickQuiz ? { quickQuiz } : {}),
     });
   }
 

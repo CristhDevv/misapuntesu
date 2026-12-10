@@ -9,6 +9,7 @@ import {
   getLearningGoalsForUser,
   getLinkedTopicsForTasks,
 } from "@/server/study-plan-queries";
+import { getOrBuildDailyDoseForUser } from "@/server/daily-dose-actions";
 import { TodayView } from "@/components/home/TodayView";
 import { GuidedTodayView } from "@/components/cohort/GuidedTodayView";
 import { LandingPage } from "@/components/landing/LandingPage";
@@ -19,9 +20,10 @@ export default async function HomePage() {
     return <LandingPage />;
   }
 
-  const [cohortContext, learningGoals] = await Promise.all([
+  const [cohortContext, learningGoals, dailyDose] = await Promise.all([
     getCohortContextForUser(user.id),
     getLearningGoalsForUser(user.id),
+    getOrBuildDailyDoseForUser(user.id).catch(() => null),
   ]);
   const managementData = cohortContext?.activeCohort
     ? await getCohortManagementData(cohortContext.activeCohort.cohortId, user.id)
@@ -64,6 +66,7 @@ export default async function HomePage() {
           managementData={managementData}
           learningGoals={learningGoals}
           taskTopicsMap={taskTopicsMap}
+          dailyDose={dailyDose}
         />
       );
     }
@@ -80,6 +83,7 @@ export default async function HomePage() {
       cohortManagementData={managementData}
       learningGoals={learningGoals}
       taskTopicsMap={taskTopicsMap}
+      dailyDose={dailyDose}
     />
   );
 }

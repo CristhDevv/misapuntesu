@@ -33,6 +33,8 @@ import { CohortManagerModal } from "@/components/cohort/CohortManagerModal";
 import type { CohortManagementData } from "@/server/cohort-queries";
 import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
+import type { DailyDoseSummaryView } from "@/lib/daily-dose";
+import { DailyDoseCard } from "@/components/study-plan/DailyDoseCard";
 import { setUserUiModeAction } from "@/server/cohort-actions";
 import {
   formatDate,
@@ -192,6 +194,7 @@ interface TodayViewProps {
     completed: LearningGoalViewItem[];
   };
   taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
+  dailyDose?: DailyDoseSummaryView | null;
 }
 
 export function TodayView({
@@ -199,6 +202,7 @@ export function TodayView({
   cohortManagementData = null,
   learningGoals,
   taskTopicsMap,
+  dailyDose = null,
 }: TodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -511,6 +515,9 @@ export function TodayView({
           )}
         </section>
       )}
+
+      {/* 3.4 Dosis Diaria (aprendizaje activo + notificaciones Android) */}
+      <DailyDoseCard initialDose={dailyDose} />
 
       {/* 3.5 Metas formativas medibles y sugerencias del agente */}
       {learningGoals && (

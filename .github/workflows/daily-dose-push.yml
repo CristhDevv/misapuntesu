@@ -1,0 +1,21 @@
+name: Daily Concept Dose Web Push (Bogota 8am, 1pm, 7pm)
+
+on:
+  schedule:
+    # 13:00 UTC = 8:00 AM Bogota | 18:00 UTC = 1:00 PM Bogota | 00:00 UTC = 7:00 PM Bogota
+    - cron: "0 13,18,0 * * *"
+  workflow_dispatch:
+
+jobs:
+  dispatch-daily-dose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger daily-dose push job
+        run: |
+          if [ -n "${{ secrets.CRON_SECRET }}" ]; then
+            curl -fsS -X POST "https://misapuntesu.vercel.app/api/jobs/daily-dose-push" \
+              -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+              -H "Content-Type: application/json"
+          else
+            echo "CRON_SECRET secret not configured yet in GitHub repository secrets; skipping."
+          fi

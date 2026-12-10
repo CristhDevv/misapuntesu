@@ -52,6 +52,10 @@ model User {
   microCheckAttempts   StudentMicroCheckAttempt[]
   taskDrafts           StudentTaskDraft[]
   socraticReviews      SocraticRubricReview[]
+  pushSubscriptions    PushSubscription[]
+  dailyDosePreference  DailyDosePreference?
+  conceptMemoryStates  ConceptMemoryState[]
+  dailyDoseItems       DailyConceptDoseItem[]
 
   @@map("users")
 }
@@ -991,4 +995,97 @@ model RemediationCapsule {
   @@index([cohortId, subjectId, status])
   @@index([subtopicId])
   @@map("remediation_capsules")
+}
+
+// 27. Suscripciones Web Push (Android / iOS PWA)
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String    @default("")
+  isActive   Boolean   @default(true)
+  lastSentAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId, isActive])
+  @@map("push_subscriptions")
+}
+
+// 28. Preferencias y Racha de Dosis Diaria (Estilo Duolingo)
+model DailyDosePreference {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enabled              Boolean  @default(true)
+  newPerDay            Int      @default(3)
+  reviewsPerDay        Int      @default(2)
+  deliveryMode         String   @default("THREE_TIMES_DAY") // "THREE_TIMES_DAY" | "ONCE_DAILY"
+  slotsJson            String   @default("[\"08:00\",\"13:00\",\"19:00\"]")
+  timezone             String   @default("America/Bogota")
+  currentStreak        Int      @default(0)
+  longestStreak        Int      @default(0)
+  streakShields        Int      @default(1)
+  lastCompletedDateIso String?
+  updatedAt            DateTime @updatedAt
+
+  @@map("daily_dose_preferences")
+}
+
+// 29. Memoria Espaciada por Concepto (1d -> 3d -> 7d -> 21d -> Dominado)
+model ConceptMemoryState {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId             String
+  subjectId           String
+  conceptId           String
+  title               String
+  plainExplanation    String
+  everydayExample     String    @default("")
+  technicalDefinition String    @default("")
+  quickQuizJson       String    @default("null")
+  masteryStage        Int       @default(0) // 0=Nuevo, 1=1d, 2=3d, 3=7d, 4=21d, 5=Dominado
+  intervalDays        Int       @default(0)
+  repetitions         Int       @default(0)
+  correctCount        Int       @default(0)
+  wrongCount          Int       @default(0)
+  nextReviewDate      String    // YYYY-MM-DD (America/Bogota)
+  lastReviewedAt      DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([userId, topicId, conceptId])
+  @@index([userId, nextReviewDate])
+  @@map("concept_memory_states")
+}
+
+// 30. Píldoras Programadas del Día (3 nuevas + 2 repasos)
+model DailyConceptDoseItem {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateIso             String    // YYYY-MM-DD (America/Bogota)
+  slotIndex           Int       @default(0) // 0..2 nuevos (8am, 1pm, 7pm), 3..4 repasos
+  kind                String    @default("NEW") // "NEW" | "REVIEW"
+  topicId             String
+  subjectId           String
+  conceptId           String
+  title               String
+  plainExplanation    String
+  everydayExample     String    @default("")
+  technicalDefinition String    @default("")
+  quickQuizJson       String    @default("null")
+  status              String    @default("PENDING") // "PENDING" | "COMPLETED" | "RETRY_TOMORROW"
+  wasCorrect          Boolean?
+  pushSentAt          DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@unique([userId, dateIso, topicId, conceptId])
+  @@index([userId, dateIso, status])
+  @@map("daily_concept_dose_items")
 }

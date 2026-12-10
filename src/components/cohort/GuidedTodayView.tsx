@@ -37,6 +37,8 @@ import { CohortManagerModal } from "./CohortManagerModal";
 import { GuidedTaskMissionModal, type GuidedTaskViewItem } from "./GuidedTaskMissionModal";
 import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
+import type { DailyDoseSummaryView } from "@/lib/daily-dose";
+import { DailyDoseCard } from "@/components/study-plan/DailyDoseCard";
 import { OfflineStatusBadge } from "@/components/offline/OfflineStatusBadge";
 
 interface GuidedTodayViewProps {
@@ -54,6 +56,7 @@ interface GuidedTodayViewProps {
     completed: LearningGoalViewItem[];
   };
   taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
+  dailyDose?: DailyDoseSummaryView | null;
 }
 
 const WELCOME_DISMISSED_KEY = "misapuntesu_guided_welcome_dismissed";
@@ -63,6 +66,7 @@ export function GuidedTodayView({
   managementData,
   learningGoals,
   taskTopicsMap,
+  dailyDose = null,
 }: GuidedTodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -357,6 +361,9 @@ export function GuidedTodayView({
           />
         </div>
       </section>
+
+      {/* 5.4 Dosis Diaria (aprendizaje activo + notificaciones Android) */}
+      <DailyDoseCard initialDose={dailyDose} />
 
       {/* 5.5 Metas formativas y sugerencias de tu agente */}
       {learningGoals &&

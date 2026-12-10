@@ -35,9 +35,20 @@ function buildDeterministicFallbackConcepts(input: GenerateStudyConceptsInput): 
       input.learningOutcome?.trim() ||
       `Idea fundamental sobre ${name} que necesitas tener clara antes de empezar.`,
     everydayExample: `Piensa en cómo organizas o aplicas ${name.toLowerCase()} en una situación diaria paso a paso.`,
+    technicalDefinition: `${name.charAt(0).toUpperCase() + name.slice(1)}: concepto o procedimiento metodológico clave dentro de ${input.subjectName}.`,
     howUsedInTask:
       input.taskReason?.trim() ||
       (input.taskTitle ? `Úsalo directamente al construir "${input.taskTitle}".` : "Aplícalo en tus ejercicios y entregas."),
+    quickQuiz: {
+      prompt: `¿Para qué te sirve principalmente "${name}" en ${input.subjectName}?`,
+      options: [
+        { id: "a", text: `Para aplicar ordenadamente ${name.toLowerCase()} en tus trabajos` },
+        { id: "b", text: "Solo para decorar la portada sin análisis" },
+        { id: "c", text: "No tiene relación con los entregables del curso" },
+      ],
+      correctOptionId: "a",
+      explanation: `Correcto: ${name} te da base práctica para resolver actividades de ${input.subjectName}.`,
+    },
   }));
 }
 
@@ -63,7 +74,9 @@ export async function generateStudyConceptsAI(
     "- `title`: nombre concreto y corto del concepto (máx. 6 palabras).",
     "- `plainExplanation`: qué es en lenguaje muy fácil (máx. 2 frases claras).",
     "- `everydayExample`: un ejemplo cotidiano sencillo y cercano (1 frase).",
+    "- `technicalDefinition`: definición técnica corta y formal lista para usar en parciales (1 frase).",
     "- `howUsedInTask`: cómo lo usa concretamente en este trabajo (1 frase corta).",
+    "- `quickQuiz`: objeto `{ prompt, options: [{id:'a',text}, {id:'b',text}, {id:'c',text}], correctOptionId, explanation }` con 1 reto práctico corto de 15 segundos estilo Duolingo.",
     "Prohibido usar markdown dentro de los valores JSON o inventar código.",
   ]
     .filter(Boolean)

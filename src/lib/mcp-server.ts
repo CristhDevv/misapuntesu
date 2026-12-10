@@ -47,6 +47,7 @@ import {
   getStudyTopicsForSubject,
   resolveSubjectAccess,
 } from "@/server/study-plan-queries";
+import { dispatchNextDailyDosePushForUser } from "@/lib/daily-dose-dispatcher";
 import {
   MAX_SESSION_CLIP_BYTES,
   SESSION_CLIPS_BUCKET,
@@ -928,6 +929,31 @@ const MCP_TOOLS: McpToolDef[] = [
               plainExplanation: { type: "string" },
               everydayExample: { type: "string" },
               howUsedInTask: { type: "string" },
+              technicalDefinition: {
+                type: "string",
+                description: "Definición técnica corta para parciales y entregas formales",
+              },
+              quickQuiz: {
+                type: "object",
+                description: "Pregunta rápida de 15 segundos para la Dosis Diaria",
+                properties: {
+                  prompt: { type: "string" },
+                  options: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string" },
+                        text: { type: "string" },
+                      },
+                      required: ["id", "text"],
+                    },
+                  },
+                  correctOptionId: { type: "string" },
+                  explanation: { type: "string" },
+                },
+                required: ["prompt", "options", "correctOptionId"],
+              },
             },
             required: ["title", "plainExplanation"],
           },
@@ -971,6 +997,26 @@ const MCP_TOOLS: McpToolDef[] = [
                     plainExplanation: { type: "string" },
                     everydayExample: { type: "string" },
                     howUsedInTask: { type: "string" },
+                    technicalDefinition: { type: "string" },
+                    quickQuiz: {
+                      type: "object",
+                      properties: {
+                        prompt: { type: "string" },
+                        options: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: {
+                              id: { type: "string" },
+                              text: { type: "string" },
+                            },
+                            required: ["id", "text"],
+                          },
+                        },
+                        correctOptionId: { type: "string" },
+                        explanation: { type: "string" },
+                      },
+                    },
                   },
                 },
               },
@@ -1020,6 +1066,26 @@ const MCP_TOOLS: McpToolDef[] = [
                     plainExplanation: { type: "string" },
                     everydayExample: { type: "string" },
                     howUsedInTask: { type: "string" },
+                    technicalDefinition: { type: "string" },
+                    quickQuiz: {
+                      type: "object",
+                      properties: {
+                        prompt: { type: "string" },
+                        options: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: {
+                              id: { type: "string" },
+                              text: { type: "string" },
+                            },
+                            required: ["id", "text"],
+                          },
+                        },
+                        correctOptionId: { type: "string" },
+                        explanation: { type: "string" },
+                      },
+                    },
                   },
                 },
               },
@@ -1029,6 +1095,16 @@ const MCP_TOOLS: McpToolDef[] = [
         },
       },
       required: ["taskId", "topics"],
+    },
+  },
+  {
+    name: "dispatch_daily_dose_push",
+    description:
+      "Envía al celular Android del estudiante (Web Push) el siguiente concepto pendiente de su Dosis Diaria de hoy.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {},
     },
   },
   {
@@ -3058,6 +3134,10 @@ async function executeMcpTool(
         rawList as Array<{ topicId?: string; externalKey?: string; reason?: string; orderIndex?: number }>
       );
       return { taskId: task.id, linkedCount: count };
+    }
+
+    case "dispatch_daily_dose_push": {
+      return await dispatchNextDailyDosePushForUser(auth.userId);
     }
 
     case "list_learning_goals": {
