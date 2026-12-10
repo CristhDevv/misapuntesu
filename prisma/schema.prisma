@@ -56,6 +56,10 @@ model User {
   dailyDosePreference  DailyDosePreference?
   conceptMemoryStates  ConceptMemoryState[]
   dailyDoseItems       DailyConceptDoseItem[]
+  heroProfile          HeroProfile?
+  heroInventory        HeroInventoryItem[]
+  weeklyBossEncounters WeeklyBossEncounter[]
+  dailyQuestProgress   DailyQuestProgress[]
 
   @@map("users")
 }
@@ -1088,4 +1092,83 @@ model DailyConceptDoseItem {
   @@unique([userId, dateIso, topicId, conceptId])
   @@index([userId, dateIso, status])
   @@map("daily_concept_dose_items")
+}
+
+// 31. Perfil MMORPG del Cazador (Academia Quest)
+model HeroProfile {
+  id                      String   @id @default(cuid())
+  userId                  String   @unique
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  heroClass               String   @default("") // "" | "CYBERMAGE" | "SENTINEL" | "SHADOW_HUNTER" | "SYNTHESIZER"
+  selectedTitle           String   @default("Cazador Novato")
+  unlockedTitlesJson      String   @default("[\"Cazador Novato\"]")
+  level                   Int      @default(1)
+  totalXp                 Int      @default(0)
+  credits                 Int      @default(50)
+  comboCount              Int      @default(0)
+  bestCombo               Int      @default(0)
+  doubleXpUntilDateIso    String?
+  equippedWeaponId        String?
+  equippedAmuletId        String?
+  equippedCloakId         String?
+  equippedCompanionId     String?
+  lastChestClaimedDateIso String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@map("hero_profiles")
+}
+
+// 32. Inventario de Reliquias y Consumibles RPG
+model HeroInventoryItem {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemKey    String
+  slot       String   // "WEAPON" | "AMULET" | "CLOAK" | "COMPANION" | "CONSUMABLE"
+  rarity     String   // "COMMON" | "UNCOMMON" | "RARE" | "EPIC" | "LEGENDARY"
+  quantity   Int      @default(1)
+  obtainedAt DateTime @default(now())
+
+  @@unique([userId, itemKey])
+  @@index([userId, slot])
+  @@map("hero_inventory_items")
+}
+
+// 33. Jefe Semanal (Boss Raid)
+model WeeklyBossEncounter {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekIso          String
+  bossKey          String
+  bossName         String
+  maxHp            Int       @default(1000)
+  currentHp        Int       @default(1000)
+  totalDamageDealt Int       @default(0)
+  defeatedAt       DateTime?
+  rewardClaimed    Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, weekIso])
+  @@map("weekly_boss_encounters")
+}
+
+// 34. Misiones Diarias del Gremio
+model DailyQuestProgress {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateIso       String
+  questKey      String
+  progress      Int      @default(0)
+  target        Int      @default(3)
+  rewardXp      Int      @default(40)
+  rewardCredits Int      @default(30)
+  claimed       Boolean  @default(false)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, dateIso, questKey])
+  @@map("daily_quest_progress")
 }

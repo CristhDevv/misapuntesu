@@ -26,6 +26,7 @@ import {
   toggleUnderstoodConceptId,
 } from "@/lib/study-plan";
 import { getPublicVapidKey, isWebPushConfigured } from "@/lib/web-push";
+import { applyCombatOutcomeToHero, type CombatRpgOutcome } from "@/lib/rpg/server-state";
 
 type ActionResponse<T = unknown> =
   | { success: true; data: T }
@@ -345,7 +346,8 @@ export async function getOrBuildDailyDoseForUser(
 export async function submitDailyDoseAnswerAction(
   doseItemId: string,
   selectedOptionId: string,
-  explicitUserId?: string
+  explicitUserId?: string,
+  responseTimeMs?: number
 ): Promise<
   ActionResponse<{
     wasCorrect: boolean;
@@ -354,6 +356,7 @@ export async function submitDailyDoseAnswerAction(
     masteryStage: number;
     currentStreak: number;
     usedShield: boolean;
+    rpg: CombatRpgOutcome;
   }>
 > {
   try {
@@ -502,7 +505,16 @@ export async function submitDailyDoseAnswerAction(
       });
     }
 
+    const rpg = await applyCombatOutcomeToHero({
+      userId,
+      dateIso: item.dateIso,
+      wasCorrect,
+      kind: item.kind === "REVIEW" ? "REVIEW" : "NEW",
+      responseTimeMs,
+    });
+
     safeRevalidate("/");
+    safeRevalidate("/dosis");
     safeRevalidate(`/subjects/${item.subjectId}`);
 
     return {
@@ -514,6 +526,7 @@ export async function submitDailyDoseAnswerAction(
         masteryStage: schedule.masteryStage,
         currentStreak,
         usedShield,
+        rpg,
       },
     };
   } catch (err: unknown) {

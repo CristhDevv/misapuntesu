@@ -91,7 +91,7 @@ test("Unit - DailyDose: construcción de notificación push Android", () => {
     1,
     3
   );
-  assert.match(payload.title, /Píldora 1\/3 · Prelectura/);
+  assert.match(payload.title, /Misión 1\/3 · Prelectura/);
   assert.match(payload.body, /Explorar títulos/);
   assert.equal(payload.url, "/dosis?dose=dose_123");
 

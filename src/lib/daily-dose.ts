@@ -253,16 +253,16 @@ export function buildPushNotificationForDoseItem(
 } {
   const prefix =
     item.kind === "REVIEW"
-      ? `Repaso rápido`
-      : `Píldora ${slotNumber}/${Math.max(1, totalSlots)}`;
+      ? `⚔️ Revancha Rápida`
+      : `⚔️ Misión ${slotNumber}/${Math.max(1, totalSlots)}`;
   const shortMeaning =
-    item.plainExplanation.length > 125
-      ? `${item.plainExplanation.slice(0, 122).trim()}...`
+    item.plainExplanation.length > 115
+      ? `${item.plainExplanation.slice(0, 112).trim()}...`
       : item.plainExplanation;
 
   return {
     title: `${prefix} · ${item.title}`,
-    body: `${shortMeaning} Toca para ver ejemplo, definición técnica y reto de 15s.`,
+    body: `${shortMeaning} Véncelo en 15s por +35 XP y daño al Jefe Semanal.`,
     url: `/dosis?dose=${encodeURIComponent(item.id)}`,
     tag: `misapuntesu-dose-${item.id}`,
   };
