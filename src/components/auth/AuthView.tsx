@@ -204,7 +204,7 @@ export function AuthView({
                       </p>
                     ) : (
                       <p className="text-xs text-[#636366] mt-0.5">
-                        Crea tu cuenta en segundos (sin confirmar correo) y entra directo en Modo Sencillo.
+                        Crea tu cuenta en segundos (sin confirmar correo) y accede directo a tu grupo.
                       </p>
                     )}
                   </div>

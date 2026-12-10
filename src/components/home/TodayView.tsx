@@ -25,7 +25,6 @@ import {
   ClipboardList,
   Layers,
   Users,
-  SlidersHorizontal,
 } from "lucide-react";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
@@ -33,9 +32,6 @@ import { CohortManagerModal } from "@/components/cohort/CohortManagerModal";
 import type { CohortManagementData } from "@/server/cohort-queries";
 import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
-import type { DailyDoseSummaryView } from "@/lib/daily-dose";
-import { DailyDoseCard } from "@/components/study-plan/DailyDoseCard";
-import { setUserUiModeAction } from "@/server/cohort-actions";
 import {
   formatDate,
   formatDateFull,
@@ -194,7 +190,6 @@ interface TodayViewProps {
     completed: LearningGoalViewItem[];
   };
   taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
-  dailyDose?: DailyDoseSummaryView | null;
 }
 
 export function TodayView({
@@ -202,7 +197,6 @@ export function TodayView({
   cohortManagementData = null,
   learningGoals,
   taskTopicsMap,
-  dailyDose = null,
 }: TodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -220,28 +214,6 @@ export function TodayView({
   const [pendingTaskIds, setPendingTaskIds] = useState<Record<string, boolean>>({});
   const [taskToggleError, setTaskToggleError] = useState<string | null>(null);
   const [optimisticHabits, setOptimisticHabits] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("misapuntesu_ui_mode", "FULL");
-    } catch {}
-    window.dispatchEvent(new CustomEvent("misapuntesu:uimode-changed", { detail: "FULL" }));
-  }, []);
-
-  const handleSwitchToSimpleMode = () => {
-    startTransition(async () => {
-      const res = await setUserUiModeAction("SIMPLE");
-      if (res.success) {
-        try {
-          localStorage.setItem("misapuntesu_ui_mode", "SIMPLE");
-        } catch {}
-        window.dispatchEvent(
-          new CustomEvent("misapuntesu:uimode-changed", { detail: "SIMPLE" })
-        );
-        router.refresh();
-      }
-    });
-  };
 
   useEffect(() => {
     setOptimisticTasks({});
@@ -419,18 +391,6 @@ export function TodayView({
 
           <button
             type="button"
-            onClick={handleSwitchToSimpleMode}
-            disabled={isPending}
-            data-testid="switch-to-simple-mode-btn"
-            className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
-            title="Cambiar a Modo Sencillo (¿Qué hago hoy?)"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#007AFF]" />
-            <span>Modo Sencillo</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setIsQuickErrorOpen(true)}
             className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
             title="Registrar un error rápido en menos de 10 segundos"
@@ -516,10 +476,7 @@ export function TodayView({
         </section>
       )}
 
-      {/* 3.4 Dosis Diaria (aprendizaje activo + notificaciones Android) */}
-      <DailyDoseCard initialDose={dailyDose} />
-
-      {/* 3.5 Metas formativas medibles y sugerencias del agente */}
+      {/* 3.5 Metas formativas medibles y sugerencias */}
       {learningGoals && (
         <LearningGoalsCard
           goals={learningGoals}

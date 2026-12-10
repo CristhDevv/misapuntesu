@@ -16,7 +16,7 @@ import {
   AudioLines,
   Layers,
   PanelLeftClose,
-  SlidersHorizontal,
+  Flame,
 } from "lucide-react";
 import { PomodoroWidget } from "../pomodoro/PomodoroWidget";
 import { ThemeToggle } from "../theme/ThemeToggle";
@@ -46,17 +46,12 @@ export function DesktopSidebar({
   onOpenCopilot,
   onOpenAISettings,
   onCollapse,
-  onToggleUiMode,
-  uiMode,
   subjects: initialSubjects = [],
   user = null,
 }: DesktopSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [subjects, setSubjects] = useState(initialSubjects);
-  const effectiveUiMode: UiMode =
-    uiMode ?? (user?.uiMode === "SIMPLE" ? "SIMPLE" : "FULL");
-  const isSimpleMode = effectiveUiMode === "SIMPLE";
 
   const handleLogout = async () => {
     await logoutUserAction();
@@ -70,77 +65,56 @@ export function DesktopSidebar({
     });
   }, [pathname]);
 
-  const mainLinks = isSimpleMode
-    ? [
-        {
-          href: "/",
-          label: "Hoy",
-          icon: Sparkles,
-          isActive: pathname === "/",
-        },
-        {
-          href: "/subjects",
-          label: "Materias",
-          icon: BookOpen,
-          isActive: pathname.startsWith("/subjects"),
-        },
-        {
-          href: "/schedule",
-          label: "Horario",
-          icon: CalendarDays,
-          isActive: pathname === "/schedule",
-        },
-        {
-          href: "/grades",
-          label: "Notas",
-          icon: Calculator,
-          isActive: pathname === "/grades",
-        },
-      ]
-    : [
-        {
-          href: "/",
-          label: "Hoy",
-          icon: Sparkles,
-          isActive: pathname === "/",
-        },
-        {
-          href: "/subjects",
-          label: "Materias",
-          icon: BookOpen,
-          isActive: pathname.startsWith("/subjects"),
-        },
-        {
-          href: "/sessions",
-          label: "Sesiones",
-          icon: AudioLines,
-          isActive: pathname.startsWith("/sessions"),
-        },
-        {
-          href: "/flashcards",
-          label: "Flashcards",
-          icon: Layers,
-          isActive: pathname.startsWith("/flashcards"),
-        },
-        {
-          href: "/books",
-          label: "Libros",
-          icon: Library,
-          isActive: pathname.startsWith("/books"),
-        },
-        {
-          href: "/schedule",
-          label: "Horario",
-          icon: CalendarDays,
-          isActive: pathname === "/schedule",
-        },
-        {
-          href: "/grades",
-          label: "Promedio",
-          icon: Calculator,
-          isActive: pathname === "/grades",
-        },
-      ];
+  const mainLinks = [
+    {
+      href: "/",
+      label: "Hoy",
+      icon: Sparkles,
+      isActive: pathname === "/",
+    },
+    {
+      href: "/dosis",
+      label: "Dosis Diaria",
+      icon: Flame,
+      isActive: pathname.startsWith("/dosis"),
+    },
+    {
+      href: "/subjects",
+      label: "Materias",
+      icon: BookOpen,
+      isActive: pathname.startsWith("/subjects"),
+    },
+    {
+      href: "/sessions",
+      label: "Sesiones",
+      icon: AudioLines,
+      isActive: pathname.startsWith("/sessions"),
+    },
+    {
+      href: "/flashcards",
+      label: "Flashcards",
+      icon: Layers,
+      isActive: pathname.startsWith("/flashcards"),
+    },
+    {
+      href: "/books",
+      label: "Libros",
+      icon: Library,
+      isActive: pathname.startsWith("/books"),
+    },
+    {
+      href: "/schedule",
+      label: "Horario",
+      icon: CalendarDays,
+      isActive: pathname === "/schedule",
+    },
+    {
+      href: "/grades",
+      label: "Promedio",
+      icon: Calculator,
+      isActive: pathname === "/grades",
+    },
+  ];
 
   return (
     <aside className="hidden md:flex flex-col w-64 h-screen sticky top-0 bg-[#F2F2F7] border-r border-black/5 p-4 justify-between select-none shrink-0">
@@ -172,29 +146,25 @@ export function DesktopSidebar({
         </div>
 
         {/* Pomodoro Focus Pill */}
-        {!isSimpleMode && (
-          <div className="px-1">
-            <PomodoroWidget />
-          </div>
-        )}
+        <div className="px-1">
+          <PomodoroWidget />
+        </div>
 
         {/* Spotlight Quick Search */}
-        {!isSimpleMode && (
-          <div className="px-1">
-            <button
-              onClick={onOpenSearch}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-xs text-[#8E8E93] hover:text-[#1C1C1E] border border-black/5 transition-all shadow-2xs active:scale-[0.98]"
-            >
-              <div className="flex items-center gap-2">
-                <Search className="w-4 h-4 text-[#8E8E93]" />
-                <span>Buscar apunte o tema...</span>
-              </div>
-              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/5 text-[#8E8E93]">
-                ⌘K
-              </kbd>
-            </button>
-          </div>
-        )}
+        <div className="px-1">
+          <button
+            onClick={onOpenSearch}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-xs text-[#8E8E93] hover:text-[#1C1C1E] border border-black/5 transition-all shadow-2xs active:scale-[0.98]"
+          >
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-[#8E8E93]" />
+              <span>Buscar apunte o tema...</span>
+            </div>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/5 text-[#8E8E93]">
+              ⌘K
+            </kbd>
+          </button>
+        </div>
 
         {/* Core Nav Links */}
         <nav className="space-y-1 px-1">
@@ -268,26 +238,9 @@ export function DesktopSidebar({
 
       {/* Bottom Profile / Quick Info & AI Actions */}
       <div className="space-y-2 pt-2 border-t border-black/5">
-        {onToggleUiMode && (
-          <button
-            type="button"
-            onClick={onToggleUiMode}
-            data-testid="sidebar-toggle-uimode"
-            className="w-full min-h-[44px] flex items-center justify-between px-3 py-2 rounded-xl bg-white/80 hover:bg-white text-[#1C1C1E] border border-black/5 text-xs font-semibold transition-all active:scale-[0.98] shadow-2xs"
-          >
-            <span className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-[#007AFF]" />
-              <span>{isSimpleMode ? "Modo Completo" : "Modo Sencillo"}</span>
-            </span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF]">
-              {isSimpleMode ? "Ver todo" : "Guiado"}
-            </span>
-          </button>
-        )}
-
         <ThemeToggle variant="pill" />
 
-        {!isSimpleMode && onOpenCopilot && (
+        {onOpenCopilot && (
           <button
             onClick={onOpenCopilot}
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 hover:from-blue-500/20 hover:to-purple-500/20 text-[#1C1C1E] border border-purple-500/20 text-xs font-semibold transition-all active:scale-95 shadow-2xs"
@@ -314,7 +267,7 @@ export function DesktopSidebar({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {!isSimpleMode && onOpenAISettings && (
+            {onOpenAISettings && (
               <button
                 onClick={onOpenAISettings}
                 className="p-1.5 rounded-lg hover:bg-black/5 text-[#8E8E93] hover:text-[#1C1C1E] transition-colors"

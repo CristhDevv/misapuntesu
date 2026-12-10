@@ -541,7 +541,7 @@ export function TaskDetailModal({
               </div>
             ) : (
               <p className="text-xs text-[#636366]">
-                Tu agente aún no ha agregado instrucciones detalladas para esta entrega.
+                Sin instrucciones detalladas registradas todavía.
               </p>
             )}
           </div>
@@ -630,7 +630,7 @@ export function TaskDetailModal({
           {/* Pie del modal */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/5">
             <span className="text-[11px] text-[#8E8E93]">
-              Detalles gestionados por tu agente del campus
+              Detalles oficiales de la entrega
             </span>
             <button
               type="button"

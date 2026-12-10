@@ -11,7 +11,7 @@ import {
 } from "../../src/lib/mobile-nav";
 
 test("Unit - MobileNav: normaliza, deduce overflow y protege máximo 4 fijadas", () => {
-  assert.equal(ALL_MOBILE_NAV_ITEMS.length, 7);
+  assert.equal(ALL_MOBILE_NAV_ITEMS.length, 8);
   assert.deepEqual(normalizePinnedMobileTabs(null), [...DEFAULT_PINNED_MOBILE_TABS]);
 
   // Duplicados o inválidos rellenan con defaults sin repetir
@@ -20,7 +20,7 @@ test("Unit - MobileNav: normaliza, deduce overflow y protege máximo 4 fijadas",
   assert.deepEqual(custom, ["flashcards", "sessions", "today", "subjects"]);
 
   const overflowIds = getOverflowMobileNavItems(custom).map((i) => i.id);
-  assert.deepEqual(overflowIds, ["books", "schedule", "grades"]);
+  assert.deepEqual(overflowIds, ["dosis", "books", "schedule", "grades"]);
 });
 
 test("Unit - MobileNav: toggleDraftPinnedTab, moveDraftPinnedTab y rutas activas", () => {

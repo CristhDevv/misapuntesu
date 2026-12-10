@@ -169,7 +169,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
             <span>Sesiones de clase</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#8E8E93]">
-            Estudio de inteligencia de clase conectado a tu agente transcriptor vía MCP.
+            Grabaciones, transcripciones y temas clave organizados por materia.
           </p>
         </div>
 
@@ -342,7 +342,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
           <p className="text-xs text-[#8E8E93] max-w-md mx-auto">
             {cleanQuery
               ? "Prueba con otro término o limpia el filtro de materia."
-              : "Cuando tu agente transcriptor envíe una clase vía MCP o pegues una transcripción, aparecerá aquí lista para analizar."}
+              : "Cuando subas o pegues una transcripción de clase, aparecerá aquí lista para analizar."}
           </p>
         </div>
       ) : (

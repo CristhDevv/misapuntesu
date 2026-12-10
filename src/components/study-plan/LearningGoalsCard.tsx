@@ -292,12 +292,12 @@ export function LearningGoalsCard({
         </form>
       )}
 
-      {/* 1. Sugerencias pendientes del agente del campus */}
+      {/* 1. Sugerencias pendientes */}
       {goals.suggested.length > 0 && (
         <div className="space-y-2.5" data-testid="agent-goal-suggestions">
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5856D6]">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Sugerencias de tu agente ({goals.suggested.length})</span>
+            <span>Metas sugeridas ({goals.suggested.length})</span>
           </div>
 
           {goals.suggested.map((goal) => {
@@ -313,7 +313,7 @@ export function LearningGoalsCard({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#5856D6]/15 text-[#5856D6]">
                         <Sparkles className="w-3 h-3" />
-                        Propuesta del agente
+                        Meta sugerida
                       </span>
                       {goal.subjectName && (
                         <span className="text-[11px] font-semibold text-[#636366]">
@@ -442,7 +442,7 @@ export function LearningGoalsCard({
       {/* 2. Metas formativas activas */}
       {goals.active.length === 0 && goals.suggested.length === 0 ? (
         <div className="p-4 rounded-2xl bg-[#F2F2F7]/70 text-center text-xs text-[#636366]">
-          Aún no tienes metas formativas activas. Crea una o deja que tu agente del campus te proponga metas semanales medibles.
+          Aún no tienes metas formativas activas. Crea una meta semanal medible para seguir tu avance.
         </div>
       ) : (
         goals.active.length > 0 && (

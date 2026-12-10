@@ -7,6 +7,7 @@ export const MAX_PINNED_MOBILE_TABS = 4;
 
 export type MobileNavItemId =
   | "today"
+  | "dosis"
   | "subjects"
   | "sessions"
   | "flashcards"
@@ -27,6 +28,12 @@ export const ALL_MOBILE_NAV_ITEMS: readonly MobileNavItemMeta[] = [
     href: "/",
     label: "Hoy",
     description: "Resumen del día y entregas",
+  },
+  {
+    id: "dosis",
+    href: "/dosis",
+    label: "Dosis Diaria",
+    description: "3 conceptos clave al día",
   },
   {
     id: "subjects",

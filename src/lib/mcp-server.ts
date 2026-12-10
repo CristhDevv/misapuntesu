@@ -893,7 +893,8 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "upsert_study_topic",
-    description: "Crea o actualiza de forma idempotente (por externalKey) un tema del temario de una materia y opcionalmente lo vincula a entregas.",
+    description:
+      "Crea o actualiza de forma idempotente (por externalKey) un tema académico evaluable del temario de una materia y opcionalmente lo vincula a entregas. NO registrar anécdotas personales, historias de vida de profesores/invitados, saludos o logística de clase como StudyTopic; eso va solo en la sesión.",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -973,7 +974,8 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "sync_study_roadmap",
-    description: "Sincroniza en lote todo el temario semanal/por unidades de una materia usando externalKey sin duplicar ni borrar el progreso del estudiante.",
+    description:
+      "Sincroniza en lote todo el temario académico evaluable de una materia usando externalKey sin duplicar ni borrar el progreso del estudiante. Excluye anécdotas, presentaciones personales o testimonios de profesores invitados.",
     scope: "write",
     inputSchema: {
       type: "object",

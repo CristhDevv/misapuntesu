@@ -12,6 +12,7 @@ import {
   DEFAULT_DOSE_SLOTS_ONCE,
   DEFAULT_DOSE_SLOTS_THREE,
   getBogotaDateIso,
+  isNonStudyableAnecdote,
   parseDoseQuickQuiz,
   parseDoseSlots,
   updateStreakCounter,
@@ -251,9 +252,11 @@ export async function getOrBuildDailyDoseForUser(
       let addedNew = 0;
       for (const topic of sortedTopics) {
         if (addedNew >= neededNew) break;
+        if (isNonStudyableAnecdote(topic.title, topic.description)) continue;
         const concepts = parseStudyConcepts(topic.conceptsJson);
         for (const concept of concepts) {
           if (addedNew >= neededNew) break;
+          if (isNonStudyableAnecdote(concept.title, concept.plainExplanation)) continue;
           const key = `${topic.id}:${concept.id}`;
           if (seenMemoryKeys.has(key) || existingKeys.has(key)) continue;
           existingKeys.add(key);

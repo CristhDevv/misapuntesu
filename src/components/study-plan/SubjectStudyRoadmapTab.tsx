@@ -193,7 +193,7 @@ export function SubjectStudyRoadmapTab({
               <p className="text-xs text-[#636366]">
                 {stats.total > 0
                   ? `${stats.mastered} de ${stats.total} temas dominados (${stats.percent}%)`
-                  : "Aquí aparecerán los temas organizados por semana o unidad que suba tu agente del campus."}
+                  : "Aquí aparecerán los temas organizados por semana o unidad de esta materia."}
               </p>
             </div>
           </div>
@@ -326,7 +326,7 @@ export function SubjectStudyRoadmapTab({
       {/* Unidades y temas */}
       {groupedUnits.length === 0 ? (
         <div className="apple-card p-6 rounded-3xl border border-black/5 bg-white text-center text-xs text-[#8E8E93]">
-          No hay temas cargados todavía. Cuando tu agente revise el campus o agregues uno arriba, verás aquí tu ruta ordenada por semanas.
+          No hay temas cargados todavía. Cuando agregues uno arriba o se sincronice el programa, verás aquí tu ruta ordenada por semanas.
         </div>
       ) : (
         <div className="space-y-4">

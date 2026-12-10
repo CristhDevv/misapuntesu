@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildPushNotificationForDoseItem,
   computeNextSpacedReview,
+  isNonStudyableAnecdote,
   updateStreakCounter,
 } from "../../src/lib/daily-dose";
 import { prisma } from "../../src/lib/prisma";
@@ -92,7 +93,19 @@ test("Unit - DailyDose: construcción de notificación push Android", () => {
   );
   assert.match(payload.title, /Píldora 1\/3 · Prelectura/);
   assert.match(payload.body, /Explorar títulos/);
-  assert.equal(payload.url, "/?dose=dose_123");
+  assert.equal(payload.url, "/dosis?dose=dose_123");
+
+  assert.equal(
+    isNonStudyableAnecdote(
+      "Las historias de Jader y Alina",
+      "Dos profesores invitados cuentan cómo les cambió la vida acceder a la educación superior."
+    ),
+    true
+  );
+  assert.equal(
+    isNonStudyableAnecdote("Objetivos SMART", "Formular metas específicas y medibles."),
+    false
+  );
 });
 
 test("Integration - DailyDose: genera 3 conceptos nuevos + repaso vencido y sincroniza progreso", async () => {

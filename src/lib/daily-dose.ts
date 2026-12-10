@@ -263,7 +263,28 @@ export function buildPushNotificationForDoseItem(
   return {
     title: `${prefix} · ${item.title}`,
     body: `${shortMeaning} Toca para ver ejemplo, definición técnica y reto de 15s.`,
-    url: `/?dose=${encodeURIComponent(item.id)}`,
+    url: `/dosis?dose=${encodeURIComponent(item.id)}`,
     tag: `misapuntesu-dose-${item.id}`,
   };
+}
+
+const NON_STUDYABLE_PATTERNS = [
+  /^las historias de\b/i,
+  /^historia personal de\b/i,
+  /\bprofesores invitados cuentan\b/i,
+  /\bexperiencia personal en la universidad\b/i,
+  /\bpresentaci[oó]n del profesor\b/i,
+  /\btestimonio de vida\b/i,
+  /\bsaludo inicial\b/i,
+  /\bllamado a lista\b/i,
+];
+
+/**
+ * Filtra anécdotas personales, presentaciones de invitados o logística de clase
+ * que no corresponden a contenido académico estudiable en Dosis Diaria.
+ */
+export function isNonStudyableAnecdote(title: string, description?: string | null): boolean {
+  const combined = `${title || ""} ${description || ""}`.trim();
+  if (!combined) return false;
+  return NON_STUDYABLE_PATTERNS.some((rx) => rx.test(combined));
 }

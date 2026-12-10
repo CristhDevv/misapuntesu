@@ -572,9 +572,9 @@ export function DailyDoseCard({ initialDose }: DailyDoseCardProps) {
         </>
       ) : (
         <div className="rounded-2xl bg-[#F2F2F7]/80 p-4 text-xs sm:text-sm text-[#3A3A3C]">
-          Aún no tienes conceptos registrados en tus materias. Cuando agregues temas de estudio o tu
-          agente sincronice el mapa de aprendizaje, aquí te aparecerán 3 conceptos diarios para
-          memorizar paso a paso.
+          Aún no tienes conceptos registrados en tus materias. Cuando agregues temas de estudio o se
+          sincronice tu mapa de aprendizaje, aquí te aparecerán 3 conceptos diarios para memorizar
+          paso a paso.
         </div>
       )}
 

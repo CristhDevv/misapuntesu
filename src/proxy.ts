@@ -10,6 +10,7 @@ const PROTECTED_PREFIXES = [
   "/live",
   "/sessions",
   "/flashcards",
+  "/dosis",
   "/cohort",
 ];
 
@@ -42,6 +43,8 @@ export const config = {
     "/sessions",
     "/flashcards/:path*",
     "/flashcards",
+    "/dosis/:path*",
+    "/dosis",
     "/cohort/:path*",
     "/cohort",
   ],
