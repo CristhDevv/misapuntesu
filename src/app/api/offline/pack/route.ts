@@ -12,6 +12,10 @@ import {
   parseRubricJson,
   parseSurvivalBlocksJson,
 } from "@/lib/academic/survival-blocks";
+import {
+  parseStudyConcepts,
+  parseUnderstoodConceptIds,
+} from "@/lib/study-plan";
 import { parseCompletedStepIds, parseTaskSteps } from "@/lib/cohort";
 import { toSessionAudioCapsuleViewItem } from "@/lib/audio-capsules";
 
@@ -86,11 +90,12 @@ export async function GET(req: NextRequest) {
         learningOutcome: true,
         description: true,
         estimatedMinutes: true,
+        conceptsJson: true,
         linkedSessionId: true,
         updatedAt: true,
         studentProgress: {
           where: { userId: user.id },
-          select: { masteryStatus: true },
+          select: { masteryStatus: true, understoodConceptIdsJson: true },
           take: 1,
         },
         taskLinks: {
@@ -273,6 +278,10 @@ export async function GET(req: NextRequest) {
       learningOutcome: t.learningOutcome,
       description: t.description,
       estimatedMinutes: t.estimatedMinutes,
+      concepts: parseStudyConcepts(t.conceptsJson),
+      understoodConceptIds: parseUnderstoodConceptIds(
+        t.studentProgress[0]?.understoodConceptIdsJson
+      ),
       masteryStatus: t.studentProgress[0]?.masteryStatus ?? "NOT_STARTED",
     }));
 

@@ -573,7 +573,7 @@ export function TaskDetailModal({
         </div>
 
         {/* Temas que debes estudiar para esta actividad */}
-        <TaskLinkedTopicsBox topics={linkedTopics} />
+        <TaskLinkedTopicsBox taskId={task.id} canManage={true} topics={linkedTopics} />
 
         {/* Formulario de detalle y edición */}
         <form onSubmit={handleSave} className="space-y-4">

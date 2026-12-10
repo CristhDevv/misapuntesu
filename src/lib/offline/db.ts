@@ -21,7 +21,8 @@ export type OfflineMutationType =
   | "TASK_STEP_TOGGLE"
   | "MICROCHECK_ATTEMPT"
   | "FRICTION_LOST"
-  | "DRAFT_AUTOSAVE";
+  | "DRAFT_AUTOSAVE"
+  | "CONCEPT_TOGGLE";
 
 export interface StudyPackRecord {
   packKey: string;

@@ -14,6 +14,10 @@ import {
   FileText,
   AudioLines,
   Play,
+  ChevronDown,
+  Check,
+  Sparkles,
+  Lightbulb,
 } from "lucide-react";
 import {
   formatClipSeconds,
@@ -21,16 +25,20 @@ import {
 } from "@/lib/session-clips";
 import { SessionClipPlayerModal } from "../sessions/SessionClipPlayerModal";
 import {
+  deriveTopicMasteryFromConcepts,
   groupTopicsByUnit,
   LearningGoalViewItem,
   StudyTopicViewItem,
+  toggleUnderstoodConceptId,
   TOPIC_MASTERY_META,
   TopicMasteryStatus,
 } from "@/lib/study-plan";
 import { formatDate } from "@/lib/utils";
 import {
   deleteStudyTopicAction,
+  generateTopicConceptsAction,
   setStudentTopicMasteryAction,
+  toggleConceptUnderstoodAction,
   upsertStudyTopicAction,
 } from "@/server/study-plan-actions";
 import { LearningGoalsCard } from "./LearningGoalsCard";
@@ -68,6 +76,9 @@ export function SubjectStudyRoadmapTab({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [optimisticMastery, setOptimisticMastery] = useState<Record<string, TopicMasteryStatus>>({});
+  const [optimisticUnderstood, setOptimisticUnderstood] = useState<Record<string, string[]>>({});
+  const [expandedConcepts, setExpandedConcepts] = useState<Record<string, boolean>>({});
+  const [generatingTopicId, setGeneratingTopicId] = useState<string | null>(null);
   const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
 
   const [isAdding, setIsAdding] = useState(false);
@@ -126,6 +137,41 @@ export function SubjectStudyRoadmapTab({
       await deleteStudyTopicAction(topicId);
       router.refresh();
     });
+  };
+
+  const handleToggleRoadmapConcept = (topic: StudyTopicViewItem, conceptId: string) => {
+    const concepts = topic.concepts ?? [];
+    const currentIds = optimisticUnderstood[topic.id] ?? topic.understoodConceptIds ?? [];
+    const nextIds = toggleUnderstoodConceptId(currentIds, conceptId);
+    const nextUnderstood = nextIds.includes(conceptId);
+    const nextMastery = deriveTopicMasteryFromConcepts(
+      concepts,
+      nextIds,
+      optimisticMastery[topic.id] ?? topic.masteryStatus
+    );
+
+    setOptimisticUnderstood((prev) => ({ ...prev, [topic.id]: nextIds }));
+    setOptimisticMastery((prev) => ({ ...prev, [topic.id]: nextMastery }));
+
+    startTransition(async () => {
+      const res = await toggleConceptUnderstoodAction(topic.id, conceptId, nextUnderstood);
+      if (!res.success) {
+        setOptimisticUnderstood((prev) => ({ ...prev, [topic.id]: currentIds }));
+        return;
+      }
+      router.refresh();
+    });
+  };
+
+  const handleGenerateConceptsForTopic = async (topicId: string) => {
+    setGeneratingTopicId(topicId);
+    try {
+      await generateTopicConceptsAction(topicId);
+      setExpandedConcepts((prev) => ({ ...prev, [topicId]: true }));
+      router.refresh();
+    } finally {
+      setGeneratingTopicId(null);
+    }
   };
 
   return (
@@ -382,7 +428,98 @@ export function SubjectStudyRoadmapTab({
                             </button>
                           );
                         })}
+
+                        {topic.concepts && topic.concepts.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedConcepts((prev) => ({
+                                ...prev,
+                                [topic.id]: !prev[topic.id],
+                              }))
+                            }
+                            className="min-h-[38px] px-3 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <span>
+                              Conceptos (
+                              {
+                                topic.concepts.filter((c) =>
+                                  (optimisticUnderstood[topic.id] ?? topic.understoodConceptIds ?? []).includes(c.id)
+                                ).length
+                              }
+                              /{topic.concepts.length})
+                            </span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform ${
+                                expandedConcepts[topic.id] ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+                        ) : canManage ? (
+                          <button
+                            type="button"
+                            disabled={generatingTopicId === topic.id}
+                            onClick={() => handleGenerateConceptsForTopic(topic.id)}
+                            className="min-h-[38px] px-3 rounded-xl bg-[#AF52DE]/12 text-[#8944AB] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[#AF52DE]/20"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>
+                              {generatingTopicId === topic.id
+                                ? "Aterrizando..."
+                                : "Aterrizar conceptos"}
+                            </span>
+                          </button>
+                        ) : null}
                       </div>
+
+                      {/* Conceptos puntuales aterrizados del tema */}
+                      {topic.concepts && topic.concepts.length > 0 && expandedConcepts[topic.id] && (
+                        <div className="space-y-2 p-3 rounded-2xl bg-[#F2F2F7]/80">
+                          {topic.concepts.map((concept) => {
+                            const understoodList =
+                              optimisticUnderstood[topic.id] ?? topic.understoodConceptIds ?? [];
+                            const understood = understoodList.includes(concept.id);
+                            return (
+                              <div
+                                key={concept.id}
+                                className={`p-3 rounded-2xl border space-y-1.5 ${
+                                  understood
+                                    ? "bg-emerald-50/75 border-emerald-200"
+                                    : "bg-white border-black/5"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-xs sm:text-sm font-bold text-[#1C1C1E]">
+                                    {concept.title}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    disabled={isPending}
+                                    onClick={() => handleToggleRoadmapConcept(topic, concept.id)}
+                                    className={`shrink-0 min-h-[32px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border ${
+                                      understood
+                                        ? "bg-emerald-600 text-white border-emerald-600"
+                                        : "bg-[#F2F2F7] text-[#1C1C1E] border-black/10"
+                                    }`}
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{understood ? "Entendido" : "Lo entiendo"}</span>
+                                  </button>
+                                </div>
+                                <p className="text-xs text-[#3A3A3C] leading-relaxed">
+                                  {concept.plainExplanation}
+                                </p>
+                                {concept.everydayExample && (
+                                  <p className="text-[11px] text-[#636366] flex items-start gap-1.5">
+                                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                                    <span>{concept.everydayExample}</span>
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       {/* Tareas que requieren este tema */}
                       {topic.linkedTasks.length > 0 && (

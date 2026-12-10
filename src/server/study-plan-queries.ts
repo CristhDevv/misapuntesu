@@ -7,11 +7,14 @@ import {
   LearningGoalMetricType,
   LearningGoalViewItem,
   LinkedStudyTopicSummary,
+  mergeTopicAndTaskConcepts,
   normalizeGoalMetricType,
   normalizeGoalStatus,
   normalizeTopicMastery,
   parseGoalCriteria,
+  parseStudyConcepts,
   parseTopicResources,
+  parseUnderstoodConceptIds,
   StudyTopicViewItem,
   TopicMasteryStatus,
 } from "@/lib/study-plan";
@@ -99,7 +102,7 @@ export async function getStudyTopicsForSubject(
       linkedSession: { select: { id: true, title: true } },
       studentProgress: {
         where: { userId },
-        select: { masteryStatus: true },
+        select: { masteryStatus: true, understoodConceptIdsJson: true },
       },
       videoClips: {
         orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
@@ -132,6 +135,10 @@ export async function getStudyTopicsForSubject(
 
   const topics: StudyTopicViewItem[] = rows.map((row) => {
     const masteryStatus = normalizeTopicMastery(row.studentProgress[0]?.masteryStatus);
+    const concepts = parseStudyConcepts(row.conceptsJson);
+    const understoodConceptIds = parseUnderstoodConceptIds(
+      row.studentProgress[0]?.understoodConceptIdsJson
+    );
     return {
       id: row.id,
       subjectId: row.subjectId,
@@ -149,6 +156,8 @@ export async function getStudyTopicsForSubject(
       linkedSessionId: row.linkedSessionId,
       linkedSessionTitle: row.linkedSession?.title ?? null,
       masteryStatus,
+      concepts,
+      understoodConceptIds,
       videoClips: row.videoClips.map((c) => toSessionVideoClipViewItem(c)),
       linkedTasks: row.taskLinks.map((tl) => {
         const taskDone = tl.task.cohortId
@@ -196,7 +205,7 @@ export async function getLinkedTopicsForTasks(
         include: {
           studentProgress: {
             where: { userId },
-            select: { masteryStatus: true },
+            select: { masteryStatus: true, understoodConceptIdsJson: true },
           },
           videoClips: {
             orderBy: [{ orderIndex: "asc" }, { startSeconds: "asc" }],
@@ -212,6 +221,12 @@ export async function getLinkedTopicsForTasks(
   const result: Record<string, LinkedStudyTopicSummary[]> = {};
   for (const link of links) {
     const list = result[link.taskId] ?? [];
+    const topicConcepts = parseStudyConcepts(link.topic.conceptsJson);
+    const taskSpecificConcepts = parseStudyConcepts(link.requiredConceptsJson);
+    const mergedConcepts = mergeTopicAndTaskConcepts(topicConcepts, taskSpecificConcepts);
+    const understoodConceptIds = parseUnderstoodConceptIds(
+      link.topic.studentProgress[0]?.understoodConceptIdsJson
+    );
     list.push({
       topicId: link.topic.id,
       title: link.topic.title,
@@ -222,6 +237,8 @@ export async function getLinkedTopicsForTasks(
       estimatedMinutes: link.topic.estimatedMinutes,
       subjectId: link.topic.subjectId,
       videoClips: link.topic.videoClips.map((c) => toSessionVideoClipViewItem(c)),
+      concepts: mergedConcepts,
+      understoodConceptIds,
     });
     result[link.taskId] = list;
   }
@@ -387,7 +404,7 @@ export async function getStudyReadinessOverview(
         include: {
           studentProgress: {
             where: { userId },
-            select: { masteryStatus: true },
+            select: { masteryStatus: true, understoodConceptIdsJson: true },
           },
         },
       },

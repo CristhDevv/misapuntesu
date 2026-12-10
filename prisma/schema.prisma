@@ -638,6 +638,7 @@ model StudyTopic {
   description      String        @default("")
   estimatedMinutes Int?
   resourcesJson    String        @default("[]")
+  conceptsJson     String        @default("[]") // [{ id, title, plainExplanation, everydayExample, howUsedInTask }]
   linkedNoteId     String?
   linkedNote       NotePage?     @relation(fields: [linkedNoteId], references: [id], onDelete: SetNull)
   linkedSessionId  String?
@@ -665,8 +666,9 @@ model StudentTopicProgress {
   user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   topicId       String
   topic         StudyTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  masteryStatus String     @default("NOT_STARTED") // "NOT_STARTED" | "IN_PROGRESS" | "MASTERED"
-  personalNotes String     @default("")
+  masteryStatus            String     @default("NOT_STARTED") // "NOT_STARTED" | "IN_PROGRESS" | "MASTERED"
+  understoodConceptIdsJson String     @default("[]")
+  personalNotes            String     @default("")
   updatedAt     DateTime   @updatedAt
 
   @@unique([userId, topicId])
@@ -682,8 +684,9 @@ model TaskStudyTopic {
   task       TaskAssignment @relation(fields: [taskId], references: [id], onDelete: Cascade)
   topicId    String
   topic      StudyTopic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  orderIndex Int            @default(0)
-  reason     String         @default("")
+  orderIndex           Int            @default(0)
+  reason               String         @default("")
+  requiredConceptsJson String         @default("[]") // Conceptos aterrizados exigidos por esta actividad
 
   @@unique([taskId, topicId])
   @@index([taskId])

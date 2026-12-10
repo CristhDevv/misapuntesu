@@ -13,6 +13,13 @@ import {
   buildSubtopicTargetKey,
   isValidFrictionSignalType,
 } from "@/lib/telemetry";
+import {
+  deriveTopicMasteryFromConcepts,
+  normalizeTopicMastery,
+  parseStudyConcepts,
+  parseUnderstoodConceptIds,
+  toggleUnderstoodConceptId,
+} from "@/lib/study-plan";
 
 const offlineMutationSchema = z.object({
   clientMutationId: z.string().trim().min(1).max(160),
@@ -21,6 +28,7 @@ const offlineMutationSchema = z.object({
     "MICROCHECK_ATTEMPT",
     "FRICTION_LOST",
     "DRAFT_AUTOSAVE",
+    "CONCEPT_TOGGLE",
   ]),
   payload: z.record(z.string(), z.unknown()),
 });
@@ -374,6 +382,62 @@ export async function POST(req: NextRequest) {
               galleryOptIn,
               galleryAttribution,
               submittedAt: status === "SUBMITTED" ? new Date() : undefined,
+            },
+          });
+
+          applied += 1;
+          continue;
+        }
+
+        if (type === "CONCEPT_TOGGLE") {
+          const topicId = typeof payload.topicId === "string" ? payload.topicId.trim() : "";
+          const conceptId = typeof payload.conceptId === "string" ? payload.conceptId.trim() : "";
+          if (!topicId || !conceptId) {
+            errors.push({ clientMutationId, error: "Falta topicId o conceptId." });
+            continue;
+          }
+
+          const topic = await prisma.studyTopic.findUnique({
+            where: { id: topicId },
+            select: { id: true, subjectId: true, conceptsJson: true },
+          });
+          if (!topic) {
+            errors.push({ clientMutationId, error: "Tema no encontrado." });
+            continue;
+          }
+          const access = await resolveSubjectAccess(topic.subjectId, user.id);
+          if (!access) {
+            errors.push({ clientMutationId, error: "Sin acceso al tema." });
+            continue;
+          }
+
+          const existing = await prisma.studentTopicProgress.findUnique({
+            where: { userId_topicId: { userId: user.id, topicId } },
+            select: { masteryStatus: true, understoodConceptIdsJson: true },
+          });
+          const currentIds = parseUnderstoodConceptIds(existing?.understoodConceptIdsJson);
+          const nextIds = toggleUnderstoodConceptId(
+            currentIds,
+            conceptId,
+            typeof payload.understood === "boolean" ? payload.understood : undefined
+          );
+          const nextMastery = deriveTopicMasteryFromConcepts(
+            parseStudyConcepts(topic.conceptsJson),
+            nextIds,
+            normalizeTopicMastery(existing?.masteryStatus)
+          );
+
+          await prisma.studentTopicProgress.upsert({
+            where: { userId_topicId: { userId: user.id, topicId } },
+            create: {
+              userId: user.id,
+              topicId,
+              understoodConceptIdsJson: JSON.stringify(nextIds),
+              masteryStatus: nextMastery,
+            },
+            update: {
+              understoodConceptIdsJson: JSON.stringify(nextIds),
+              masteryStatus: nextMastery,
             },
           });
 

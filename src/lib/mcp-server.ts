@@ -39,6 +39,7 @@ import {
   normalizeGoalMetricType,
   normalizeGoalStatus,
   parseGoalCriteria,
+  serializeStudyConcepts,
 } from "@/lib/study-plan";
 import {
   getLearningGoalsForUser,
@@ -916,6 +917,21 @@ const MCP_TOOLS: McpToolDef[] = [
             },
           },
         },
+        concepts: {
+          type: "array",
+          description: "Conceptos puntuales aterrizados (ej. Prelectura, Lectura, Poslectura) con qué es, ejemplo cotidiano y cómo se usa.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              plainExplanation: { type: "string" },
+              everydayExample: { type: "string" },
+              howUsedInTask: { type: "string" },
+            },
+            required: ["title", "plainExplanation"],
+          },
+        },
         linkedNoteId: { type: ["string", "null"] },
         linkedSessionId: { type: ["string", "null"] },
         linkedTaskIds: { type: "array", items: { type: "string" } },
@@ -945,6 +961,19 @@ const MCP_TOOLS: McpToolDef[] = [
               description: { type: "string" },
               estimatedMinutes: { type: "number" },
               resources: { type: "array", items: { type: "object" } },
+              concepts: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    title: { type: "string" },
+                    plainExplanation: { type: "string" },
+                    everydayExample: { type: "string" },
+                    howUsedInTask: { type: "string" },
+                  },
+                },
+              },
               linkedTaskIds: { type: "array", items: { type: "string" } },
             },
             required: ["externalKey", "title"],
@@ -980,6 +1009,20 @@ const MCP_TOOLS: McpToolDef[] = [
               topicId: { type: "string" },
               externalKey: { type: "string" },
               reason: { type: "string", description: "Por qué se necesita este tema en la actividad" },
+              requiredConcepts: {
+                type: "array",
+                description: "Conceptos puntuales aterrizados exigidos por este trabajo (ej. Prelectura, Poslectura)",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    title: { type: "string" },
+                    plainExplanation: { type: "string" },
+                    everydayExample: { type: "string" },
+                    howUsedInTask: { type: "string" },
+                  },
+                },
+              },
               orderIndex: { type: "number" },
             },
           },
@@ -1494,9 +1537,20 @@ function parseTaskStepsForMcp(raw: unknown): string | undefined {
 async function resolveAndLinkTopicsToTask(
   taskId: string,
   subjectId: string,
-  entries: Array<{ topicId?: string; externalKey?: string; reason?: string; orderIndex?: number }>
+  entries: Array<{
+    topicId?: string;
+    externalKey?: string;
+    reason?: string;
+    requiredConcepts?: unknown;
+    orderIndex?: number;
+  }>
 ) {
-  const resolved: Array<{ topicId: string; reason: string; orderIndex: number }> = [];
+  const resolved: Array<{
+    topicId: string;
+    reason: string;
+    requiredConceptsJson: string;
+    orderIndex: number;
+  }> = [];
   for (let i = 0; i < entries.length; i++) {
     const item = entries[i];
     let targetId = item.topicId ? String(item.topicId).trim() : "";
@@ -1514,6 +1568,9 @@ async function resolveAndLinkTopicsToTask(
       resolved.push({
         topicId: targetId,
         reason: String(item.reason || "").trim(),
+        requiredConceptsJson: Array.isArray(item.requiredConcepts)
+          ? serializeStudyConcepts(item.requiredConcepts)
+          : "[]",
         orderIndex: item.orderIndex !== undefined ? Number(item.orderIndex) || i : i,
       });
     }
@@ -1526,6 +1583,7 @@ async function resolveAndLinkTopicsToTask(
         taskId,
         topicId: r.topicId,
         reason: r.reason,
+        requiredConceptsJson: r.requiredConceptsJson,
         orderIndex: r.orderIndex,
       })),
       skipDuplicates: true,
@@ -1573,6 +1631,9 @@ async function upsertSingleStudyTopicForMcp(
         ? Math.round(Number(input.estimatedMinutes))
         : null,
     resourcesJson,
+    ...(input.concepts !== undefined
+      ? { conceptsJson: serializeStudyConcepts(input.concepts) }
+      : {}),
     ...(input.linkedNoteId !== undefined
       ? { linkedNoteId: input.linkedNoteId ? String(input.linkedNoteId) : null }
       : {}),

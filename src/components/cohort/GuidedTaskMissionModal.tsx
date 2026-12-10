@@ -492,7 +492,7 @@ export function GuidedTaskMissionModal({
           </div>
 
           {/* Temas que debes estudiar antes de empezar */}
-          <TaskLinkedTopicsBox topics={linkedTopics} />
+          <TaskLinkedTopicsBox taskId={task.id} topics={linkedTopics} />
 
           {/* Lista de pasos interactiva */}
           {task.steps.length > 0 && (

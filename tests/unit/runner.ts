@@ -32,3 +32,4 @@ import "./offline_pwa.test";
 import "./wave1_backend_ai.test";
 import "./mcp_learning_pipeline.test";
 import "./antiplagiarism_e2e_security.test";
+import "./study_concepts.test";

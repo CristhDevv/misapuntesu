@@ -11,6 +11,14 @@ export type LearningGoalMetricType =
   | "FLASHCARDS_MASTERED"
   | "RECALL_GREEN";
 
+export interface StudyConceptItem {
+  id: string;
+  title: string;
+  plainExplanation: string;
+  everydayExample: string;
+  howUsedInTask?: string;
+}
+
 export interface StudyTopicResource {
   id: string;
   title: string;
@@ -34,6 +42,8 @@ export interface LinkedStudyTopicSummary {
   estimatedMinutes: number | null;
   subjectId: string;
   videoClips?: SessionVideoClipViewItem[];
+  concepts?: StudyConceptItem[];
+  understoodConceptIds?: string[];
 }
 
 export interface StudyTopicViewItem {
@@ -54,6 +64,8 @@ export interface StudyTopicViewItem {
   linkedSessionTitle: string | null;
   masteryStatus: TopicMasteryStatus;
   videoClips?: SessionVideoClipViewItem[];
+  concepts?: StudyConceptItem[];
+  understoodConceptIds?: string[];
   linkedTasks: Array<{
     taskId: string;
     title: string;
@@ -251,5 +263,181 @@ export function computeTaskReadiness(
     notStarted,
     percent,
     isReady: total === 0 || mastered === total,
+  };
+}
+
+export function buildConceptSlugId(title: string, fallbackIndex = 0): string {
+  const slug = title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 64);
+  return slug ? `c_${slug}` : `c_concepto_${fallbackIndex + 1}`;
+}
+
+export function normalizeStudyConceptsList(rawItems: unknown): StudyConceptItem[] {
+  if (!Array.isArray(rawItems)) return [];
+  const seen = new Set<string>();
+  const result: StudyConceptItem[] = [];
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const item = rawItems[i];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title || obj.nombre || "").trim();
+    if (!title) continue;
+    const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
+    const id = rawId || buildConceptSlugId(title, i);
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const plainExplanation = String(
+      obj.plainExplanation || obj.whatIs || obj.queEs || obj.explanation || ""
+    ).trim();
+    const everydayExample = String(
+      obj.everydayExample || obj.example || obj.ejemplo || ""
+    ).trim();
+    const howUsedInTask = String(
+      obj.howUsedInTask || obj.taskApplication || obj.comoSeUsa || ""
+    ).trim();
+
+    result.push({
+      id,
+      title,
+      plainExplanation: plainExplanation || "Concepto clave necesario para desarrollar este tema.",
+      everydayExample,
+      ...(howUsedInTask ? { howUsedInTask } : {}),
+    });
+  }
+
+  return result.slice(0, 12);
+}
+
+export function parseStudyConcepts(raw?: string | null): StudyConceptItem[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    return normalizeStudyConceptsList(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function serializeStudyConcepts(rawItems: unknown): string {
+  return JSON.stringify(normalizeStudyConceptsList(rawItems));
+}
+
+export function mergeTopicAndTaskConcepts(
+  topicConcepts: StudyConceptItem[],
+  taskSpecificConcepts: StudyConceptItem[]
+): StudyConceptItem[] {
+  if (taskSpecificConcepts.length === 0) return topicConcepts;
+  if (topicConcepts.length === 0) return taskSpecificConcepts;
+
+  const byKey = new Map<string, StudyConceptItem>();
+  for (const c of topicConcepts) {
+    byKey.set(c.id, c);
+  }
+  for (const tc of taskSpecificConcepts) {
+    const existing = byKey.get(tc.id);
+    byKey.set(
+      tc.id,
+      existing
+        ? {
+            ...existing,
+            ...tc,
+            plainExplanation: tc.plainExplanation || existing.plainExplanation,
+            everydayExample: tc.everydayExample || existing.everydayExample,
+            howUsedInTask: tc.howUsedInTask || existing.howUsedInTask,
+          }
+        : tc
+    );
+  }
+  return Array.from(byKey.values()).slice(0, 12);
+}
+
+export function parseUnderstoodConceptIds(raw?: string | null): string[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean))
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function toggleUnderstoodConceptId(
+  currentIds: string[],
+  conceptId: string,
+  forceUnderstood?: boolean
+): string[] {
+  const cleanId = conceptId.trim();
+  if (!cleanId) return currentIds;
+  const set = new Set(currentIds);
+  const nextValue = typeof forceUnderstood === "boolean" ? forceUnderstood : !set.has(cleanId);
+  if (nextValue) {
+    set.add(cleanId);
+  } else {
+    set.delete(cleanId);
+  }
+  return Array.from(set);
+}
+
+export function deriveTopicMasteryFromConcepts(
+  concepts: Array<{ id: string }>,
+  understoodIds: string[],
+  fallbackMastery: TopicMasteryStatus = "NOT_STARTED"
+): TopicMasteryStatus {
+  if (!concepts || concepts.length === 0) return fallbackMastery;
+  const understoodSet = new Set(understoodIds);
+  const doneCount = concepts.filter((c) => understoodSet.has(c.id)).length;
+  if (doneCount === 0) return "NOT_STARTED";
+  if (doneCount >= concepts.length) return "MASTERED";
+  return "IN_PROGRESS";
+}
+
+export function computeTaskConceptReadiness(
+  linkedTopics: Array<{
+    topicId: string;
+    title: string;
+    concepts?: StudyConceptItem[];
+    understoodConceptIds?: string[];
+  }>
+): {
+  totalConcepts: number;
+  understoodCount: number;
+  pendingCount: number;
+  pendingConcepts: Array<{ topicId: string; topicTitle: string; concept: StudyConceptItem }>;
+} {
+  let totalConcepts = 0;
+  let understoodCount = 0;
+  const pendingConcepts: Array<{ topicId: string; topicTitle: string; concept: StudyConceptItem }> = [];
+
+  for (const topic of linkedTopics) {
+    const concepts = topic.concepts ?? [];
+    const understoodSet = new Set(topic.understoodConceptIds ?? []);
+    totalConcepts += concepts.length;
+    for (const concept of concepts) {
+      if (understoodSet.has(concept.id)) {
+        understoodCount += 1;
+      } else {
+        pendingConcepts.push({
+          topicId: topic.topicId,
+          topicTitle: topic.title,
+          concept,
+        });
+      }
+    }
+  }
+
+  return {
+    totalConcepts,
+    understoodCount,
+    pendingCount: Math.max(0, totalConcepts - understoodCount),
+    pendingConcepts,
   };
 }

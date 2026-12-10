@@ -5,14 +5,20 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { parseCalendarDate } from "@/lib/utils";
 import {
+  deriveTopicMasteryFromConcepts,
   normalizeExternalKey,
   normalizeGoalMetricType,
   normalizeGoalStatus,
   normalizeTopicMastery,
   parseGoalCriteria,
+  parseStudyConcepts,
+  parseUnderstoodConceptIds,
+  serializeStudyConcepts,
   toggleGoalCriterion,
+  toggleUnderstoodConceptId,
   TopicMasteryStatus,
 } from "@/lib/study-plan";
+import { generateStudyConceptsAI } from "@/lib/ai/study-concepts-ai";
 import { resolveSubjectAccess } from "@/server/study-plan-queries";
 
 type ActionResponse<T = unknown> =
@@ -38,6 +44,7 @@ export async function upsertStudyTopicAction(rawData: {
   description?: string;
   estimatedMinutes?: number | null;
   resources?: Array<{ id?: string; title: string; url: string; type?: string }>;
+  concepts?: unknown;
   linkedNoteId?: string | null;
   linkedSessionId?: string | null;
   linkedTaskIds?: string[];
@@ -82,6 +89,9 @@ export async function upsertStudyTopicAction(rawData: {
           ? Math.round(Number(rawData.estimatedMinutes))
           : null,
       resourcesJson,
+      ...(rawData.concepts !== undefined
+        ? { conceptsJson: serializeStudyConcepts(rawData.concepts) }
+        : {}),
       linkedNoteId: rawData.linkedNoteId || null,
       linkedSessionId: rawData.linkedSessionId || null,
     };
@@ -199,9 +209,195 @@ export async function setStudentTopicMasteryAction(
   }
 }
 
+export async function toggleConceptUnderstoodAction(
+  topicId: string,
+  conceptId: string,
+  understood?: boolean,
+  explicitUserId?: string
+): Promise<
+  ActionResponse<{
+    topicId: string;
+    understoodConceptIds: string[];
+    masteryStatus: TopicMasteryStatus;
+  }>
+> {
+  try {
+    const userId = explicitUserId || (await getCurrentUser())?.id;
+    if (!userId) return { success: false, error: "Debes iniciar sesión." };
+
+    const topic = await prisma.studyTopic.findUnique({
+      where: { id: topicId },
+      select: { id: true, subjectId: true, conceptsJson: true },
+    });
+    if (!topic) return { success: false, error: "Tema no encontrado." };
+
+    const access = await resolveSubjectAccess(topic.subjectId, userId);
+    if (!access || !access.canView) {
+      return { success: false, error: "No tienes acceso a esta materia." };
+    }
+
+    const existing = await prisma.studentTopicProgress.findUnique({
+      where: { userId_topicId: { userId, topicId: topic.id } },
+      select: { masteryStatus: true, understoodConceptIdsJson: true },
+    });
+
+    const currentIds = parseUnderstoodConceptIds(existing?.understoodConceptIdsJson);
+    const nextIds = toggleUnderstoodConceptId(currentIds, conceptId, understood);
+    const concepts = parseStudyConcepts(topic.conceptsJson);
+    const nextMastery = deriveTopicMasteryFromConcepts(
+      concepts,
+      nextIds,
+      normalizeTopicMastery(existing?.masteryStatus)
+    );
+
+    await prisma.studentTopicProgress.upsert({
+      where: { userId_topicId: { userId, topicId: topic.id } },
+      update: {
+        understoodConceptIdsJson: JSON.stringify(nextIds),
+        masteryStatus: nextMastery,
+      },
+      create: {
+        userId,
+        topicId: topic.id,
+        understoodConceptIdsJson: JSON.stringify(nextIds),
+        masteryStatus: nextMastery,
+      },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${topic.subjectId}`);
+    return {
+      success: true,
+      data: { topicId: topic.id, understoodConceptIds: nextIds, masteryStatus: nextMastery },
+    };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function generateTopicConceptsAction(
+  topicId: string,
+  taskId?: string,
+  forceRegenerate = false
+): Promise<ActionResponse<{ topicId: string; count: number }>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Debes iniciar sesión." };
+
+    const topic = await prisma.studyTopic.findUnique({
+      where: { id: topicId },
+      include: {
+        subject: { select: { id: true, name: true } },
+      },
+    });
+    if (!topic) return { success: false, error: "Tema no encontrado." };
+
+    const access = await resolveSubjectAccess(topic.subjectId, user.id);
+    if (!access || !access.canManage) {
+      return { success: false, error: "No tienes permisos para aterrizar este tema." };
+    }
+
+    const existingConcepts = parseStudyConcepts(topic.conceptsJson);
+    if (existingConcepts.length > 0 && !forceRegenerate) {
+      return { success: true, data: { topicId: topic.id, count: existingConcepts.length } };
+    }
+
+    let taskContext: { title?: string; description?: string; reason?: string } = {};
+    if (taskId) {
+      const link = await prisma.taskStudyTopic.findUnique({
+        where: { taskId_topicId: { taskId, topicId: topic.id } },
+        include: {
+          task: { select: { title: true, description: true } },
+        },
+      });
+      if (link) {
+        taskContext = {
+          title: link.task.title,
+          description: link.task.description,
+          reason: link.reason,
+        };
+      }
+    }
+
+    const generated = await generateStudyConceptsAI({
+      subjectName: topic.subject.name,
+      topicTitle: topic.title,
+      learningOutcome: topic.learningOutcome,
+      description: topic.description,
+      taskTitle: taskContext.title,
+      taskDescription: taskContext.description,
+      taskReason: taskContext.reason,
+    });
+
+    await prisma.studyTopic.update({
+      where: { id: topic.id },
+      data: { conceptsJson: JSON.stringify(generated.concepts) },
+    });
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${topic.subjectId}`);
+    return { success: true, data: { topicId: topic.id, count: generated.concepts.length } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+export async function generateTaskMissingConceptsAction(
+  taskId: string
+): Promise<ActionResponse<{ updatedTopics: number }>> {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: "Debes iniciar sesión." };
+
+    const task = await prisma.taskAssignment.findUnique({
+      where: { id: taskId },
+      include: {
+        subject: { select: { id: true, name: true } },
+        topicLinks: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            topic: true,
+          },
+        },
+      },
+    });
+    if (!task) return { success: false, error: "Actividad no encontrada." };
+
+    const access = await resolveSubjectAccess(task.subjectId, user.id);
+    if (!access || !access.canManage) {
+      return { success: false, error: "No tienes permisos para aterrizar esta actividad." };
+    }
+
+    let updatedTopics = 0;
+    for (const link of task.topicLinks) {
+      if (parseStudyConcepts(link.topic.conceptsJson).length > 0) continue;
+      const generated = await generateStudyConceptsAI({
+        subjectName: task.subject.name,
+        topicTitle: link.topic.title,
+        learningOutcome: link.topic.learningOutcome,
+        description: link.topic.description,
+        taskTitle: task.title,
+        taskDescription: task.description,
+        taskReason: link.reason,
+      });
+      await prisma.studyTopic.update({
+        where: { id: link.topic.id },
+        data: { conceptsJson: JSON.stringify(generated.concepts) },
+      });
+      updatedTopics += 1;
+    }
+
+    safeRevalidate("/");
+    safeRevalidate(`/subjects/${task.subjectId}`);
+    return { success: true, data: { updatedTopics } };
+  } catch (err: unknown) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
 export async function linkTopicsToTaskAction(
   taskId: string,
-  links: Array<{ topicId: string; reason?: string }>
+  links: Array<{ topicId: string; reason?: string; requiredConcepts?: unknown }>
 ): Promise<ActionResponse<boolean>> {
   try {
     const user = await getCurrentUser();
@@ -226,6 +422,9 @@ export async function linkTopicsToTaskAction(
           topicId: l.topicId,
           orderIndex: idx,
           reason: String(l.reason || "").trim(),
+          ...(l.requiredConcepts !== undefined
+            ? { requiredConceptsJson: serializeStudyConcepts(l.requiredConcepts) }
+            : {}),
         })),
         skipDuplicates: true,
       });
