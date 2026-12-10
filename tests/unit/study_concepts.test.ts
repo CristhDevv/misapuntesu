@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildConceptSlugId,
+  buildConceptTutorPrompt,
   computeTaskConceptReadiness,
   deriveTopicMasteryFromConcepts,
   mergeTopicAndTaskConcepts,
@@ -78,6 +79,17 @@ test("Unit - StudyConcepts: serialización, fusión tema+tarea, dominio derivado
   assert.equal(readiness.understoodCount, 1);
   assert.equal(readiness.pendingCount, 1);
   assert.equal(readiness.pendingConcepts[0].concept.title, "Poslectura");
+
+  const prompt = buildConceptTutorPrompt({
+    conceptTitle: "Organización del tiempo",
+    subjectName: "Técnicas de Aprendizaje Autónomo",
+    taskContext: "Pomodoro o matriz Eisenhower",
+  });
+  assert.match(prompt, /1\. Definición técnica/);
+  assert.match(prompt, /2\. Definición fácil de entender/);
+  assert.match(prompt, /3\. Ejemplos reales y fáciles de entender/);
+  assert.match(prompt, /4\. Ejercicios prácticos/);
+  assert.match(prompt, /darlo por finalizado/);
 });
 
 test("Unit - StudyConcepts AI: parsea JSON de Gemini y usa fallback determinista si falla", async () => {

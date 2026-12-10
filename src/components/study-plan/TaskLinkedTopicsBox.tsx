@@ -10,11 +10,8 @@ import {
   Play,
   ChevronDown,
   Check,
-  Sparkles,
-  Loader2,
-  Lightbulb,
-  Target,
 } from "lucide-react";
+import { ConceptPromptButton } from "./ConceptPromptButton";
 import {
   formatClipSeconds,
   type SessionVideoClipViewItem,
@@ -30,7 +27,6 @@ import {
   TopicMasteryStatus,
 } from "@/lib/study-plan";
 import {
-  generateTaskMissingConceptsAction,
   setStudentTopicMasteryAction,
   toggleConceptUnderstoodAction,
 } from "@/server/study-plan-actions";
@@ -47,7 +43,6 @@ const QUICK_ORDER: TopicMasteryStatus[] = ["NOT_STARTED", "IN_PROGRESS", "MASTER
 
 export function TaskLinkedTopicsBox({
   taskId,
-  canManage = false,
   topics = [],
 }: TaskLinkedTopicsBoxProps) {
   const router = useRouter();
@@ -58,8 +53,6 @@ export function TaskLinkedTopicsBox({
     const firstWithConcepts = topics.find((t) => (t.concepts?.length ?? 0) > 0);
     return firstWithConcepts ? { [firstWithConcepts.topicId]: true } : {};
   });
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [genError, setGenError] = useState<string | null>(null);
   const [activeClip, setActiveClip] = useState<SessionVideoClipViewItem | null>(null);
 
   useEffect(() => {
@@ -86,7 +79,6 @@ export function TaskLinkedTopicsBox({
 
   const readiness = computeTaskReadiness(currentTopics);
   const conceptReadiness = computeTaskConceptReadiness(currentTopics);
-  const hasAnyMissingConcepts = currentTopics.some((t) => t.concepts.length === 0);
 
   const cycleMastery = (topic: (typeof currentTopics)[number]) => {
     const cur = topic.masteryStatus;
@@ -131,24 +123,6 @@ export function TaskLinkedTopicsBox({
       }
       router.refresh();
     });
-  };
-
-  const handleGenerateConcepts = async () => {
-    if (!taskId || isGenerating) return;
-    setIsGenerating(true);
-    setGenError(null);
-    try {
-      const res = await generateTaskMissingConceptsAction(taskId);
-      if (!res.success) {
-        setGenError(res.error || "No se pudieron aterrizar los conceptos.");
-        return;
-      }
-      router.refresh();
-    } catch {
-      setGenError("No se pudieron aterrizar los conceptos. Intenta de nuevo.");
-    } finally {
-      setIsGenerating(false);
-    }
   };
 
   const handleStartFirstPending = () => {
@@ -225,34 +199,7 @@ export function TaskLinkedTopicsBox({
         </div>
       )}
 
-      {/* Botón para aterrizar conceptos en trabajos que aún tienen temas generales */}
-      {canManage && taskId && hasAnyMissingConcepts && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F2F2F7] border border-black/5">
-          <span className="text-[11px] text-[#3A3A3C]">
-            Algunos temas aún están generales. Desglósalos en conceptos puntuales para todo el grupo.
-          </span>
-          <button
-            type="button"
-            disabled={isGenerating}
-            data-testid="generate-task-concepts-btn"
-            onClick={handleGenerateConcepts}
-            className="min-h-[34px] px-3 rounded-xl bg-[#AF52DE] hover:bg-[#9B3CD0] text-white text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
-          >
-            {isGenerating ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            <span>{isGenerating ? "Aterrizando..." : "Aterrizar conceptos"}</span>
-          </button>
-        </div>
-      )}
-
-      {genError && (
-        <p className="text-[11px] font-medium text-red-600 px-1">{genError}</p>
-      )}
-
-      {/* Lista de temas y conceptos aterrizados */}
+      {/* Lista de temas y conceptos con prompt para tu IA */}
       <div className="space-y-2.5">
         {currentTopics.map((topic) => {
           const meta = TOPIC_MASTERY_META[topic.masteryStatus];
@@ -304,7 +251,18 @@ export function TaskLinkedTopicsBox({
                 </p>
               )}
 
-              {/* Toggle para ver los conceptos aterrizados */}
+              {/* Prompt directo cuando el tema general no tiene sub-conceptos */}
+              {!hasConcepts && (
+                <div className="pt-0.5">
+                  <ConceptPromptButton
+                    conceptTitle={topic.title}
+                    taskContext={topic.reason || topic.learningOutcome || undefined}
+                    testId={`copy-topic-prompt-${topic.topicId}`}
+                  />
+                </div>
+              )}
+
+              {/* Toggle para ver los conceptos del tema */}
               {hasConcepts && (
                 <button
                   type="button"
@@ -320,7 +278,7 @@ export function TaskLinkedTopicsBox({
                   <span>
                     {isExpanded
                       ? "Ocultar conceptos"
-                      : `Ver ${topic.concepts.length} conceptos puntuales`}
+                      : `Ver ${topic.concepts.length} conceptos`}
                   </span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`}
@@ -328,7 +286,7 @@ export function TaskLinkedTopicsBox({
                 </button>
               )}
 
-              {/* Conceptos puntuales aterrizados */}
+              {/* Conceptos generales con prompt copiable para tu IA */}
               {hasConcepts && isExpanded && (
                 <div className="space-y-2 pt-1">
                   {topic.concepts.map((concept) => {
@@ -338,7 +296,7 @@ export function TaskLinkedTopicsBox({
                         key={concept.id}
                         id={`concept-card-${topic.topicId}-${concept.id}`}
                         data-testid={`concept-card-${concept.id}`}
-                        className={`p-3 rounded-2xl border space-y-2 transition-colors ${
+                        className={`p-3 rounded-2xl border space-y-2.5 transition-colors ${
                           understood
                             ? "bg-emerald-50/70 border-emerald-200"
                             : "bg-white border-black/5"
@@ -364,34 +322,19 @@ export function TaskLinkedTopicsBox({
                           </button>
                         </div>
 
-                        <p className="text-xs text-[#1C1C1E] leading-relaxed">
-                          <span className="font-semibold text-[#007AFF]">Qué es: </span>
-                          {concept.plainExplanation}
-                        </p>
-
-                        {concept.everydayExample && (
-                          <p className="text-[11px] text-[#3A3A3C] leading-relaxed flex items-start gap-1.5">
-                            <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                            <span>
-                              <strong className="font-semibold text-[#1C1C1E]">Ejemplo: </strong>
-                              {concept.everydayExample}
-                            </span>
-                          </p>
-                        )}
-
-                        {concept.howUsedInTask && (
-                          <p className="text-[11px] text-[#3A3A3C] leading-relaxed flex items-start gap-1.5">
-                            <Target className="w-3.5 h-3.5 text-[#AF52DE] shrink-0 mt-0.5" />
-                            <span>
-                              <strong className="font-semibold text-[#1C1C1E]">
-                                En este trabajo:{" "}
-                              </strong>
-                              {concept.howUsedInTask}
-                            </span>
-                          </p>
-                        )}
-
-                        <div className="flex justify-end pt-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <ConceptPromptButton
+                            conceptTitle={concept.title}
+                            topicTitle={topic.title}
+                            taskContext={
+                              concept.howUsedInTask ||
+                              topic.reason ||
+                              topic.learningOutcome ||
+                              undefined
+                            }
+                            customPrompt={concept.studyPrompt}
+                            testId={`copy-prompt-${concept.id}`}
+                          />
                           <FrictionLostButton
                             subjectId={topic.subjectId}
                             taskId={taskId}

@@ -920,7 +920,8 @@ const MCP_TOOLS: McpToolDef[] = [
         },
         concepts: {
           type: "array",
-          description: "Conceptos puntuales aterrizados (ej. Prelectura, Lectura, Poslectura) con qué es, ejemplo cotidiano y cómo se usa.",
+          description:
+            "Conceptos generales clave (ideal 1 a 5 por tema/tarea). Usa studyPrompt con el prompt copiable de 4 pasos (definición técnica, fácil, ejemplos reales y ejercicios hasta dominar).",
           items: {
             type: "object",
             properties: {
@@ -929,6 +930,11 @@ const MCP_TOOLS: McpToolDef[] = [
               plainExplanation: { type: "string" },
               everydayExample: { type: "string" },
               howUsedInTask: { type: "string" },
+              studyPrompt: {
+                type: "string",
+                description:
+                  "Prompt listo para copiar y pegar en cualquier IA favorita (1. Definición técnica, 2. Definición fácil, 3. Ejemplos reales, 4. Ejercicios prácticos hasta dominar)",
+              },
               technicalDefinition: {
                 type: "string",
                 description: "Definición técnica corta para parciales y entregas formales",
@@ -997,6 +1003,7 @@ const MCP_TOOLS: McpToolDef[] = [
                     plainExplanation: { type: "string" },
                     everydayExample: { type: "string" },
                     howUsedInTask: { type: "string" },
+                    studyPrompt: { type: "string" },
                     technicalDefinition: { type: "string" },
                     quickQuiz: {
                       type: "object",
@@ -1066,6 +1073,7 @@ const MCP_TOOLS: McpToolDef[] = [
                     plainExplanation: { type: "string" },
                     everydayExample: { type: "string" },
                     howUsedInTask: { type: "string" },
+                    studyPrompt: { type: "string" },
                     technicalDefinition: { type: "string" },
                     quickQuiz: {
                       type: "object",

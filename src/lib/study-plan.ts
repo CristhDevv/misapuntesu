@@ -25,6 +25,7 @@ export interface StudyConceptItem {
   everydayExample: string;
   technicalDefinition?: string;
   howUsedInTask?: string;
+  studyPrompt?: string;
   quickQuiz?: ConceptQuickQuiz;
 }
 
@@ -314,6 +315,9 @@ export function normalizeStudyConceptsList(rawItems: unknown): StudyConceptItem[
     const technicalDefinition = String(
       obj.technicalDefinition || obj.definicionTecnica || obj.formalDefinition || ""
     ).trim();
+    const studyPrompt = String(
+      obj.studyPrompt || obj.promptParaIA || obj.aiPrompt || obj.prompt || ""
+    ).trim();
 
     let quickQuiz: ConceptQuickQuiz | undefined;
     if (obj.quickQuiz && typeof obj.quickQuiz === "object") {
@@ -350,6 +354,7 @@ export function normalizeStudyConceptsList(rawItems: unknown): StudyConceptItem[
       everydayExample,
       ...(technicalDefinition ? { technicalDefinition } : {}),
       ...(howUsedInTask ? { howUsedInTask } : {}),
+      ...(studyPrompt ? { studyPrompt } : {}),
       ...(quickQuiz ? { quickQuiz } : {}),
     });
   }
@@ -392,11 +397,51 @@ export function mergeTopicAndTaskConcepts(
             plainExplanation: tc.plainExplanation || existing.plainExplanation,
             everydayExample: tc.everydayExample || existing.everydayExample,
             howUsedInTask: tc.howUsedInTask || existing.howUsedInTask,
+            studyPrompt: tc.studyPrompt || existing.studyPrompt,
           }
         : tc
     );
   }
   return Array.from(byKey.values()).slice(0, 12);
+}
+
+/**
+ * Construye un prompt listo para copiar y pegar en cualquier IA externa (ChatGPT, Gemini, Claude)
+ * para dominar un concepto general en 4 pasos (definición técnica, fácil, ejemplos y ejercicios).
+ */
+export function buildConceptTutorPrompt(input: {
+  conceptTitle: string;
+  topicTitle?: string;
+  subjectName?: string;
+  taskContext?: string;
+  customPrompt?: string;
+}): string {
+  const custom = (input.customPrompt || "").trim();
+  if (custom) return custom;
+
+  const title = input.conceptTitle.trim() || "este concepto";
+  const topic = (input.topicTitle || "").trim();
+  const subject = (input.subjectName || "").trim();
+  const context = (input.taskContext || "").trim();
+
+  const headerParts = [`Explícame el concepto "${title}"`];
+  if (topic && topic.toLowerCase() !== title.toLowerCase()) {
+    headerParts.push(`del tema "${topic}"`);
+  }
+  if (subject) {
+    headerParts.push(`de la materia "${subject}"`);
+  }
+  if (context) {
+    headerParts.push(`(enfocado en: ${context})`);
+  }
+
+  return `${headerParts.join(" ")}.
+
+Por favor enséñamelo paso a paso con esta estructura exacta:
+1. Definición técnica: precisa y formal para usar en trabajos y parciales.
+2. Definición fácil de entender: explicada en lenguaje sencillo y cotidiano, sin enredos.
+3. Ejemplos reales y fáciles de entender: casos prácticos de la vida diaria y aplicados a esta actividad.
+4. Ejercicios prácticos interactivos: hazme preguntas o ejercicios prácticos uno a la vez, espera mi respuesta, dame retroalimentación y dime explícitamente cuando consideres que ya domino el concepto para darlo por finalizado.`;
 }
 
 export function parseUnderstoodConceptIds(raw?: string | null): string[] {

@@ -17,8 +17,8 @@ import {
   ChevronDown,
   Check,
   Sparkles,
-  Lightbulb,
 } from "lucide-react";
+import { ConceptPromptButton } from "./ConceptPromptButton";
 import {
   formatClipSeconds,
   type SessionVideoClipViewItem,
@@ -472,6 +472,13 @@ export function SubjectStudyRoadmapTab({
                         ) : null}
                       </div>
 
+                      {(!topic.concepts || topic.concepts.length === 0) && (
+                        <ConceptPromptButton
+                          conceptTitle={topic.title}
+                          taskContext={topic.learningOutcome || undefined}
+                        />
+                      )}
+
                       {/* Conceptos puntuales aterrizados del tema */}
                       {topic.concepts && topic.concepts.length > 0 && expandedConcepts[topic.id] && (
                         <div className="space-y-2 p-3 rounded-2xl bg-[#F2F2F7]/80">
@@ -506,15 +513,12 @@ export function SubjectStudyRoadmapTab({
                                     <span>{understood ? "Entendido" : "Lo entiendo"}</span>
                                   </button>
                                 </div>
-                                <p className="text-xs text-[#3A3A3C] leading-relaxed">
-                                  {concept.plainExplanation}
-                                </p>
-                                {concept.everydayExample && (
-                                  <p className="text-[11px] text-[#636366] flex items-start gap-1.5">
-                                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                                    <span>{concept.everydayExample}</span>
-                                  </p>
-                                )}
+                                <ConceptPromptButton
+                                  conceptTitle={concept.title}
+                                  topicTitle={topic.title}
+                                  taskContext={concept.howUsedInTask || topic.learningOutcome || undefined}
+                                  customPrompt={concept.studyPrompt}
+                                />
                               </div>
                             );
                           })}
