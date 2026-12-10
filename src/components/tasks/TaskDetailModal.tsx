@@ -27,10 +27,7 @@ import {
 } from "@/lib/utils";
 import { toggleTaskAction } from "@/server/actions";
 import { toggleStudentTaskStepAction } from "@/server/cohort-actions";
-import {
-  getMyPrivateDraftAction,
-  getTaskGroupSynthesisAction,
-} from "@/server/antiplagiarism-actions";
+import { getMyPrivateDraftAction } from "@/server/antiplagiarism-actions";
 import { getMySocraticReviewsAction } from "@/server/rubric-audit-actions";
 import { translateTaskRubricAction } from "@/server/learning-pack-actions";
 import { enqueueOfflineMutation } from "@/lib/offline/sync-queue";
@@ -46,11 +43,6 @@ import {
   SocraticRubricReviewPanel,
   type SocraticReviewViewItem,
 } from "@/components/integrity/SocraticRubricReviewPanel";
-import {
-  AnonymousSynthesisBoard,
-  type AnonymousSynthesisViewData,
-} from "@/components/integrity/AnonymousSynthesisBoard";
-import { PostDueReferenceGallery } from "@/components/integrity/PostDueReferenceGallery";
 
 export interface TaskResourceItem {
   id: string;
@@ -101,7 +93,7 @@ interface TaskDetailModalProps {
   canManage?: boolean;
 }
 
-type TaskModalTab = "details" | "guide" | "draft" | "group";
+type TaskModalTab = "details" | "guide" | "draft";
 
 function parseResources(jsonStr?: string | null): TaskResourceItem[] {
   if (!jsonStr) return [];
@@ -148,8 +140,6 @@ export function TaskDetailModal({
   const [reviewsState, setReviewsState] = useState<SocraticReviewViewItem[]>([]);
   const [quotaRemaining, setQuotaRemaining] = useState(3);
   const [maxQuota, setMaxQuota] = useState(3);
-  const [synthesisLoaded, setSynthesisLoaded] = useState(false);
-  const [synthesisState, setSynthesisState] = useState<AnonymousSynthesisViewData | null>(null);
 
   useEffect(() => {
     if (!task || !isOpen) return;
@@ -172,15 +162,12 @@ export function TaskDetailModal({
     setReviewsState([]);
     setQuotaRemaining(task.socraticMaxReviews ?? 3);
     setMaxQuota(task.socraticMaxReviews ?? 3);
-    setSynthesisLoaded(false);
-    setSynthesisState(null);
 
     let cancelled = false;
     Promise.all([
       getMyPrivateDraftAction(task.id).catch(() => null),
       getMySocraticReviewsAction(task.id).catch(() => null),
-      getTaskGroupSynthesisAction(task.id).catch(() => null),
-    ]).then(([draftRes, reviewsRes, synthRes]) => {
+    ]).then(([draftRes, reviewsRes]) => {
       if (cancelled) return;
       if (draftRes && draftRes.success && draftRes.data) {
         setDraftState({
@@ -197,11 +184,6 @@ export function TaskDetailModal({
         setMaxQuota(reviewsRes.data.quota.maxReviews);
       }
       setDraftLoaded(true);
-
-      if (synthRes && synthRes.success && synthRes.data) {
-        setSynthesisState(synthRes.data.synthesis);
-      }
-      setSynthesisLoaded(true);
     });
 
     return () => {
@@ -330,13 +312,12 @@ export function TaskDetailModal({
         </div>
 
         {/* Pestañas segmentadas sin scroll horizontal */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-[#F2F2F7] p-1 rounded-2xl">
+        <div className="grid grid-cols-3 gap-1 bg-[#F2F2F7] p-1 rounded-2xl">
           {(
             [
               { id: "details", label: "Detalles" },
               { id: "guide", label: "Guía y Bloques" },
               { id: "draft", label: "Mi Borrador y Auditoría" },
-              { id: "group", label: "Grupo" },
             ] as Array<{ id: TaskModalTab; label: string }>
           ).map((tab) => (
             <button
@@ -433,33 +414,6 @@ export function TaskDetailModal({
                 />
               </>
             )}
-          </div>
-        )}
-
-        {activeTab === "group" && (
-          <div className="space-y-4">
-            {!synthesisLoaded ? (
-              <div className="flex items-center gap-2 p-6 rounded-2xl bg-[#F2F2F7] text-xs font-semibold text-[#636366]">
-                <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
-                <span>Cargando síntesis anónima del grupo...</span>
-              </div>
-            ) : (
-              <AnonymousSynthesisBoard
-                key={`synth-${task.id}`}
-                taskId={task.id}
-                canManage={effectiveCanManage}
-                initialSynthesis={synthesisState}
-              />
-            )}
-            <PostDueReferenceGallery
-              key={`gallery-${task.id}`}
-              taskId={task.id}
-              unlocksAtIso={
-                task.galleryUnlockAtIso ??
-                (task.dueAtUtc ? new Date(task.dueAtUtc).toISOString() : null)
-              }
-              isUnlocked={Boolean(task.isGalleryUnlocked)}
-            />
           </div>
         )}
 

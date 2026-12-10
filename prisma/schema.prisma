@@ -60,6 +60,7 @@ model User {
   heroInventory        HeroInventoryItem[]
   weeklyBossEncounters WeeklyBossEncounter[]
   dailyQuestProgress   DailyQuestProgress[]
+  campusAlerts         CampusAlert[]
 
   @@map("users")
 }
@@ -90,8 +91,12 @@ model Subject {
   color        String            @default("#007AFF") // Apple hex: #007AFF, #5856D6, #34C759, #FF9500, #FF2D55, #AF52DE, #5AC8FA
   teacherName  String?           // Nombre del profesor
   defaultRoom  String?           // ej. "Bloque B - Salón 204"
-  passingGrade Float             @default(3.0) // Nota mínima para aprobar (sobre 5.0)
-  createdAt    DateTime          @default(now())
+  passingGrade  Float             @default(3.0) // Nota mínima para aprobar (sobre 5.0)
+  semesterLabel String            @default("Semestre Actual")
+  credits       Int               @default(3)
+  targetGrade   Float             @default(4.3)
+  isArchived    Boolean           @default(false)
+  createdAt     DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
   schedules    ScheduleBlock[]
@@ -110,6 +115,7 @@ model Subject {
   audioCapsules       SessionAudioCapsule[]
   frictionEvents      FrictionTelemetryEvent[]
   remediationCapsules RemediationCapsule[]
+  campusAlerts        CampusAlert[]
 
   @@index([userId])
   @@index([cohortId])
@@ -1171,4 +1177,24 @@ model DailyQuestProgress {
 
   @@unique([userId, dateIso, questKey])
   @@map("daily_quest_progress")
+}
+
+// 35. Alertas y Anuncios del Campus (LMS / Portal Universitario)
+model CampusAlert {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId   String?
+  subject     Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  externalKey String
+  category    String   @default("ANNOUNCEMENT")
+  title       String
+  summary     String   @default("")
+  campusUrl   String?
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, externalKey])
+  @@index([userId, isRead, createdAt])
+  @@map("campus_alerts")
 }

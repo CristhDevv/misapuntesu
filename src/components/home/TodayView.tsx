@@ -24,14 +24,17 @@ import {
   AlertTriangle,
   ClipboardList,
   Layers,
-  Users,
 } from "lucide-react";
 import { QuickErrorModal } from "@/components/errors/QuickErrorModal";
 import { TaskDetailModal, TaskDetailItem } from "@/components/tasks/TaskDetailModal";
-import { CohortManagerModal } from "@/components/cohort/CohortManagerModal";
 import type { CohortManagementData } from "@/server/cohort-queries";
 import type { LearningGoalViewItem, LinkedStudyTopicSummary } from "@/lib/study-plan";
 import { LearningGoalsCard } from "@/components/study-plan/LearningGoalsCard";
+import {
+  CampusRadarCard,
+  type CampusAlertViewItem,
+} from "@/components/radar/CampusRadarCard";
+import { DailyTimePlanCard } from "@/components/home/DailyTimePlanCard";
 import {
   formatDate,
   formatDateFull,
@@ -190,6 +193,7 @@ interface TodayViewProps {
     completed: LearningGoalViewItem[];
   };
   taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
+  campusAlerts?: CampusAlertViewItem[];
 }
 
 export function TodayView({
@@ -197,6 +201,7 @@ export function TodayView({
   cohortManagementData = null,
   learningGoals,
   taskTopicsMap,
+  campusAlerts = [],
 }: TodayViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -208,7 +213,6 @@ export function TodayView({
 
   // Bitácora rápida de errores y detalle de tarea
   const [isQuickErrorOpen, setIsQuickErrorOpen] = useState(false);
-  const [isCohortManagerOpen, setIsCohortManagerOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
   const [optimisticTasks, setOptimisticTasks] = useState<Record<string, boolean>>({});
   const [pendingTaskIds, setPendingTaskIds] = useState<Record<string, boolean>>({});
@@ -364,31 +368,8 @@ export function TodayView({
           </h1>
         </div>
 
-        {/* Botones de Cabecera: Grupo + Mapa de calor (solo líderes) + Modo Sencillo + Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
+        {/* Botones de Cabecera: Registrar Error + Clase en Vivo + Briefing Gemini + Campana */}
         <div className="flex flex-wrap items-center gap-2">
-          {isCohortLeader && (
-            <Link
-              href="/cohort/insights"
-              data-testid="cohort-insights-link"
-              className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-[#B25E00] border border-amber-200/80 text-xs font-semibold shadow-2xs transition-all active:scale-95"
-              title="Ver mapa de calor de temas difíciles del grupo"
-            >
-              <Flame className="w-3.5 h-3.5" />
-              <span>Mapa de calor del grupo</span>
-            </Link>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsCohortManagerOpen(true)}
-            data-testid="open-cohort-manager-btn"
-            className="min-h-[40px] flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white hover:bg-white/90 text-[#1C1C1E] border border-black/10 text-xs font-semibold shadow-2xs transition-all active:scale-95"
-            title="Crear o gestionar tu grupo de carrera"
-          >
-            <Users className="w-3.5 h-3.5 text-[#007AFF]" />
-            <span>{cohortManagementData ? "Mi grupo" : "Grupo"}</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setIsQuickErrorOpen(true)}
@@ -475,6 +456,9 @@ export function TodayView({
           )}
         </section>
       )}
+
+      {/* 2.5 Novedades del Campus (Radar personal) */}
+      <CampusRadarCard initialAlerts={campusAlerts} />
 
       {/* 3.5 Metas formativas medibles y sugerencias */}
       {learningGoals && (
@@ -790,8 +774,19 @@ export function TodayView({
                   </p>
                 )}
 
-                {(task.guideNote || resourcesCount > 0) && (
+                {(task.guideNote || resourcesCount > 0 || isExamTaskType(task.type)) && (
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#007AFF] font-medium">
+                    {isExamTaskType(task.type) && (
+                      <Link
+                        href={`/pre-parcial/${task.subjectId}`}
+                        onClick={(e) => e.stopPropagation()}
+                        data-testid="pre-exam-link"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FF3B30]/10 text-[#D70015] border border-[#FF3B30]/20 px-2.5 py-0.5 text-[11px] font-bold hover:bg-[#FF3B30]/15 transition-colors"
+                      >
+                        <span>Modo Pre-Parcial</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    )}
                     {task.guideNote && (
                       <span className="truncate">📝 Guía: {task.guideNote.title}</span>
                     )}
@@ -807,6 +802,22 @@ export function TodayView({
 
         return (
           <div className="space-y-6">
+            <DailyTimePlanCard
+              tasks={data.upcomingTasks.map((t) => ({
+                id: t.id,
+                title: t.title,
+                dueDate: t.dueDate,
+                subjectName: t.subject.name,
+                subjectEmoji: t.subject.emoji,
+                survivalBlocksJson: t.survivalBlocksJson,
+                isCompleted: optimisticTasks[t.id] ?? t.isCompleted,
+              }))}
+              onOpenTask={(taskId) => {
+                const found = data.upcomingTasks.find((t) => t.id === taskId);
+                if (found) setSelectedTask(found);
+              }}
+            />
+
             {taskToggleError && (
               <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-medium text-red-700 flex items-center justify-between gap-2">
                 <span>{taskToggleError}</span>
@@ -1205,12 +1216,6 @@ export function TodayView({
         subjectNotes={data.subjectNotesOptions || []}
         linkedTopics={selectedTask ? taskTopicsMap?.[selectedTask.id] : undefined}
         canManage={!selectedTask?.cohortId || isCohortLeader}
-      />
-
-      <CohortManagerModal
-        isOpen={isCohortManagerOpen}
-        onClose={() => setIsCohortManagerOpen(false)}
-        managementData={cohortManagementData}
       />
 
       {data.allSubjects.length > 0 && (

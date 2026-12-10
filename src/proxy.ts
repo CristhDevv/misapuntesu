@@ -12,6 +12,7 @@ const PROTECTED_PREFIXES = [
   "/flashcards",
   "/dosis",
   "/cohort",
+  "/pre-parcial",
 ];
 
 export function proxy(request: NextRequest) {
@@ -47,5 +48,6 @@ export const config = {
     "/dosis",
     "/cohort/:path*",
     "/cohort",
+    "/pre-parcial/:path*",
   ],
 };

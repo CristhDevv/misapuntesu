@@ -14,8 +14,13 @@ import {
   Award,
   ArrowRight,
   TrendingUp,
+  GraduationCap,
 } from "lucide-react";
 import { SubjectGradeCalculation } from "@/server/queries";
+import {
+  computeCareerSummary,
+  computeGradeSurvival,
+} from "@/lib/grades-survival";
 import {
   createGradeItemAction,
   updateGradeItemAction,
@@ -24,8 +29,15 @@ import {
 import { formatGrade } from "@/lib/utils";
 import { ConfirmModal } from "../ui/ConfirmModal";
 
+export interface EnrichedSubjectGrade extends SubjectGradeCalculation {
+  credits?: number;
+  semesterLabel?: string;
+  targetGrade?: number;
+  isArchived?: boolean;
+}
+
 interface GradesCalculatorProps {
-  subjects: SubjectGradeCalculation[];
+  subjects: EnrichedSubjectGrade[];
 }
 
 export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
@@ -85,6 +97,34 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
     });
   };
 
+  const survivalMap = new Map(
+    subjects.map((sub) => {
+      const items = sub.grades.map((g) => ({
+        id: g.id,
+        name: g.name,
+        weight: g.weightPercent,
+        score: g.score,
+        maxScore: g.maxScore || 5.0,
+      }));
+      const survival = computeGradeSurvival(items, sub.targetGrade ?? 4.3);
+      return [sub.id, survival];
+    })
+  );
+
+  const careerSummary = computeCareerSummary(
+    subjects.map((sub) => {
+      const survival = survivalMap.get(sub.id);
+      return {
+        id: sub.id,
+        name: sub.name,
+        semesterLabel: sub.semesterLabel ?? "Semestre Actual",
+        credits: sub.credits ?? 3,
+        isArchived: sub.isArchived ?? false,
+        currentAverageOn5: survival?.currentAverageOn5 ?? null,
+      };
+    })
+  );
+
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
       {/* 1. Header Apple Large Title */}
@@ -101,7 +141,73 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
         </p>
       </div>
 
-      {/* 2. Tarjetas de Materias y Salvación */}
+      {/* 2. Progreso de Toda la Carrera */}
+      {subjects.length > 0 && (
+        <div
+          data-testid="career-progress-card"
+          className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center shrink-0">
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-[#1C1C1E]">
+                  Progreso de Toda la Carrera
+                </h2>
+                <p className="text-xs text-[#8E8E93]">
+                  Promedio acumulado histórico ponderado por créditos
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="px-3.5 py-2 rounded-2xl bg-[#F2F2F7] text-center">
+                <span className="text-[10px] font-semibold text-[#8E8E93] uppercase block">
+                  Créditos Totales
+                </span>
+                <span className="text-sm font-bold text-[#1C1C1E]">
+                  {careerSummary.totalCredits}
+                </span>
+              </div>
+              <div className="px-3.5 py-2 rounded-2xl bg-[#007AFF]/10 text-center">
+                <span className="text-[10px] font-semibold text-[#007AFF] uppercase block">
+                  Promedio Histórico
+                </span>
+                <span className="text-sm font-bold text-[#007AFF]">
+                  {careerSummary.historicalGpa !== null
+                    ? formatGrade(careerSummary.historicalGpa)
+                    : "Sin notas"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {careerSummary.semesters.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {careerSummary.semesters.map((sem) => (
+                <div
+                  key={sem.semesterLabel}
+                  className="px-3 py-2 rounded-2xl bg-[#F2F2F7]/80 border border-black/5 text-xs flex items-center gap-2"
+                >
+                  <span className="font-bold text-[#1C1C1E]">
+                    {sem.semesterLabel}
+                  </span>
+                  <span className="text-[#8E8E93]">
+                    {sem.subjectsCount} {sem.subjectsCount === 1 ? "materia" : "materias"} · {sem.credits} cr.
+                  </span>
+                  <span className="font-bold text-[#007AFF]">
+                    {sem.gpa !== null ? formatGrade(sem.gpa) : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. Tarjetas de Materias y Salvación */}
       {subjects.length === 0 ? (
         <div className="apple-card p-12 rounded-3xl text-center border border-black/5 space-y-3">
           <Calculator className="w-10 h-10 text-[#8E8E93] mx-auto opacity-50" />
@@ -123,6 +229,8 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
             const isPassed = sub.statusType === "ALREADY_PASSED";
             const isCritical = sub.statusType === "CRITICAL" || sub.statusType === "IMPOSSIBLE";
             const isAttention = sub.statusType === "ATTENTION";
+            const survival = survivalMap.get(sub.id);
+            const targetGradeValue = sub.targetGrade ?? 4.3;
 
             return (
               <div
@@ -159,6 +267,14 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                         {" • "}
                         Evaluado:{" "}
                         <span className="font-semibold text-[#1C1C1E]">{sub.completedWeight}%</span>
+                        {" • "}
+                        <span>{sub.credits ?? 3} cr.</span>
+                        {sub.semesterLabel && (
+                          <>
+                            {" • "}
+                            <span>{sub.semesterLabel}</span>
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -215,6 +331,50 @@ export function GradesCalculatorView({ subjects }: GradesCalculatorProps) {
                     </p>
                   </div>
                 </div>
+
+                {/* Calculadora de Supervivencia */}
+                {survival && (
+                  <div
+                    data-testid={`survival-pill-${sub.id}`}
+                    className="p-3.5 rounded-2xl bg-[#F2F2F7]/80 border border-black/5 flex flex-wrap items-center gap-2.5 text-xs"
+                  >
+                    <span className="font-bold text-[#1C1C1E] inline-flex items-center gap-1">
+                      <Award className="w-3.5 h-3.5 text-[#007AFF]" />
+                      <span>Calculadora de Supervivencia:</span>
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-black/5 font-semibold text-[#1C1C1E]">
+                      Promedio actual:{" "}
+                      {survival.currentAverageOn5 !== null
+                        ? formatGrade(survival.currentAverageOn5)
+                        : "Sin notas"}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-black/5 font-semibold text-[#8E8E93]">
+                      Restante: {survival.remainingWeight}%
+                    </span>
+                    {survival.remainingWeight > 0 && survival.neededToPass30 !== null && (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 font-semibold text-emerald-800">
+                        Necesitas{" "}
+                        {survival.neededToPass30 <= 0
+                          ? "0.0"
+                          : survival.neededToPass30 > 5
+                          ? `${survival.neededToPass30.toFixed(2)} (Imposible)`
+                          : formatGrade(survival.neededToPass30)}{" "}
+                        en lo restante para pasar (3.0)
+                      </span>
+                    )}
+                    {survival.remainingWeight > 0 && survival.neededForTarget !== null && (
+                      <span className="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 font-semibold text-blue-800">
+                        Necesitas{" "}
+                        {survival.neededForTarget <= 0
+                          ? "0.0"
+                          : survival.neededForTarget > 5
+                          ? `${survival.neededForTarget.toFixed(2)} (Supera 5.0)`
+                          : formatGrade(survival.neededForTarget)}{" "}
+                        para tu meta ({targetGradeValue.toFixed(1)})
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* 4. Lista de Cortes y Evaluaciones */}
                 <div className="space-y-2">

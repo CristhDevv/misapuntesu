@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
+  Check,
   CheckCircle2,
   Circle,
   ClipboardCheck,
@@ -9,6 +10,7 @@ import {
   FileEdit,
   Laptop,
   ListChecks,
+  Sparkles,
 } from "lucide-react";
 import {
   estimateTotalSurvivalMinutes,
@@ -18,8 +20,7 @@ import {
   type SurvivalBlock,
   type SurvivalBlockMode,
 } from "@/lib/academic/survival-blocks";
-import { buildRubricCriterionTargetKey } from "@/lib/telemetry";
-import { FrictionLostButton } from "@/components/telemetry/FrictionLostButton";
+import { reinforceTopicInDailyDoseAction } from "@/server/career-actions";
 
 export interface TaskRubricAndBlocksSectionProps {
   taskId: string;
@@ -34,15 +35,40 @@ export interface TaskRubricAndBlocksSectionProps {
 type BlockFilterMode = "ALL" | SurvivalBlockMode;
 
 export function TaskRubricAndBlocksSection({
-  taskId,
+  taskId: _taskId,
   subjectId,
-  cohortId = null,
+  cohortId: _cohortId = null,
   rubricJson,
   survivalBlocksJson,
   completedBlockIds = [],
   onToggleBlock,
 }: TaskRubricAndBlocksSectionProps) {
   const [filterMode, setFilterMode] = useState<BlockFilterMode>("ALL");
+  const [reinforcedKeys, setReinforcedKeys] = useState<Record<string, boolean>>({});
+  const [, startReinforceTransition] = useTransition();
+
+  const handleReinforceInDose = (
+    key: string,
+    title: string,
+    plainExplanation: string
+  ) => {
+    if (reinforcedKeys[key]) return;
+    setReinforcedKeys((prev) => ({ ...prev, [key]: true }));
+    startReinforceTransition(async () => {
+      const res = await reinforceTopicInDailyDoseAction({
+        subjectId,
+        title,
+        plainExplanation,
+      }).catch(() => null);
+      if (!res?.success) {
+        setReinforcedKeys((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
+    });
+  };
 
   const criteria = useMemo(() => {
     if (Array.isArray(rubricJson)) return rubricJson;
@@ -119,16 +145,40 @@ export function TaskRubricAndBlocksSection({
                 )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-end">
-                  <FrictionLostButton
-                    subjectId={subjectId}
-                    cohortId={cohortId}
-                    taskId={taskId}
-                    rubricCriterionId={crit.id}
-                    signalType="RUBRIC_MISS"
-                    targetKey={buildRubricCriterionTargetKey(taskId, crit.id)}
-                    label="No entiendo este criterio"
-                    compact
-                  />
+                  {(() => {
+                    const key = `crit-${crit.id}`;
+                    const isAdded = Boolean(reinforcedKeys[key]);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleReinforceInDose(
+                            key,
+                            crit.title,
+                            crit.plainMeaning ||
+                              crit.mustHaveChecklist.join(" · ") ||
+                              crit.title
+                          )
+                        }
+                        className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
+                          isAdded
+                            ? "bg-emerald-50 text-[#248A3D] border border-emerald-200"
+                            : "bg-[#F2F2F7] text-[#007AFF] hover:bg-[#007AFF]/10 border border-black/5"
+                        }`}
+                      >
+                        {isAdded ? (
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isAdded
+                            ? "✓ Agregado a tu Dosis"
+                            : "Reforzar en Dosis Diaria"}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             ))}
@@ -270,14 +320,38 @@ export function TaskRubricAndBlocksSection({
                     )}
 
                     <div className="mt-3 flex flex-wrap items-center justify-end pl-7">
-                      <FrictionLostButton
-                        subjectId={subjectId}
-                        cohortId={cohortId}
-                        taskId={taskId}
-                        signalType="LOST_HERE"
-                        targetKey={`task:${taskId}:block:${block.id}`}
-                        compact
-                      />
+                      {(() => {
+                        const key = `block-${block.id}`;
+                        const isAdded = Boolean(reinforcedKeys[key]);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleReinforceInDose(
+                                key,
+                                block.title,
+                                block.checklist.join(" · ") || block.title
+                              )
+                            }
+                            className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
+                              isAdded
+                                ? "bg-emerald-50 text-[#248A3D] border border-emerald-200"
+                                : "bg-[#F2F2F7] text-[#007AFF] hover:bg-[#007AFF]/10 border border-black/5"
+                            }`}
+                          >
+                            {isAdded ? (
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span>
+                              {isAdded
+                                ? "✓ Agregado a tu Dosis"
+                                : "Reforzar en Dosis Diaria"}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

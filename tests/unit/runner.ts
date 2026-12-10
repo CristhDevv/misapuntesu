@@ -35,3 +35,4 @@ import "./antiplagiarism_e2e_security.test";
 import "./study_concepts.test";
 import "./daily_dose.test";
 import "./rpg_arena.test";
+import "./career_os.test";

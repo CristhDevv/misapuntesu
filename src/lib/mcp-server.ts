@@ -96,6 +96,7 @@ import {
 } from "@/lib/telemetry";
 import { generateTaskGroupSynthesisInternal } from "@/server/antiplagiarism-actions";
 import { evaluateRemediationThresholdInternal } from "@/server/telemetry-actions";
+import { computeGradeSurvival } from "@/lib/grades-survival";
 
 interface McpToolDef {
   name: string;
@@ -493,8 +494,34 @@ const MCP_TOOLS: McpToolDef[] = [
         color: { type: "string" },
         teacherName: { type: "string" },
         defaultRoom: { type: "string" },
+        semesterLabel: { type: "string" },
+        credits: { type: "number" },
+        targetGrade: { type: "number" },
+        isArchived: { type: "boolean" },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "update_subject",
+    description: "Actualiza datos y metadatos académicos (semestre, créditos, meta de nota, archivo) de una materia.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        name: { type: "string" },
+        emoji: { type: "string" },
+        color: { type: "string" },
+        teacherName: { type: ["string", "null"] },
+        defaultRoom: { type: ["string", "null"] },
+        passingGrade: { type: "number" },
+        semesterLabel: { type: "string" },
+        credits: { type: "number" },
+        targetGrade: { type: "number" },
+        isArchived: { type: "boolean" },
+      },
+      required: ["subjectId"],
     },
   },
   {
@@ -1534,6 +1561,60 @@ const MCP_TOOLS: McpToolDef[] = [
       required: ["cohortId", "title"],
     },
   },
+  {
+    name: "upsert_campus_alert",
+    description: "Crea o actualiza idempotente (por externalKey) una alerta del campus universitario para el estudiante.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        externalKey: { type: "string" },
+        subjectId: { type: ["string", "null"] },
+        category: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        campusUrl: { type: ["string", "null"] },
+      },
+      required: ["externalKey", "title"],
+    },
+  },
+  {
+    name: "list_campus_alerts",
+    description: "Lista las alertas del campus universitario del estudiante (opcionalmente solo no leídas).",
+    scope: "read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        unreadOnly: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "sync_subject_grades",
+    description: "Sincroniza los cortes/ítems de evaluación de una materia en una transacción y calcula la supervivencia académica.",
+    scope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string" },
+        targetGrade: { type: "number" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              weight: { type: "number" },
+              score: { type: ["number", "null"] },
+              maxScore: { type: "number" },
+            },
+            required: ["name", "weight"],
+          },
+        },
+      },
+      required: ["subjectId", "items"],
+    },
+  },
 ];
 
 function parseJsonStringArray(raw: string | null | undefined): string[] {
@@ -2321,8 +2402,64 @@ async function executeMcpTool(
           color: args.color ? String(args.color) : "#007AFF",
           teacherName: args.teacherName ? String(args.teacherName) : null,
           defaultRoom: args.defaultRoom ? String(args.defaultRoom) : null,
+          ...(args.semesterLabel !== undefined && String(args.semesterLabel).trim()
+            ? { semesterLabel: String(args.semesterLabel).trim() }
+            : {}),
+          ...(args.credits !== undefined && Number.isFinite(Number(args.credits))
+            ? { credits: Math.max(0, Math.min(20, Math.round(Number(args.credits)))) }
+            : {}),
+          ...(args.targetGrade !== undefined && Number.isFinite(Number(args.targetGrade))
+            ? { targetGrade: Math.max(0, Math.min(5, Number(args.targetGrade))) }
+            : {}),
+          ...(args.isArchived !== undefined
+            ? { isArchived: Boolean(args.isArchived) }
+            : {}),
         },
       });
+
+    case "update_subject": {
+      const subjectId = String(args.subjectId || "").trim();
+      if (!subjectId) throw new Error("subjectId es obligatorio.");
+      const access = await resolveSubjectAccess(subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Materia no encontrada o sin permisos de edición.");
+      }
+      const data: Record<string, unknown> = {};
+      if (args.name !== undefined && String(args.name).trim()) {
+        data.name = String(args.name).trim();
+      }
+      if (args.emoji !== undefined && String(args.emoji).trim()) {
+        data.emoji = String(args.emoji).trim();
+      }
+      if (args.color !== undefined && String(args.color).trim()) {
+        data.color = String(args.color).trim();
+      }
+      if (args.teacherName !== undefined) {
+        data.teacherName = args.teacherName ? String(args.teacherName) : null;
+      }
+      if (args.defaultRoom !== undefined) {
+        data.defaultRoom = args.defaultRoom ? String(args.defaultRoom) : null;
+      }
+      if (args.passingGrade !== undefined && Number.isFinite(Number(args.passingGrade))) {
+        data.passingGrade = Math.max(0, Math.min(5, Number(args.passingGrade)));
+      }
+      if (args.semesterLabel !== undefined && String(args.semesterLabel).trim()) {
+        data.semesterLabel = String(args.semesterLabel).trim();
+      }
+      if (args.credits !== undefined && Number.isFinite(Number(args.credits))) {
+        data.credits = Math.max(0, Math.min(20, Math.round(Number(args.credits))));
+      }
+      if (args.targetGrade !== undefined && Number.isFinite(Number(args.targetGrade))) {
+        data.targetGrade = Math.max(0, Math.min(5, Number(args.targetGrade)));
+      }
+      if (args.isArchived !== undefined) {
+        data.isArchived = Boolean(args.isArchived);
+      }
+      return prisma.subject.update({
+        where: { id: subjectId },
+        data,
+      });
+    }
 
     case "create_note": {
       const subject = await prisma.subject.findFirst({
@@ -4846,6 +4983,200 @@ async function executeMcpTool(
       });
 
       return serializeRemediationCapsuleRow(saved);
+    }
+
+    case "upsert_campus_alert": {
+      const externalKey = String(args.externalKey || "").trim();
+      const title = String(args.title || "").trim();
+      if (!externalKey || !title) {
+        throw new Error("externalKey y title son obligatorios.");
+      }
+
+      const subjectId =
+        args.subjectId !== undefined && args.subjectId !== null && String(args.subjectId).trim()
+          ? String(args.subjectId).trim()
+          : null;
+      if (subjectId) {
+        const access = await resolveSubjectAccess(subjectId, auth.userId);
+        if (!access || !access.canView) {
+          throw new Error("Materia no encontrada o sin acceso.");
+        }
+      }
+
+      const category =
+        args.category !== undefined && String(args.category).trim()
+          ? String(args.category).trim()
+          : "ANNOUNCEMENT";
+      const summary =
+        args.summary !== undefined ? String(args.summary) : "";
+      const campusUrl =
+        args.campusUrl !== undefined && args.campusUrl !== null && String(args.campusUrl).trim()
+          ? String(args.campusUrl).trim()
+          : null;
+
+      const existing = await prisma.campusAlert.findUnique({
+        where: {
+          userId_externalKey: {
+            userId: auth.userId,
+            externalKey,
+          },
+        },
+      });
+
+      const contentChanged =
+        !existing ||
+        existing.title !== title ||
+        existing.summary !== summary ||
+        existing.category !== category ||
+        existing.campusUrl !== campusUrl ||
+        existing.subjectId !== subjectId;
+
+      return prisma.campusAlert.upsert({
+        where: {
+          userId_externalKey: {
+            userId: auth.userId,
+            externalKey,
+          },
+        },
+        update: {
+          subjectId,
+          category,
+          title,
+          summary,
+          campusUrl,
+          ...(contentChanged ? { isRead: false } : {}),
+        },
+        create: {
+          userId: auth.userId,
+          subjectId,
+          externalKey,
+          category,
+          title,
+          summary,
+          campusUrl,
+          isRead: false,
+        },
+      });
+    }
+
+    case "list_campus_alerts": {
+      const unreadOnly = Boolean(args.unreadOnly);
+      return prisma.campusAlert.findMany({
+        where: {
+          userId: auth.userId,
+          ...(unreadOnly ? { isRead: false } : {}),
+        },
+        orderBy: [{ isRead: "asc" }, { createdAt: "desc" }],
+        include: {
+          subject: {
+            select: {
+              id: true,
+              name: true,
+              emoji: true,
+              color: true,
+            },
+          },
+        },
+      });
+    }
+
+    case "sync_subject_grades": {
+      const subjectId = String(args.subjectId || "").trim();
+      if (!subjectId) throw new Error("subjectId es obligatorio.");
+      const access = await resolveSubjectAccess(subjectId, auth.userId);
+      if (!access || !access.canView) {
+        throw new Error("Materia no encontrada o sin acceso.");
+      }
+
+      if (!Array.isArray(args.items)) {
+        throw new Error("items debe ser un arreglo de evaluaciones.");
+      }
+
+      const normalizedItems = args.items.map((raw) => {
+        const obj = (raw || {}) as Record<string, unknown>;
+        const itemName = String(obj.name || "").trim();
+        if (!itemName) throw new Error("Cada ítem debe tener name.");
+        const weight = Number(obj.weight);
+        if (!Number.isFinite(weight) || weight < 0) {
+          throw new Error(`Peso inválido para ${itemName}.`);
+        }
+        const maxScore =
+          obj.maxScore !== undefined && Number.isFinite(Number(obj.maxScore)) && Number(obj.maxScore) > 0
+            ? Number(obj.maxScore)
+            : 5.0;
+        const score =
+          obj.score !== undefined && obj.score !== null && Number.isFinite(Number(obj.score))
+            ? Number(obj.score)
+            : null;
+        return {
+          name: itemName,
+          weight,
+          score,
+          maxScore,
+        };
+      });
+
+      const hasTargetGrade =
+        args.targetGrade !== undefined && Number.isFinite(Number(args.targetGrade));
+      const currentSubject = hasTargetGrade
+        ? null
+        : await prisma.subject.findUnique({
+            where: { id: subjectId },
+            select: { targetGrade: true },
+          });
+      const nextTargetGrade = hasTargetGrade
+        ? Math.max(0, Math.min(5, Number(args.targetGrade)))
+        : (currentSubject?.targetGrade ?? 4.3);
+
+      const createdItems = await prisma.$transaction(async (tx) => {
+        if (hasTargetGrade) {
+          await tx.subject.update({
+            where: { id: subjectId },
+            data: { targetGrade: nextTargetGrade },
+          });
+        }
+
+        await tx.gradeItem.deleteMany({
+          where: access.subject.cohortId
+            ? { subjectId, userId: auth.userId }
+            : { subjectId, OR: [{ userId: auth.userId }, { userId: null }] },
+        });
+
+        const rows = [];
+        for (const item of normalizedItems) {
+          const created = await tx.gradeItem.create({
+            data: {
+              userId: auth.userId,
+              subjectId,
+              name: item.name,
+              weightPercent: item.weight,
+              score: item.score,
+              maxScore: item.maxScore,
+            },
+          });
+          rows.push(created);
+        }
+        return rows;
+      });
+
+      const survival = computeGradeSurvival(
+        createdItems.map((row) => ({
+          id: row.id,
+          name: row.name,
+          weight: row.weightPercent,
+          score: row.score,
+          maxScore: row.maxScore,
+        })),
+        nextTargetGrade
+      );
+
+      return {
+        subjectId,
+        targetGrade: nextTargetGrade,
+        itemsCount: createdItems.length,
+        items: createdItems,
+        survival,
+      };
     }
 
     default:
