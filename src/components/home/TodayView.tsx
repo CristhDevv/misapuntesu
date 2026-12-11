@@ -88,6 +88,12 @@ interface TodayViewProps {
       } | null;
     } | null;
     isHappeningNow: boolean;
+    nextClassMeta?: {
+      dayLabel: string;
+      dayOffset: number;
+      minutesUntilStart: number;
+      countdownLabel: string;
+    };
     todaySchedules: Array<{
       id: string;
       startTime: string;
@@ -327,10 +333,15 @@ export function TodayView({
     active && (active.blockType === "HABIT" || active.blockType === "EXTERNAL_STUDY");
 
   const title = active
-    ? isHabitOrExternal
-      ? active.customTitle || (active.blockType === "HABIT" ? "Hábito Diario" : "Estudio Externo")
-      : active.subject?.name || "Clase Universitaria"
+    ? active.customTitle ||
+      (isHabitOrExternal
+        ? active.blockType === "HABIT"
+          ? "Hábito Diario"
+          : "Estudio Externo"
+        : active.subject?.name || "Clase Universitaria")
     : null;
+  const nextDayLabel = data.nextClassMeta?.dayLabel || "Hoy";
+  const nextCountdownLabel = data.nextClassMeta?.countdownLabel || "";
 
   const emoji = active
     ? isHabitOrExternal
@@ -457,20 +468,9 @@ export function TodayView({
         </section>
       )}
 
-      {/* 2.5 Novedades del Campus (Radar personal) */}
-      <CampusRadarCard initialAlerts={campusAlerts} />
-
-      {/* 3.5 Metas formativas medibles y sugerencias */}
-      {learningGoals && (
-        <LearningGoalsCard
-          goals={learningGoals}
-          subjects={data.allSubjects.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji }))}
-        />
-      )}
-
-      {/* 3. Tarjeta Destacada: En Clase Ahora / Próxima Actividad (Híbrida) */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between px-1">
+      {/* 2. Tarjeta Fija Superior: Próxima Clase o Asesoría (siempre antes de Novedades del Campus) */}
+      <section className="space-y-2" data-testid="next-class-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <span className="text-xs font-semibold text-[#8E8E93] uppercase tracking-wider flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-[#007AFF]" />
             <span>
@@ -478,12 +478,12 @@ export function TodayView({
                 ? "En Curso Ahora"
                 : isHabitOrExternal
                 ? "Tu Próxima Rutina / Estudio"
-                : "Tu Próxima Clase"}
+                : "Próxima Clase o Asesoría"}
             </span>
           </span>
           {active && (
-            <span className="text-xs font-medium text-[#8E8E93]">
-              {active.startTime} - {active.endTime}
+            <span className="text-xs font-semibold text-[#636366]">
+              {nextDayLabel} · {formatDueTime(active.startTime)} – {formatDueTime(active.endTime)}
             </span>
           )}
         </div>
@@ -495,7 +495,6 @@ export function TodayView({
               background: `linear-gradient(135deg, ${color}0D 0%, #FFFFFF 100%)`,
             }}
           >
-            {/* Indicador de color lateral */}
             <div
               className="absolute top-0 left-0 bottom-0 w-2"
               style={{ backgroundColor: color }}
@@ -505,29 +504,33 @@ export function TodayView({
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <span className="text-3xl sm:text-4xl inline-block mb-1">{emoji}</span>
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#1C1C1E] tracking-tight truncate">
+                  <h2 className="text-xl sm:text-2xl font-bold text-[#1C1C1E] tracking-tight">
                     {title}
                   </h2>
 
-                  {/* Metadatos según el tipo de bloque */}
                   {isHabitOrExternal ? (
                     <div className="flex flex-wrap items-center gap-3 text-xs text-[#8E8E93] pt-1">
                       <span className="flex items-center gap-1 font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200/60">
                         <Flame className="w-3.5 h-3.5 fill-current" />
                         <span>{active.currentStreak || 0} días de racha</span>
                       </span>
-                      {active.blockType === "HABIT" ? (
-                        <span className="text-stone-500 font-medium">Hábito Diario</span>
-                      ) : (
-                        <span className="text-purple-600 font-medium">
-                          {active.resourceType ? `Recurso: ${active.resourceType}` : "Estudio Externo"}
-                        </span>
-                      )}
+                      <span className="text-stone-500 font-medium">
+                        {active.blockType === "HABIT"
+                          ? "Hábito Diario"
+                          : active.resourceType
+                          ? `Recurso: ${active.resourceType}`
+                          : "Estudio Externo"}
+                      </span>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#8E8E93] pt-1">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#636366] pt-1">
+                      {active.subject?.name && active.customTitle && (
+                        <span className="font-semibold text-[#1C1C1E]">
+                          {active.subject.name}
+                        </span>
+                      )}
                       <span className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5" />
+                        <MapPin className="w-3.5 h-3.5 text-[#007AFF]" />
                         <span>
                           {active.room || active.subject?.defaultRoom || "Salón por definir"}
                         </span>
@@ -542,89 +545,113 @@ export function TodayView({
                   )}
                 </div>
 
-                <div
-                  className="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
-                  style={{
-                    backgroundColor: `${color}1A`,
-                    color: color,
-                  }}
-                >
-                  {data.isHappeningNow ? "En curso" : "Hoy"}
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <span
+                    data-testid="next-class-countdown"
+                    className={`px-3 py-1 rounded-full text-xs font-bold ${
+                      data.isHappeningNow
+                        ? "bg-emerald-500/15 text-emerald-700"
+                        : "bg-[#007AFF]/10 text-[#007AFF]"
+                    }`}
+                  >
+                    {nextCountdownLabel || nextDayLabel}
+                  </span>
+                  <span className="text-[11px] font-medium text-[#8E8E93]">
+                    {nextDayLabel}
+                  </span>
                 </div>
               </div>
 
-              {/* Botones de Acción según tipo */}
-              <div className="flex flex-col sm:flex-row items-center gap-2 pt-2">
-                {isHabitOrExternal ? (
-                  <>
-                    {(() => {
-                      const habitDone = optimisticHabits[active.id] ?? Boolean(active.isCompletedToday);
-                      return (
-                        <button
-                          onClick={() => handleToggleHabit(active.id, habitDone)}
-                          className={`w-full sm:flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl text-sm font-semibold transition-all active:scale-[0.98] ${
-                            habitDone
-                              ? "bg-emerald-500 text-white shadow-xs"
-                              : "bg-orange-500 text-white hover:bg-orange-600 shadow-xs"
-                          }`}
-                        >
-                          {habitDone ? (
-                            <>
-                              <Check className="w-4 h-4 stroke-[3]" />
-                              <span>¡Cumplido Hoy! 🎉</span>
-                            </>
-                          ) : (
-                            <>
-                              <Flame className="w-4 h-4" />
-                              <span>Completar Rutina de Hoy</span>
-                            </>
-                          )}
-                        </button>
-                      );
-                    })()}
+              {/* Botón "Entrar a la clase" si hay enlace Meet/URL, o canal/salón si es Por Classroom */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                {active.externalUrl ? (
+                  <a
+                    href={active.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="enter-class-link"
+                    className="w-full sm:flex-1 min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl text-sm font-bold text-white transition-all shadow-sm active:scale-[0.98]"
+                    style={{ backgroundColor: color }}
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Entrar a la clase</span>
+                  </a>
+                ) : (
+                  <div
+                    data-testid="next-class-room-info"
+                    className="w-full sm:flex-1 min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] border border-black/5 text-xs sm:text-sm font-semibold"
+                  >
+                    <MapPin className="w-4 h-4 text-[#007AFF] shrink-0" />
+                    <span>{active.room || active.subject?.defaultRoom || "Por definir"}</span>
+                  </div>
+                )}
 
-                    {active.externalUrl && (
-                      <a
-                        href={active.externalUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-black/5 hover:bg-black/10 text-[#1C1C1E] text-sm font-semibold transition-all active:scale-95"
+                {isHabitOrExternal ? (
+                  (() => {
+                    const habitDone = optimisticHabits[active.id] ?? Boolean(active.isCompletedToday);
+                    return (
+                      <button
+                        onClick={() => handleToggleHabit(active.id, habitDone)}
+                        className={`w-full sm:w-auto min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl text-xs font-semibold transition-all active:scale-[0.98] ${
+                          habitDone
+                            ? "bg-emerald-500 text-white shadow-xs"
+                            : "bg-orange-500 text-white hover:bg-orange-600 shadow-xs"
+                        }`}
                       >
-                        <ExternalLink className="w-4 h-4 text-purple-600" />
-                        <span>Abrir recurso</span>
-                      </a>
-                    )}
-                  </>
+                        {habitDone ? (
+                          <>
+                            <Check className="w-4 h-4 stroke-[3]" />
+                            <span>¡Cumplido Hoy!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Flame className="w-4 h-4" />
+                            <span>Completar Rutina</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()
                 ) : (
                   active.subject && (
-                    <div className="w-full flex flex-col sm:flex-row items-center gap-2">
+                    <>
                       <Link
                         href={`/live?subjectId=${active.subject.id}`}
-                        className="w-full sm:flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-2xl text-sm font-semibold text-white transition-all shadow-sm active:scale-[0.98]"
-                        style={{ backgroundColor: color }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-black/5 hover:bg-black/10 text-[#1C1C1E] text-xs font-semibold transition-all"
                       >
-                        <Radio className="w-4 h-4" />
-                        <span>Tomar notas en vivo</span>
+                        <Radio className="w-3.5 h-3.5 text-red-500" />
+                        <span>Notas en vivo</span>
                       </Link>
                       <Link
                         href={`/subjects/${active.subject.id}`}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-black/5 hover:bg-black/10 text-[#1C1C1E] text-sm font-semibold transition-all active:scale-95"
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-2xl bg-black/5 hover:bg-black/10 text-[#1C1C1E] text-xs font-semibold transition-all"
                       >
-                        <span>Abrir cuaderno</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <span>Cuaderno</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
-                    </div>
+                    </>
                   )
                 )}
               </div>
             </div>
           </div>
         ) : (
-          <div className="apple-card p-6 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5">
-            🎉 ¡No tienes actividades pendientes en este momento! Aprovecha para repasar tus apuntes.
+          <div className="apple-card p-5 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5">
+            Aún no tienes bloques registrados en tu horario semanal.
           </div>
         )}
       </section>
+
+      {/* 2.5 Novedades del Campus (Radar personal) */}
+      <CampusRadarCard initialAlerts={campusAlerts} />
+
+      {/* 3.5 Metas formativas medibles y sugerencias */}
+      {learningGoals && (
+        <LearningGoalsCard
+          goals={learningGoals}
+          subjects={data.allSubjects.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji }))}
+        />
+      )}
 
       {/* 3.5 Estudio de Flashcards (acceso directo móvil y escritorio) */}
       <section className="space-y-2.5">

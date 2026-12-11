@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { combineNoteFieldsForLinks, extractWikiLinks } from "@/lib/note-links";
 import { isDeliverableTaskType, isExamTaskType } from "@/lib/sessions";
 import { getLocalIsoDate, isFlashcardDue } from "@/lib/flashcards";
+import { getBogotaNowParts, pickUpcomingScheduleBlock } from "@/lib/schedule";
 import { toSessionVideoClipViewItem } from "@/lib/session-clips";
 import { toSessionAudioCapsuleViewItem } from "@/lib/audio-capsules";
 import {
@@ -50,20 +51,16 @@ export async function getTodayOverview(explicitUserId?: string) {
       : subjectRelationScope;
 
   const now = new Date();
-  // En JS: 0=Domingo, 1=Lunes, 2=Martes... 6=Sábado -> convertimos a 1..7 (7 = Domingo)
-  let dayOfWeek = now.getDay();
-  if (dayOfWeek === 0) dayOfWeek = 7;
+  const bogotaNow = getBogotaNowParts(now);
+  const dayOfWeek = bogotaNow.dayOfWeek;
+  const todayStr = bogotaNow.dateIso;
+  const currentTime = bogotaNow.currentTime;
 
-  const todayStr = getLocalIsoDate(now);
-  const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}`;
-
-  const [todaySchedules, rawUpcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs, flashcardTotalCount, flashcardDueCount] = await Promise.all([
-    // Horario del día actual con logs de hoy
+  const [allWeeklySchedules, rawUpcomingTasks, reviewNotes, allSubjects, unreadNotificationsCount, subjectNotesOptions, upcomingExamErrorLogs, flashcardTotalCount, flashcardDueCount] = await Promise.all([
+    // Todo el horario semanal para calcular siempre la próxima clase o asesoría
     prisma.scheduleBlock.findMany({
-      where: { dayOfWeek, ...userScope },
-      orderBy: { startTime: "asc" },
+      where: userScope,
+      orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
       include: {
         subject: {
           select: {
@@ -185,8 +182,8 @@ export async function getTodayOverview(explicitUserId?: string) {
     }),
   ]);
 
-  // Formatear bloques de hoy calculando si están completados hoy
-  const formattedTodayBlocks = todaySchedules.map((block) => {
+  // Formatear todos los bloques semanales y los de hoy
+  const formattedWeeklyBlocks = allWeeklySchedules.map((block) => {
     const isCompletedToday =
       block.lastCompletedDate === todayStr || (block.habitLogs && block.habitLogs.length > 0);
     return {
@@ -195,22 +192,20 @@ export async function getTodayOverview(explicitUserId?: string) {
     };
   });
 
-  // Determinar la clase o bloque actual o próximo hoy
-  let currentOrNextClass = formattedTodayBlocks.find(
-    (s) => s.startTime <= currentTime && s.endTime >= currentTime
+  const formattedTodayBlocks = formattedWeeklyBlocks.filter(
+    (block) => block.dayOfWeek === dayOfWeek
   );
 
-  let isHappeningNow = true;
-  if (!currentOrNextClass) {
-    isHappeningNow = false;
-    currentOrNextClass = formattedTodayBlocks.find((s) => s.startTime > currentTime);
-  }
-
-  // Si no hay más bloques hoy, tomar el primero de la jornada
-  if (!currentOrNextClass && formattedTodayBlocks.length > 0) {
-    currentOrNextClass = formattedTodayBlocks[0];
-    isHappeningNow = false;
-  }
+  // Determinar siempre la clase en curso, la siguiente de hoy, o la primera del próximo día con clase
+  const upcomingSchedule = pickUpcomingScheduleBlock(formattedWeeklyBlocks, now);
+  const currentOrNextClass = upcomingSchedule.block ?? undefined;
+  const isHappeningNow = upcomingSchedule.isHappeningNow;
+  const nextClassMeta = {
+    dayLabel: upcomingSchedule.dayLabel,
+    dayOffset: upcomingSchedule.dayOffset,
+    minutesUntilStart: upcomingSchedule.minutesUntilStart,
+    countdownLabel: upcomingSchedule.countdownLabel,
+  };
 
   const upcomingTasks = rawUpcomingTasks
     .filter((task) => {
@@ -272,6 +267,7 @@ export async function getTodayOverview(explicitUserId?: string) {
     currentTime,
     currentOrNextClass,
     isHappeningNow,
+    nextClassMeta,
     todaySchedules: formattedTodayBlocks,
     upcomingTasks,
     upcomingDeliverables,
