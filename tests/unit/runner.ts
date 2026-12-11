@@ -38,3 +38,4 @@ import "./rpg_arena.test";
 import "./career_os.test";
 import "./knowledge_tree.test";
 import "./schedule_upcoming.test";
+import "./sessions_media.test";

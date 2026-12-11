@@ -14,6 +14,8 @@ import {
   Trash2,
   AudioLines,
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   formatClipRange,
@@ -42,6 +44,11 @@ interface SessionClipPlayerModalProps {
   canDelete?: boolean;
   onDeleted?: (clipId: string) => void;
   showSessionLink?: boolean;
+  clipPositionLabel?: string;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 2] as const;
@@ -53,6 +60,11 @@ export function SessionClipPlayerModal({
   canDelete = false,
   onDeleted,
   showSessionLink = false,
+  clipPositionLabel,
+  hasPrev = false,
+  hasNext = false,
+  onPrev,
+  onNext,
 }: SessionClipPlayerModalProps) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -73,6 +85,7 @@ export function SessionClipPlayerModal({
     }
 
     let cancelled = false;
+    setStreamData(null);
     setLoading(true);
     setError(null);
     setConfirmDelete(false);
@@ -164,6 +177,11 @@ export function SessionClipPlayerModal({
                 <Film className="w-3 h-3" />
                 <span>Clip del profesor</span>
               </span>
+              {clipPositionLabel && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#1C1C1E] text-white text-[11px] font-bold">
+                  {clipPositionLabel}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F2F2F7] text-[#636366] text-[11px] font-semibold">
                 <Clock className="w-3 h-3" />
                 <span>
@@ -280,9 +298,34 @@ export function SessionClipPlayerModal({
           </div>
         )}
 
-        {/* Pie: enlace a sesión y/o eliminar */}
+        {/* Pie: navegación de playlist, enlace a sesión y/o eliminar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(hasPrev || hasNext) && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!hasPrev}
+                  onClick={onPrev}
+                  data-testid="clip-player-prev"
+                  className="min-h-[38px] px-3 rounded-xl bg-[#F2F2F7] text-[#1C1C1E] text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#E5E5EA] disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Anterior</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasNext}
+                  onClick={onNext}
+                  data-testid="clip-player-next"
+                  className="min-h-[38px] px-3 rounded-xl bg-[#F2F2F7] text-[#1C1C1E] text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#E5E5EA] disabled:opacity-40"
+                >
+                  <span>Siguiente</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {showSessionLink && (
               <Link
                 href={`/sessions/${clip.sessionId}`}

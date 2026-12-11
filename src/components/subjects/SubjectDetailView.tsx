@@ -21,7 +21,6 @@ import {
   Radio,
   AlertTriangle,
   AudioLines,
-  Layers,
 } from "lucide-react";
 import {
   formatDate,
@@ -35,7 +34,6 @@ import {
   formatSessionDuration,
   isDeliverableTaskType,
   isExamTaskType,
-  parseSessionTopics,
 } from "@/lib/sessions";
 import {
   MASTERY_LEVELS,
@@ -898,7 +896,7 @@ export function SubjectDetailView({
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#8E8E93]">
-              Sesiones grabadas de {subject.name} ({subject.sessions?.length || 0})
+              Cápsulas de audio y clips de {subject.name} ({subject.sessions?.length || 0})
             </span>
           </div>
 
@@ -906,46 +904,35 @@ export function SubjectDetailView({
             <div className="apple-card p-8 rounded-3xl text-center text-xs text-[#8E8E93] border border-black/5 space-y-2">
               <AudioLines className="w-8 h-8 text-[#007AFF] mx-auto opacity-50" />
               <p className="font-semibold text-[#1C1C1E]">Sin sesiones en esta materia todavía</p>
-              <p>Las clases transcritas vinculadas a {subject.name} aparecerán aquí.</p>
+              <p>Las cápsulas de audio y clips de {subject.name} aparecerán aquí.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {subject.sessions.map((s) => {
-                const topics = parseSessionTopics(s.topicsJson);
-                return (
-                  <Link
-                    key={s.id}
-                    href={`/sessions/${s.id}`}
-                    className="apple-card p-4 rounded-2xl border border-black/5 bg-white hover:shadow-sm hover:border-[#007AFF]/30 transition-all space-y-2 group"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#8E8E93]">{formatDate(s.date)}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-bold ${
-                          s.status === "TRANSCRIBING"
-                            ? "bg-amber-50 text-amber-700"
-                            : "bg-emerald-50 text-emerald-700"
-                        }`}
-                      >
-                        {s.status === "TRANSCRIBING" ? "Transcribiendo" : "Lista"}
-                      </span>
-                    </div>
-                    <h4 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#007AFF] line-clamp-2">
-                      {s.title}
-                    </h4>
-                    <div className="flex items-center gap-3 text-[11px] text-[#8E8E93]">
-                      <span className="inline-flex items-center gap-1">
+              {subject.sessions.map((s) => (
+                <Link
+                  key={s.id}
+                  href={`/sessions/${s.id}`}
+                  className="apple-card p-4 rounded-2xl border border-black/5 bg-white hover:shadow-sm hover:border-[#007AFF]/30 transition-all space-y-2 group"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-[#8E8E93]" suppressHydrationWarning>
+                      {formatDate(s.date)}
+                    </span>
+                    {s.durationSeconds > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[#8E8E93]">
                         <Clock className="w-3 h-3" />
                         <span>{formatSessionDuration(s.durationSeconds)}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Layers className="w-3 h-3" />
-                        <span>{topics.length} temas</span>
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
+                    )}
+                  </div>
+                  <h4 className="text-sm font-bold text-[#1C1C1E] group-hover:text-[#007AFF] line-clamp-2">
+                    {s.title}
+                  </h4>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF]">
+                    <span>Abrir audio y clips →</span>
+                  </span>
+                </Link>
+              ))}
             </div>
           )}
         </div>

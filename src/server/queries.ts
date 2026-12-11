@@ -1124,7 +1124,7 @@ export async function getClassSessionsList(subjectId?: string, explicitUserId?: 
   const userId = await resolveScopeUserId(explicitUserId);
   const cohortIds = await getUserCohortIds(userId);
   const subjectWhere = buildSubjectAccessWhere(userId, cohortIds);
-  return prisma.classSession.findMany({
+  const rows = await prisma.classSession.findMany({
     where: {
       ...(userId
         ? cohortIds.length > 0
@@ -1141,11 +1141,20 @@ export async function getClassSessionsList(subjectId?: string, explicitUserId?: 
       sourceNote: {
         select: { id: true, title: true },
       },
+      audioCapsules: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+      },
       _count: {
-        select: { videoClips: true },
+        select: { videoClips: true, audioCapsules: true },
       },
     },
   });
+
+  return rows.map((row) => ({
+    ...row,
+    audioCapsules: row.audioCapsules.map((c) => toSessionAudioCapsuleViewItem(c)),
+    videoClipsCount: row._count.videoClips,
+  }));
 }
 
 export async function getClassSessionById(id: string, explicitUserId?: string) {
