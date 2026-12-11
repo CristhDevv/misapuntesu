@@ -35,6 +35,7 @@ import {
   type CampusAlertViewItem,
 } from "@/components/radar/CampusRadarCard";
 import { DailyTimePlanCard } from "@/components/home/DailyTimePlanCard";
+import { getEnterClassButtonLabel } from "@/lib/schedule";
 import {
   formatDate,
   formatDateFull,
@@ -574,7 +575,7 @@ export function TodayView({
                     style={{ backgroundColor: color }}
                   >
                     <ExternalLink className="w-4 h-4" />
-                    <span>Entrar a la clase</span>
+                    <span>{getEnterClassButtonLabel(title)}</span>
                   </a>
                 ) : (
                   <div

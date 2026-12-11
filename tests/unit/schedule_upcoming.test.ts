@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   formatTimeUntilClass,
+  getEnterClassButtonLabel,
   pickUpcomingScheduleBlock,
 } from "../../src/lib/schedule";
 
@@ -9,6 +10,9 @@ test("Unit - Schedule: calcula clase en curso, siguiente de hoy y próximo día 
   assert.equal(formatTimeUntilClass(0, true), "En curso ahora");
   assert.equal(formatTimeUntilClass(45, false), "en 45 min");
   assert.equal(formatTimeUntilClass(135, false), "en 2 h 15 min");
+  assert.equal(getEnterClassButtonLabel("Asesoría de Lectura"), "Entrar a asesoría");
+  assert.equal(getEnterClassButtonLabel("Asesoria Coordinación"), "Entrar a asesoría");
+  assert.equal(getEnterClassButtonLabel("Técnicas de Aprendizaje"), "Entrar a la clase");
 
   const blocks = [
     { id: "mon", dayOfWeek: 1, startTime: "18:00", endTime: "20:00", customTitle: "Lectura" },

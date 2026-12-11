@@ -82,6 +82,14 @@ export function formatTimeUntilClass(
   return h > 0 ? `en ${d} d ${h} h` : `en ${d} d`;
 }
 
+export function getEnterClassButtonLabel(title: string | null | undefined): string {
+  const clean = (title || "").toLowerCase();
+  if (/asesor[ií]a/.test(clean)) {
+    return "Entrar a asesoría";
+  }
+  return "Entrar a la clase";
+}
+
 export function getScheduleDayLabel(dayOfWeek: number, dayOffset: number): string {
   if (dayOffset === 0) return "Hoy";
   if (dayOffset === 1) return "Mañana";
