@@ -134,3 +134,128 @@ export function filterTranscriptSegmentsByQuery(
 
   return { segments: matched, matchCount };
 }
+
+export interface AlbumSessionInput {
+  id: string;
+  subjectId: string;
+  title: string;
+  date: Date | string;
+  audioCapsules?: SessionAudioCapsuleViewItem[];
+  videoClipsCount?: number;
+  _count?: {
+    videoClips?: number;
+    audioCapsules?: number;
+  };
+  subject?: {
+    id: string;
+    name: string;
+    emoji: string;
+    color: string;
+  };
+}
+
+export interface SubjectAlbumMeta {
+  id: string;
+  name: string;
+  emoji: string;
+  color: string;
+}
+
+export interface SubjectSessionAlbum<TSession extends AlbumSessionInput = AlbumSessionInput> {
+  subjectId: string;
+  subjectName: string;
+  subjectEmoji: string;
+  subjectColor: string;
+  sessions: Array<TSession & { episodeNumber: number }>;
+  sessionCount: number;
+  audioCount: number;
+  clipsCount: number;
+  totalAudioSeconds: number;
+  latestDate: Date | string;
+  latestSessionTitle: string;
+}
+
+function toEpochMs(value: Date | string): number {
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Agrupa las sesiones de clase en álbumes separados por materia,
+ * asignando número cronológico de episodio (1..N) y ordenando de más reciente a más antigua.
+ */
+export function buildSubjectSessionAlbums<TSession extends AlbumSessionInput>(
+  sessions: TSession[],
+  subjects: SubjectAlbumMeta[] = []
+): Array<SubjectSessionAlbum<TSession>> {
+  if (!sessions || sessions.length === 0) return [];
+
+  const subjectMap = new Map<string, SubjectAlbumMeta>();
+  for (const sub of subjects) {
+    subjectMap.set(sub.id, sub);
+  }
+
+  const grouped = new Map<string, TSession[]>();
+  for (const s of sessions) {
+    const list = grouped.get(s.subjectId);
+    if (list) list.push(s);
+    else grouped.set(s.subjectId, [s]);
+  }
+
+  const albums: Array<SubjectSessionAlbum<TSession>> = [];
+
+  for (const [subjectId, items] of grouped.entries()) {
+    const meta = subjectMap.get(subjectId) ?? items[0]?.subject;
+    const subjectName = meta?.name || "Materia";
+    const subjectEmoji = meta?.emoji || "📚";
+    const subjectColor = meta?.color || "#007AFF";
+
+    // Orden cronológico ascendente para numerar episodios del 1 al N
+    const asc = [...items].sort((a, b) => toEpochMs(a.date) - toEpochMs(b.date));
+    const numberedDesc = asc
+      .map((item, idx) => ({
+        ...item,
+        episodeNumber: idx + 1,
+      }))
+      .reverse();
+
+    let audioCount = 0;
+    let clipsCount = 0;
+    let totalAudioSeconds = 0;
+
+    for (const s of numberedDesc) {
+      const primaryAudio = pickPrimaryAudioCapsule(s.audioCapsules);
+      if (primaryAudio) {
+        audioCount += 1;
+        if (Number.isFinite(primaryAudio.durationSeconds) && primaryAudio.durationSeconds > 0) {
+          totalAudioSeconds += primaryAudio.durationSeconds;
+        }
+      }
+      clipsCount += Math.max(0, s.videoClipsCount ?? s._count?.videoClips ?? 0);
+    }
+
+    const latest = numberedDesc[0];
+
+    albums.push({
+      subjectId,
+      subjectName,
+      subjectEmoji,
+      subjectColor,
+      sessions: numberedDesc,
+      sessionCount: numberedDesc.length,
+      audioCount,
+      clipsCount,
+      totalAudioSeconds,
+      latestDate: latest.date,
+      latestSessionTitle: latest.title,
+    });
+  }
+
+  albums.sort((a, b) => {
+    const dateDiff = toEpochMs(b.latestDate) - toEpochMs(a.latestDate);
+    if (dateDiff !== 0) return dateDiff;
+    return a.subjectName.localeCompare(b.subjectName);
+  });
+
+  return albums;
+}

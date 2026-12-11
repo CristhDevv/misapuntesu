@@ -1314,3 +1314,184 @@ textarea {
     font-size: 16px;
   }
 }
+
+/* ============================================================================
+   BIBLIOTECA 3D DE ÁLBUMES + VINILO GIRATORIO Y CASCADAS (SESIONES)
+   ============================================================================ */
+
+.vinyl-album-stage {
+  perspective: 1100px;
+}
+
+.vinyl-album-card {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(0px);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.vinyl-album-stage:hover .vinyl-album-card {
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-6px);
+}
+
+.vinyl-album-glare {
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 50%),
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.14) 35%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 280ms ease-out;
+  pointer-events: none;
+}
+
+.vinyl-album-stage:hover .vinyl-album-glare {
+  opacity: 0.65;
+}
+
+.vinyl-disc {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at center, rgba(255, 255, 255, 0.12) 0 18%, transparent 19%),
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.06) 0px,
+      rgba(255, 255, 255, 0.06) 1px,
+      rgba(15, 15, 20, 0.92) 2px,
+      rgba(28, 28, 34, 0.98) 4px
+    );
+  box-shadow: 0 14px 30px -8px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transform: translateX(12%) rotate(0deg);
+  transition: transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.vinyl-disc-sheen {
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg 40deg,
+    rgba(255, 255, 255, 0.18) 65deg 85deg,
+    transparent 110deg 220deg,
+    rgba(255, 255, 255, 0.14) 245deg 265deg,
+    transparent 290deg 360deg
+  );
+  pointer-events: none;
+}
+
+.vinyl-album-stage:hover .vinyl-disc,
+.vinyl-album-stage[data-playing="true"] .vinyl-disc {
+  transform: translateX(34%) rotate(14deg);
+}
+
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vinyl-disc-rotor {
+  animation: vinyl-spin 4.5s linear infinite;
+  animation-play-state: paused;
+}
+
+.vinyl-album-stage:hover .vinyl-disc-rotor,
+.vinyl-album-stage[data-playing="true"] .vinyl-disc-rotor,
+.vinyl-disc-rotor[data-spinning="true"] {
+  animation-play-state: running;
+}
+
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce 820ms ease-in-out infinite;
+}
+
+.eq-bar-1 {
+  animation-delay: 0ms;
+}
+.eq-bar-2 {
+  animation-delay: 160ms;
+}
+.eq-bar-3 {
+  animation-delay: 320ms;
+}
+.eq-bar-4 {
+  animation-delay: 110ms;
+}
+
+@keyframes album-expand-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.album-expand-in {
+  animation: album-expand-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes episode-cascade-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.episode-cascade-in {
+  animation: episode-cascade-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+
+@keyframes dock-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.now-playing-dock-in {
+  animation: dock-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-album-card,
+  .vinyl-disc,
+  .vinyl-album-glare {
+    transition: none !important;
+  }
+  .vinyl-disc-rotor,
+  .eq-bar,
+  .album-expand-in,
+  .episode-cascade-in,
+  .now-playing-dock-in {
+    animation: none !important;
+  }
+}

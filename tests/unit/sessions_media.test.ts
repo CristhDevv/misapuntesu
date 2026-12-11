@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildSubjectSessionAlbums,
   filterTranscriptSegmentsByQuery,
   formatCompactAudioDuration,
   getClipPlaylistNav,
@@ -170,4 +171,64 @@ test("Unit - SessionsMedia: filterTranscriptSegmentsByQuery oculta LOGISTICS sin
     searchLogistics.segments.map((s) => s.startMinute),
     [0]
   );
+});
+
+test("Unit - SessionsMedia: buildSubjectSessionAlbums separa materias, numera episodios y resume totales", () => {
+  assert.deepEqual(buildSubjectSessionAlbums([], []), []);
+
+  const subjects = [
+    { id: "sub_tec", name: "Técnicas de Aprendizaje Autónomo", emoji: "🧠", color: "#AF52DE" },
+    { id: "sub_lec", name: "Lectura y Escritura", emoji: "📖", color: "#007AFF" },
+  ];
+
+  const sessions = [
+    {
+      id: "s_tec_old",
+      subjectId: "sub_tec",
+      title: "Clase 1 dic — Toma de apuntes",
+      date: new Date("2026-12-01T18:00:00Z"),
+      audioCapsules: [makeAudio({ id: "aud_t1", durationSeconds: 300 })],
+      videoClipsCount: 6,
+    },
+    {
+      id: "s_lec_only",
+      subjectId: "sub_lec",
+      title: "Clase 9 dic — Minería de evidencia",
+      date: new Date("2026-12-09T18:00:00Z"),
+      audioCapsules: [],
+      videoClipsCount: 4,
+    },
+    {
+      id: "s_tec_new",
+      subjectId: "sub_tec",
+      title: "Clase 10 dic — Aprendizaje colaborativo",
+      date: new Date("2026-12-10T18:00:00Z"),
+      audioCapsules: [makeAudio({ id: "aud_t2", durationSeconds: 275 })],
+      videoClipsCount: 7,
+    },
+  ];
+
+  const albums = buildSubjectSessionAlbums(sessions, subjects);
+  assert.equal(albums.length, 2);
+
+  // Ordenados por clase más reciente primero (10 dic antes de 9 dic)
+  assert.equal(albums[0].subjectId, "sub_tec");
+  assert.equal(albums[0].subjectName, "Técnicas de Aprendizaje Autónomo");
+  assert.equal(albums[0].sessionCount, 2);
+  assert.equal(albums[0].audioCount, 2);
+  assert.equal(albums[0].clipsCount, 13);
+  assert.equal(albums[0].totalAudioSeconds, 575);
+  assert.equal(albums[0].latestSessionTitle, "Clase 10 dic — Aprendizaje colaborativo");
+
+  // Más reciente primero en despliegue, pero episodeNumber cronológico (2 = nueva, 1 = antigua)
+  assert.equal(albums[0].sessions[0].id, "s_tec_new");
+  assert.equal(albums[0].sessions[0].episodeNumber, 2);
+  assert.equal(albums[0].sessions[1].id, "s_tec_old");
+  assert.equal(albums[0].sessions[1].episodeNumber, 1);
+
+  assert.equal(albums[1].subjectId, "sub_lec");
+  assert.equal(albums[1].sessionCount, 1);
+  assert.equal(albums[1].audioCount, 0);
+  assert.equal(albums[1].clipsCount, 4);
+  assert.equal(albums[1].sessions[0].episodeNumber, 1);
 });
