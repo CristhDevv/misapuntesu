@@ -36,3 +36,4 @@ import "./study_concepts.test";
 import "./daily_dose.test";
 import "./rpg_arena.test";
 import "./career_os.test";
+import "./knowledge_tree.test";

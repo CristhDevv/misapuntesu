@@ -14,6 +14,8 @@ import {
   FileText,
   AudioLines,
   Play,
+  GitBranch,
+  List,
 } from "lucide-react";
 import {
   formatClipSeconds,
@@ -39,6 +41,7 @@ import {
 } from "@/server/study-plan-actions";
 import { LearningGoalsCard } from "./LearningGoalsCard";
 import { OfflinePackDownloadButton } from "../offline/OfflinePackDownloadButton";
+import { SubjectKnowledgeTree } from "./SubjectKnowledgeTree";
 
 interface SubjectStudyRoadmapTabProps {
   subjectId: string;
@@ -71,6 +74,7 @@ export function SubjectStudyRoadmapTab({
 }: SubjectStudyRoadmapTabProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [viewMode, setViewMode] = useState<"tree" | "list">("tree");
   const [optimisticMastery, setOptimisticMastery] = useState<Record<string, TopicMasteryStatus>>({});
   const [optimisticUnderstood, setOptimisticUnderstood] = useState<Record<string, string[]>>({});
   const [expandedConcepts, setExpandedConcepts] = useState<Record<string, boolean>>({});
@@ -86,6 +90,14 @@ export function SubjectStudyRoadmapTab({
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
   const groupedUnits = groupTopicsByUnit(topics);
+  const liveMasteredCount = topics.filter(
+    (t) => (optimisticMastery[t.id] ?? t.masteryStatus) === "MASTERED"
+  ).length;
+  const liveStats = {
+    total: topics.length,
+    mastered: liveMasteredCount,
+    percent: topics.length === 0 ? 0 : Math.round((liveMasteredCount / topics.length) * 100),
+  };
 
   const handleSetMastery = (topicId: string, nextStatus: TopicMasteryStatus) => {
     setOptimisticMastery((prev) => ({ ...prev, [topicId]: nextStatus }));
@@ -191,30 +203,61 @@ export function SubjectStudyRoadmapTab({
                 Temario organizado de la materia
               </h3>
               <p className="text-xs text-[#636366]">
-                {stats.total > 0
-                  ? `${stats.mastered} de ${stats.total} temas dominados (${stats.percent}%)`
+                {liveStats.total > 0
+                  ? `${liveStats.mastered} de ${liveStats.total} temas dominados (${liveStats.percent}%)`
                   : "Aquí aparecerán los temas organizados por semana o unidad de esta materia."}
               </p>
             </div>
           </div>
 
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => setIsAdding((v) => !v)}
-              className="min-h-[40px] px-3.5 rounded-2xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Agregar tema</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-2xl bg-[#F2F2F7] p-1 border border-black/5">
+              <button
+                type="button"
+                onClick={() => setViewMode("tree")}
+                data-testid="roadmap-view-tree"
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  viewMode === "tree"
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
+                    : "text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                <GitBranch className="w-3.5 h-3.5 text-[#007AFF]" />
+                <span>Árbol</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                data-testid="roadmap-view-list"
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  viewMode === "list"
+                    ? "bg-white text-[#1C1C1E] shadow-2xs"
+                    : "text-[#636366] hover:text-[#1C1C1E]"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
+
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setIsAdding((v) => !v)}
+                className="min-h-[40px] px-3.5 rounded-2xl bg-[#007AFF] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Agregar tema</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {stats.total > 0 && (
+        {liveStats.total > 0 && (
           <div className="w-full h-2.5 rounded-full bg-[#F2F2F7] overflow-hidden">
             <div
               className="h-full rounded-full bg-[#34C759] transition-all duration-300"
-              style={{ width: `${stats.percent}%` }}
+              style={{ width: `${liveStats.percent}%` }}
             />
           </div>
         )}
@@ -323,8 +366,18 @@ export function SubjectStudyRoadmapTab({
         )}
       </div>
 
-      {/* Unidades y temas */}
-      {groupedUnits.length === 0 ? (
+      {/* Árbol interactivo o vista de lista clásica */}
+      {viewMode === "tree" ? (
+        <SubjectKnowledgeTree
+          topics={topics}
+          optimisticMastery={optimisticMastery}
+          optimisticUnderstood={optimisticUnderstood}
+          isPending={isPending}
+          onSetMastery={handleSetMastery}
+          onToggleConcept={handleToggleRoadmapConcept}
+          onOpenClip={setActiveClip}
+        />
+      ) : groupedUnits.length === 0 ? (
         <div className="apple-card p-6 rounded-3xl border border-black/5 bg-white text-center text-xs text-[#8E8E93]">
           No hay temas cargados todavía. Cuando agregues uno arriba o se sincronice el programa, verás aquí tu ruta ordenada por semanas.
         </div>

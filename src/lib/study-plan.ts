@@ -61,6 +61,7 @@ export interface StudyTopicViewItem {
   subjectId: string;
   cohortId: string | null;
   externalKey: string | null;
+  parentExternalKey?: string | null;
   unitLabel: string;
   orderIndex: number;
   title: string;
@@ -237,6 +238,16 @@ export function computeGoalProgressPercent(currentValue: number, targetValue: nu
   return Math.min(100, Math.round((current / target) * 100));
 }
 
+export function extractUnitChronologicalOrder(unitLabel: string): number {
+  const clean = (unitLabel || "").trim().toLowerCase();
+  if (!clean || clean === "general" || clean === "otros") return 9999;
+  const match = clean.match(/(?:semana|sem\.?|unidad|m[oó]dulo|corte|tema|bloque)\s*#?\s*(\d+)/i);
+  if (match) return Number(match[1]) || 0;
+  const anyNum = clean.match(/(\d+)/);
+  if (anyNum) return 100 + (Number(anyNum[1]) || 0);
+  return 5000;
+}
+
 export function groupTopicsByUnit<T extends { unitLabel: string; orderIndex: number }>(
   topics: T[]
 ): Array<{ unitLabel: string; items: T[] }> {
@@ -248,7 +259,18 @@ export function groupTopicsByUnit<T extends { unitLabel: string; orderIndex: num
     list.push(t);
     map.set(label, list);
   }
-  return Array.from(map.entries()).map(([unitLabel, items]) => ({ unitLabel, items }));
+  return Array.from(map.entries())
+    .map(([unitLabel, items]) => ({
+      unitLabel,
+      items,
+      sortKey: extractUnitChronologicalOrder(unitLabel),
+      minOrder: Math.min(...items.map((i) => i.orderIndex)),
+    }))
+    .sort((a, b) => {
+      if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey;
+      return a.minOrder - b.minOrder;
+    })
+    .map(({ unitLabel, items }) => ({ unitLabel, items }));
 }
 
 export function computeTaskReadiness(

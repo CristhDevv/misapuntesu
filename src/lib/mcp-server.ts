@@ -929,6 +929,10 @@ const MCP_TOOLS: McpToolDef[] = [
         subjectId: { type: "string" },
         topicId: { type: "string" },
         externalKey: { type: "string", description: "Clave estable del campus (ej. sem2_falacias)" },
+        parentExternalKey: {
+          type: ["string", "null"],
+          description: "Clave opcional (externalKey) de un tema previo del cual depende este nodo en el árbol",
+        },
         unitLabel: { type: "string", description: "Ej. Semana 2 / Unidad 1" },
         orderIndex: { type: "number" },
         title: { type: "string" },
@@ -1015,6 +1019,7 @@ const MCP_TOOLS: McpToolDef[] = [
             type: "object",
             properties: {
               externalKey: { type: "string" },
+              parentExternalKey: { type: ["string", "null"] },
               unitLabel: { type: "string" },
               orderIndex: { type: "number" },
               title: { type: "string" },
@@ -1767,6 +1772,10 @@ async function upsertSingleStudyTopicForMcp(
   const externalKey = normalizeExternalKey(
     input.externalKey ? String(input.externalKey) : null
   );
+  const parentExternalKey =
+    input.parentExternalKey !== undefined
+      ? normalizeExternalKey(input.parentExternalKey ? String(input.parentExternalKey) : null)
+      : undefined;
   const resourcesJson = JSON.stringify(
     Array.isArray(input.resources)
       ? input.resources
@@ -1788,6 +1797,7 @@ async function upsertSingleStudyTopicForMcp(
     cohortId: subject.cohortId ?? null,
     userId: subject.cohortId ? null : userId,
     ...(externalKey ? { externalKey } : {}),
+    ...(parentExternalKey !== undefined ? { parentExternalKey } : {}),
     unitLabel: String(input.unitLabel || "General").trim() || "General",
     orderIndex: Math.max(0, Number(input.orderIndex ?? 0) || 0),
     title: String(input.title).trim(),

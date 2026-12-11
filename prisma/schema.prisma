@@ -644,8 +644,9 @@ model StudyTopic {
   cohort           CohortGroup?  @relation(fields: [cohortId], references: [id], onDelete: Cascade)
   userId           String?
   user             User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  externalKey      String?
-  unitLabel        String        @default("General")
+  externalKey       String?
+  parentExternalKey String?
+  unitLabel         String        @default("General")
   orderIndex       Int           @default(0)
   title            String
   learningOutcome  String        @default("")

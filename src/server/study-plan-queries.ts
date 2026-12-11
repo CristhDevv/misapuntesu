@@ -144,6 +144,7 @@ export async function getStudyTopicsForSubject(
       subjectId: row.subjectId,
       cohortId: row.cohortId,
       externalKey: row.externalKey,
+      parentExternalKey: row.parentExternalKey ?? null,
       unitLabel: row.unitLabel,
       orderIndex: row.orderIndex,
       title: row.title,
