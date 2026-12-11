@@ -525,6 +525,19 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
+    name: "delete_subject",
+    description:
+      "Elimina permanentemente una materia completa del estudiante (junto con sus temas, tareas, apuntes, notas, alertas y estados de memoria). Ideal para limpiar materias de prueba.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subjectId: { type: "string", description: "ID de la materia a eliminar" },
+        id: { type: "string", description: "Alias opcional de subjectId" },
+      },
+    },
+  },
+  {
     name: "create_note",
     description: "Crea un nuevo apunte en una materia del estudiante.",
     scope: "write",
@@ -1595,6 +1608,19 @@ const MCP_TOOLS: McpToolDef[] = [
     },
   },
   {
+    name: "delete_campus_alert",
+    description:
+      "Elimina una alerta del campus por su id o externalKey y devuelve confirmación de la alerta eliminada.",
+    scope: "delete",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID interno de la alerta" },
+        externalKey: { type: "string", description: "Clave externa (externalKey) de la alerta" },
+      },
+    },
+  },
+  {
     name: "sync_subject_grades",
     description: "Sincroniza los cortes/ítems de evaluación de una materia en una transacción y calcula la supervivencia académica.",
     scope: "write",
@@ -2469,6 +2495,88 @@ async function executeMcpTool(
         where: { id: subjectId },
         data,
       });
+    }
+
+    case "delete_subject": {
+      const subjectId = String(args.subjectId || args.id || "").trim();
+      if (!subjectId) throw new Error("subjectId es obligatorio.");
+      const access = await resolveSubjectAccess(subjectId, auth.userId);
+      if (!access || !access.canManage) {
+        throw new Error("Materia no encontrada o sin permisos para eliminar.");
+      }
+
+      const existing = await prisma.subject.findUnique({
+        where: { id: subjectId },
+        select: {
+          id: true,
+          name: true,
+          semesterLabel: true,
+          isArchived: true,
+          _count: {
+            select: {
+              notes: true,
+              tasks: true,
+              studyTopics: true,
+              grades: true,
+              campusAlerts: true,
+            },
+          },
+          videoClips: {
+            select: { storagePath: true, thumbnailPath: true },
+          },
+          audioCapsules: {
+            select: { storagePath: true },
+          },
+        },
+      });
+      if (!existing) {
+        throw new Error("Materia no encontrada.");
+      }
+
+      const clipPaths = existing.videoClips.flatMap((c) => [
+        c.storagePath,
+        c.thumbnailPath,
+      ]);
+      const audioPaths = existing.audioCapsules.map((a) => a.storagePath);
+
+      await Promise.all([
+        deleteStorageObjects(SESSION_CLIPS_BUCKET, clipPaths),
+        deleteStorageObjects(AUDIO_CAPSULES_BUCKET, audioPaths),
+      ]);
+
+      const [memoryDel, doseDel, alertDel] = await prisma.$transaction([
+        prisma.conceptMemoryState.deleteMany({
+          where: { userId: auth.userId, subjectId },
+        }),
+        prisma.dailyConceptDoseItem.deleteMany({
+          where: { userId: auth.userId, subjectId },
+        }),
+        prisma.campusAlert.deleteMany({
+          where: { userId: auth.userId, subjectId },
+        }),
+        prisma.subject.delete({
+          where: { id: subjectId },
+        }),
+      ]);
+
+      return {
+        deleted: true,
+        subject: {
+          id: existing.id,
+          name: existing.name,
+          semesterLabel: existing.semesterLabel,
+          isArchived: existing.isArchived,
+        },
+        deletedCounts: {
+          notes: existing._count.notes,
+          tasks: existing._count.tasks,
+          studyTopics: existing._count.studyTopics,
+          grades: existing._count.grades,
+          campusAlerts: Math.max(existing._count.campusAlerts, alertDel.count),
+          memoryStates: memoryDel.count,
+          doseItems: doseDel.count,
+        },
+      };
     }
 
     case "create_note": {
@@ -5088,6 +5196,48 @@ async function executeMcpTool(
           },
         },
       });
+    }
+
+    case "delete_campus_alert": {
+      const id = String(args.id || args.alertId || "").trim();
+      const rawKey = String(args.externalKey || "").trim();
+      if (!id && !rawKey) {
+        throw new Error("Debes enviar id o externalKey de la alerta.");
+      }
+
+      const candidateKeys = rawKey
+        ? Array.from(
+            new Set([rawKey, normalizeExternalKey(rawKey)].filter(Boolean) as string[])
+          )
+        : [];
+
+      const existing = id
+        ? await prisma.campusAlert.findFirst({
+            where: { id, userId: auth.userId },
+          })
+        : await prisma.campusAlert.findFirst({
+            where: {
+              userId: auth.userId,
+              externalKey: { in: candidateKeys },
+            },
+          });
+
+      if (!existing) {
+        throw new Error("Alerta del campus no encontrada.");
+      }
+
+      await prisma.campusAlert.delete({ where: { id: existing.id } });
+
+      return {
+        deleted: true,
+        alert: {
+          id: existing.id,
+          externalKey: existing.externalKey,
+          title: existing.title,
+          category: existing.category,
+          subjectId: existing.subjectId,
+        },
+      };
     }
 
     case "sync_subject_grades": {

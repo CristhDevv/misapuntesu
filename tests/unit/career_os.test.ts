@@ -299,3 +299,158 @@ test("Integration - Career OS: MCP alerts/grades/subject + acciones servidor y l
     await prisma.user.delete({ where: { id: user.id } });
   }
 });
+
+test("Integration - MCP Cleanup Tools: delete_campus_alert y delete_subject con scope y aislamiento", async () => {
+  const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+  const owner = await prisma.user.create({
+    data: {
+      name: "QA Cleanup Owner",
+      email: `qa_cleanup_owner_${suffix}@test.local`,
+      passwordHash: hashPassword("ClaveOwner123!"),
+    },
+  });
+  const intruder = await prisma.user.create({
+    data: {
+      name: "QA Cleanup Intruder",
+      email: `qa_cleanup_intruder_${suffix}@test.local`,
+      passwordHash: hashPassword("ClaveIntruder123!"),
+    },
+  });
+
+  try {
+    const ownerWriteOnly: McpAuthContext = {
+      userId: owner.id,
+      keyId: `qa-write-${suffix}`,
+      scopes: parseScopes("read,write"),
+    };
+    const ownerFull: McpAuthContext = {
+      userId: owner.id,
+      keyId: `qa-full-${suffix}`,
+      scopes: parseScopes("read,write,delete"),
+    };
+    const intruderFull: McpAuthContext = {
+      userId: intruder.id,
+      keyId: `qa-intruder-${suffix}`,
+      scopes: parseScopes("read,write,delete"),
+    };
+
+    const subject = await prisma.subject.create({
+      data: {
+        userId: owner.id,
+        name: `[PRUEBA] Jarvis Temp ${suffix}`,
+        emoji: "🧪",
+        isArchived: true,
+      },
+    });
+
+    await prisma.notePage.create({
+      data: { subjectId: subject.id, title: "Apunte Temp", freeContent: "Contenido" },
+    });
+    await prisma.taskAssignment.create({
+      data: { subjectId: subject.id, title: "Entrega Temp", dueDate: new Date("2026-12-20T00:00:00Z") },
+    });
+    const topic = await prisma.studyTopic.create({
+      data: { subjectId: subject.id, externalKey: `tmp_${suffix}`, title: "Tema Temp" },
+    });
+    await prisma.gradeItem.create({
+      data: { subjectId: subject.id, name: "Corte 1 Temp", weightPercent: 50, score: 4.0, maxScore: 5.0 },
+    });
+    await prisma.conceptMemoryState.create({
+      data: {
+        userId: owner.id,
+        topicId: topic.id,
+        subjectId: subject.id,
+        conceptId: "c_temp",
+        title: "Concepto Temp",
+        plainExplanation: "Temp",
+        nextReviewDate: "2026-12-11",
+      },
+    });
+
+    const a1 = (await callMcp(ownerFull, "upsert_campus_alert", {
+      externalKey: `test_alert_key_${suffix}`,
+      subjectId: subject.id,
+      category: "ANNOUNCEMENT",
+      title: "Alerta por externalKey",
+    })) as { id: string; externalKey: string };
+
+    const a2 = (await callMcp(ownerFull, "upsert_campus_alert", {
+      externalKey: `test_alert_id_${suffix}`,
+      subjectId: subject.id,
+      category: "FORUM",
+      title: "Alerta por id",
+    })) as { id: string; externalKey: string };
+
+    // Rechaza sin scope "delete"
+    await assert.rejects(() =>
+      callMcp(ownerWriteOnly, "delete_campus_alert", { externalKey: a1.externalKey })
+    );
+    await assert.rejects(() =>
+      callMcp(ownerWriteOnly, "delete_subject", { subjectId: subject.id })
+    );
+
+    // Rechaza aislamiento entre usuarios
+    await assert.rejects(() =>
+      callMcp(intruderFull, "delete_campus_alert", { id: a1.id })
+    );
+    await assert.rejects(() =>
+      callMcp(intruderFull, "delete_subject", { subjectId: subject.id })
+    );
+
+    // Borrar alerta por externalKey
+    const del1 = (await callMcp(ownerFull, "delete_campus_alert", {
+      externalKey: `test_alert_key_${suffix}`,
+    })) as { deleted: boolean; alert: { id: string; externalKey: string; title: string } };
+    assert.equal(del1.deleted, true);
+    assert.equal(del1.alert.id, a1.id);
+    assert.equal(del1.alert.title, "Alerta por externalKey");
+
+    // Borrar alerta por id
+    const del2 = (await callMcp(ownerFull, "delete_campus_alert", {
+      id: a2.id,
+    })) as { deleted: boolean; alert: { id: string } };
+    assert.equal(del2.deleted, true);
+    assert.equal(del2.alert.id, a2.id);
+
+    assert.equal(
+      await prisma.campusAlert.count({ where: { id: { in: [a1.id, a2.id] } } }),
+      0
+    );
+
+    // Volver a crear una alerta ligada a la materia para verificar limpieza en delete_subject
+    await callMcp(ownerFull, "upsert_campus_alert", {
+      externalKey: `linked_alert_${suffix}`,
+      subjectId: subject.id,
+      title: "Alerta ligada",
+    });
+
+    const delSubj = (await callMcp(ownerFull, "delete_subject", {
+      subjectId: subject.id,
+    })) as {
+      deleted: boolean;
+      subject: { id: string; name: string };
+      deletedCounts: {
+        notes: number;
+        tasks: number;
+        studyTopics: number;
+        grades: number;
+        campusAlerts: number;
+        memoryStates: number;
+      };
+    };
+    assert.equal(delSubj.deleted, true);
+    assert.equal(delSubj.subject.id, subject.id);
+    assert.equal(delSubj.deletedCounts.notes, 1);
+    assert.equal(delSubj.deletedCounts.tasks, 1);
+    assert.equal(delSubj.deletedCounts.studyTopics, 1);
+    assert.equal(delSubj.deletedCounts.grades, 1);
+    assert.equal(delSubj.deletedCounts.campusAlerts, 1);
+    assert.equal(delSubj.deletedCounts.memoryStates, 1);
+
+    assert.equal(await prisma.subject.count({ where: { id: subject.id } }), 0);
+    assert.equal(await prisma.campusAlert.count({ where: { subjectId: subject.id } }), 0);
+    assert.equal(await prisma.conceptMemoryState.count({ where: { subjectId: subject.id } }), 0);
+  } finally {
+    await prisma.user.deleteMany({ where: { id: { in: [owner.id, intruder.id] } } });
+  }
+});
