@@ -285,14 +285,12 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {s.episodeNumber !== undefined && (
-                <span
-                  className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold"
-                  style={{
-                    backgroundColor: `${albumMeta.color}15`,
-                    color: albumMeta.color,
-                  }}
-                >
-                  Clase {String(s.episodeNumber).padStart(2, "0")}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F2F2F7] dark:bg-white/10 text-[#1C1C1E] dark:text-[#F5F5F7] border border-black/8 dark:border-white/15">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: albumMeta.color }}
+                  />
+                  <span>Clase {String(s.episodeNumber).padStart(2, "0")}</span>
                 </span>
               )}
               {isCardPlaying && (
@@ -307,7 +305,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 text-[11px] text-[#8E8E93]">
+            <div className="flex items-center gap-2.5 text-[11px] text-[#48484A] dark:text-[#AEAEB2]">
               <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5" />
                 <span suppressHydrationWarning>{formatDate(s.date)}</span>
@@ -368,7 +366,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
             {videoClipsCount > 0 && (
               <Link
                 href={`/sessions/${s.id}#clips`}
-                className="min-h-[44px] px-3.5 rounded-2xl bg-[#AF52DE]/10 text-[#8944AB] hover:bg-[#AF52DE]/20 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-3.5 rounded-2xl bg-[#AF52DE]/12 text-[#6D28D9] dark:bg-[#BF5AF2]/22 dark:text-[#E2B8FF] hover:bg-[#AF52DE]/20 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
                 <Film className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -381,7 +379,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
 
           <Link
             href={`/sessions/${s.id}`}
-            className="min-h-[44px] px-2.5 rounded-xl text-xs font-semibold text-[#007AFF] hover:bg-[#007AFF]/10 inline-flex items-center gap-1 ml-auto"
+            className="min-h-[44px] px-2.5 rounded-xl text-xs font-semibold text-[#0055B8] dark:text-[#60A5FA] hover:bg-[#007AFF]/10 inline-flex items-center gap-1 ml-auto"
           >
             <span>Abrir clase</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -556,9 +554,10 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
 
             return (
               <div
-                className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 relative overflow-hidden"
+                className="apple-card p-5 sm:p-6 rounded-3xl border border-black/8 dark:border-white/12 relative overflow-hidden bg-white dark:bg-[#1C1C1E]"
                 style={{
-                  background: `linear-gradient(135deg, ${activeAlbum.subjectColor}1A 0%, ${activeAlbum.subjectColor}08 45%, var(--surface, #FFFFFF) 100%)`,
+                  backgroundColor: "var(--surface, #FFFFFF)",
+                  backgroundImage: `linear-gradient(135deg, ${activeAlbum.subjectColor}14 0%, transparent 55%)`,
                 }}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -583,19 +582,17 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
                     </div>
 
                     <div className="min-w-0 space-y-1">
-                      <span
-                        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold"
-                        style={{
-                          backgroundColor: `${activeAlbum.subjectColor}1A`,
-                          color: activeAlbum.subjectColor,
-                        }}
-                      >
-                        Álbum de materia
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F2F2F7] dark:bg-white/10 text-[#1C1C1E] dark:text-[#F5F5F7] border border-black/8 dark:border-white/15">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: activeAlbum.subjectColor }}
+                        />
+                        <span>Álbum de materia</span>
                       </span>
-                      <h2 className="text-lg sm:text-2xl font-bold text-[#1C1C1E] tracking-tight break-words">
+                      <h2 className="text-lg sm:text-2xl font-bold text-[#1C1C1E] dark:text-[#FFFFFF] tracking-tight break-words">
                         {activeAlbum.subjectName}
                       </h2>
-                      <p className="text-xs text-[#636366]">
+                      <p className="text-xs font-medium text-[#3A3A3C] dark:text-[#D1D1D6]">
                         {activeAlbum.sessionCount}{" "}
                         {activeAlbum.sessionCount === 1 ? "clase" : "clases"} ·{" "}
                         {activeAlbum.audioCount}{" "}
@@ -660,7 +657,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
         <aside
           data-testid="sessions-now-playing-dock"
           aria-label="Reproduciendo ahora"
-          className="now-playing-dock-in fixed bottom-[76px] md:bottom-5 left-3 right-3 md:left-[284px] md:right-6 z-40 rounded-3xl bg-white/92 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl border border-black/10 dark:border-white/10 shadow-2xl p-3.5 sm:px-5 sm:py-3.5"
+          className="now-playing-dock-in fixed bottom-[76px] md:bottom-5 left-3 right-3 md:left-[284px] md:right-6 z-40 rounded-3xl bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl border border-black/10 dark:border-white/15 shadow-2xl p-3.5 sm:px-5 sm:py-3.5"
         >
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -699,12 +696,12 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
                     )}
                     <Link
                       href={`/sessions/${activeAudio.sessionId}`}
-                      className="text-xs sm:text-sm font-bold text-[#1C1C1E] hover:text-[#007AFF] truncate"
+                      className="text-xs sm:text-sm font-bold text-[#1C1C1E] dark:text-[#FFFFFF] hover:text-[#007AFF] truncate"
                     >
                       {activeAudio.sessionTitle}
                     </Link>
                   </div>
-                  <p className="text-[11px] text-[#636366] truncate">
+                  <p className="text-[11px] text-[#3A3A3C] dark:text-[#D1D1D6] truncate">
                     {activeAudio.subjectName} · {activeAudio.capsule.title}
                   </p>
                 </div>
@@ -769,7 +766,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
 
             {/* Barra de progreso */}
             <div className="flex items-center gap-2">
-              <span className="w-9 text-right text-[11px] font-medium tabular-nums text-[#636366] shrink-0">
+              <span className="w-9 text-right text-[11px] font-medium tabular-nums text-[#3A3A3C] dark:text-[#D1D1D6] shrink-0">
                 {formatClock(currentTime)}
               </span>
               <input
@@ -782,7 +779,7 @@ export function SessionsListView({ sessions, subjects }: SessionsListViewProps) 
                 aria-label={`Progreso de ${activeAudio.capsule.title}`}
                 className="flex-1 h-1.5 cursor-pointer accent-[#007AFF]"
               />
-              <span className="w-9 text-[11px] font-medium tabular-nums text-[#636366] shrink-0">
+              <span className="w-9 text-[11px] font-medium tabular-nums text-[#3A3A3C] dark:text-[#D1D1D6] shrink-0">
                 {formatClock(duration)}
               </span>
             </div>
