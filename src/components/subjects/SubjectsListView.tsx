@@ -1,6 +1,7 @@
-"use client";
+﻿"use client";
 
 import { useMemo, useState, useTransition } from "react";
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Plus, MapPin, User, ArrowRight, Award, Archive, SlidersHorizontal } from "lucide-react";
@@ -8,6 +9,7 @@ import { APPLE_COLORS } from "@/lib/validations";
 import { createSubjectAction } from "@/server/actions";
 import { updateSubjectCareerMetaAction } from "@/server/career-actions";
 import { formatGrade } from "@/lib/utils";
+import { SubjectsSolarSystem } from "./SubjectsSolarSystem";
 
 interface SubjectListItem {
   id: string;
@@ -24,6 +26,12 @@ interface SubjectListItem {
   credits?: number;
   targetGrade?: number;
   isArchived?: boolean;
+  topicsTotal?: number;
+  topicsMastered?: number;
+  masteryPct?: number;
+  pendingTasks?: number;
+  nextDueDays?: number | null;
+  nextDueTitle?: string | null;
   _count: {
     notes: number;
     tasks: number;
@@ -78,6 +86,25 @@ export function SubjectsListView({ subjects }: SubjectsListProps) {
       (s) => !s.isArchived && (s.semesterLabel || "Semestre Actual") === selectedFilter
     );
   }, [subjects, selectedFilter]);
+
+  const solarSubjects = useMemo(
+    () =>
+      filteredSubjects.map((s) => ({
+        id: s.id,
+        name: s.name,
+        emoji: s.emoji,
+        color: s.color,
+        credits: s.credits,
+        currentAverage: s.currentAverage,
+        topicsTotal: s.topicsTotal,
+        topicsMastered: s.topicsMastered,
+        masteryPct: s.masteryPct,
+        pendingTasks: s.pendingTasks,
+        nextDueDays: s.nextDueDays,
+        nextDueTitle: s.nextDueTitle,
+      })),
+    [filteredSubjects]
+  );
 
   const openMetaModal = (sub: SubjectListItem) => {
     setEditingMetaSubject(sub);
@@ -232,101 +259,117 @@ export function SubjectsListView({ subjects }: SubjectsListProps) {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredSubjects.map((sub) => (
-            <div
-              key={sub.id}
-              className="apple-card p-5 rounded-3xl border border-black/5 hover:shadow-md transition-all flex flex-col justify-between group relative overflow-hidden"
-              style={{
-                background: `linear-gradient(135deg, ${sub.color}0D 0%, #FFFFFF 100%)`,
-              }}
-            >
-              {/* Barra superior de acento Apple */}
-              <div
-                className="absolute top-0 left-0 right-0 h-1.5"
-                style={{ backgroundColor: sub.color }}
-              />
+        <div className="space-y-5">
+          <SubjectsSolarSystem
+            subjects={solarSubjects}
+            semesterLabel={
+              selectedFilter === "ALL"
+                ? undefined
+                : selectedFilter === "ARCHIVED"
+                  ? "Archivadas"
+                  : selectedFilter
+            }
+          />
 
-              <Link href={`/subjects/${sub.id}`} className="block space-y-3.5 flex-1">
-                <div className="flex items-start justify-between gap-2 pt-1">
-                  <span className="text-3xl p-2 rounded-2xl bg-white shadow-2xs border border-black/5">
+          {/* Hangar: acceso rápido y gestión de cada materia */}
+          <div className="space-y-2.5" data-testid="subjects-hangar">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#8E8E93] px-1">
+              Hangar de materias
+            </p>
+            {filteredSubjects.map((sub, idx) => (
+              <div
+                key={sub.id}
+                data-testid="subject-hangar-row"
+                style={{ "--stagger": idx } as CSSProperties}
+                className="episode-cascade-in apple-card p-4 rounded-3xl border border-black/5 hover:shadow-md transition-all flex flex-col md:flex-row md:items-center justify-between gap-3 relative overflow-hidden"
+              >
+                <div
+                  className="absolute top-0 bottom-0 left-0 w-1.5"
+                  style={{ backgroundColor: sub.color }}
+                />
+
+                <Link
+                  href={`/subjects/${sub.id}`}
+                  className="flex items-center gap-3 min-w-0 flex-1 pl-2"
+                >
+                  <span className="text-2xl p-2 rounded-2xl bg-white shadow-2xs border border-black/5 shrink-0">
                     {sub.emoji}
                   </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm sm:text-base font-bold text-[#1C1C1E] tracking-tight truncate">
+                        {sub.name}
+                      </h3>
+                      {sub.currentAverage > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F2F2F7] text-[#1C1C1E]"
+                        >
+                          <Award className="w-3 h-3" />
+                          <span>{formatGrade(sub.currentAverage)}</span>
+                        </span>
+                      )}
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#48484A]">
+                        {sub.semesterLabel || "Semestre Actual"} · {sub.credits ?? 3} cr.
+                      </span>
+                    </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/80 border border-black/5 text-[#8E8E93]">
-                      {sub.semesterLabel || "Semestre Actual"} · {sub.credits ?? 3} cr.
-                    </span>
-                    {sub.currentAverage > 0 && (
-                      <div
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold"
-                        style={{
-                          backgroundColor: `${sub.color}15`,
-                          color: sub.color,
-                        }}
-                      >
-                        <Award className="w-3.5 h-3.5" />
-                        <span>{formatGrade(sub.currentAverage)}</span>
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-full max-w-[220px] rounded-full bg-black/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${sub.masteryPct ?? 0}%`,
+                            backgroundColor: sub.color,
+                          }}
+                        />
                       </div>
-                    )}
+                      <span className="text-[11px] font-semibold text-[#3A3A3C]">
+                        {sub.masteryPct ?? 0}% del temario
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#48484A]">
+                      <span>
+                        {sub._count.notes} {sub._count.notes === 1 ? "apunte" : "apuntes"}
+                      </span>
+                      <span>
+                        {sub.pendingTasks ?? 0}{" "}
+                        {(sub.pendingTasks ?? 0) === 1 ? "entrega pendiente" : "entregas pendientes"}
+                      </span>
+                      {sub.teacherName && (
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <User className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{sub.teacherName}</span>
+                        </span>
+                      )}
+                      {sub.defaultRoom && (
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{sub.defaultRoom}</span>
+                        </span>
+                      )}
+                      {sub.hardCount > 0 && (
+                        <span className="font-semibold text-red-600">🔴 {sub.hardCount}</span>
+                      )}
+                      {sub.readyCount > 0 && (
+                        <span className="font-semibold text-emerald-600">🟢 {sub.readyCount}</span>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </Link>
 
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-[#1C1C1E] group-hover:text-[#007AFF] transition-colors tracking-tight truncate">
-                    {sub.name}
-                  </h3>
-
-                  <div className="flex flex-col gap-1 text-xs text-[#8E8E93] pt-1">
-                    {sub.teacherName && (
-                      <span className="flex items-center gap-1.5 truncate">
-                        <User className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{sub.teacherName}</span>
-                      </span>
-                    )}
-                    {sub.defaultRoom && (
-                      <span className="flex items-center gap-1.5 truncate">
-                        <MapPin className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{sub.defaultRoom}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </Link>
-
-              {/* Métricas del Cuaderno + Acciones de Carrera */}
-              <div className="pt-3 mt-4 border-t border-black/5 space-y-2.5">
-                <div className="flex items-center justify-between text-xs text-[#8E8E93]">
-                  <div className="flex items-center gap-3">
-                    <span className="font-medium text-[#1C1C1E]">
-                      {sub._count.notes} {sub._count.notes === 1 ? "apunte" : "apuntes"}
-                    </span>
-                    {sub.hardCount > 0 && (
-                      <span className="text-[11px] font-semibold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full">
-                        🔴 {sub.hardCount}
-                      </span>
-                    )}
-                    {sub.readyCount > 0 && (
-                      <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">
-                        🟢 {sub.readyCount}
-                      </span>
-                    )}
-                  </div>
-
+                <div className="flex flex-wrap items-center gap-1.5 md:justify-end pl-2 md:pl-0">
                   <Link
                     href={`/subjects/${sub.id}`}
-                    className="text-[#007AFF] font-semibold flex items-center gap-1 hover:translate-x-0.5 transition-transform"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#007AFF]/10 text-[#0055B8] text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#007AFF]/15 transition-colors"
                   >
                     <span>Abrir</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => openMetaModal(sub)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E8E93] hover:text-[#1C1C1E] px-2 py-1 rounded-lg hover:bg-black/5 transition-colors"
+                    className="min-h-[40px] inline-flex items-center gap-1 text-[11px] font-semibold text-[#48484A] hover:text-[#1C1C1E] px-2.5 rounded-xl hover:bg-black/5 transition-colors"
                   >
                     <SlidersHorizontal className="w-3 h-3" />
                     <span>Semestre y créditos</span>
@@ -335,15 +378,15 @@ export function SubjectsListView({ subjects }: SubjectsListProps) {
                     type="button"
                     disabled={isPending}
                     onClick={() => handleToggleArchive(sub)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8E8E93] hover:text-[#1C1C1E] px-2 py-1 rounded-lg hover:bg-black/5 transition-colors disabled:opacity-50"
+                    className="min-h-[40px] inline-flex items-center gap-1 text-[11px] font-semibold text-[#48484A] hover:text-[#1C1C1E] px-2.5 rounded-xl hover:bg-black/5 transition-colors disabled:opacity-50"
                   >
                     <Archive className="w-3 h-3" />
                     <span>{sub.isArchived ? "Restaurar" : "Archivar"}</span>
                   </button>
                 </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -35,6 +36,7 @@ import {
   isDeliverableTaskType,
   isExamTaskType,
 } from "@/lib/sessions";
+import { SOLAR_WARP_STORAGE_KEY } from "@/lib/solar-system";
 import {
   MASTERY_LEVELS,
   TASK_TYPES,
@@ -204,6 +206,18 @@ interface SubjectDetailProps {
   taskTopicsMap?: Record<string, LinkedStudyTopicSummary[]>;
 }
 
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+const DOCK_TAB_ORDER = [
+  "notes",
+  "roadmap",
+  "deliverables",
+  "tasks",
+  "sessions",
+  "grades",
+  "errors",
+] as const;
+
 export function SubjectDetailView({
   subject,
   studyRoadmap,
@@ -247,6 +261,49 @@ export function SubjectDetailView({
       setActiveTab(tabParam);
     }
   }, [tabParam]);
+
+  // Viaje warp desde el Sistema Solar + píldora deslizante del dock de pestañas
+  const [warpColor, setWarpColor] = useState<string | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const [dockPill, setDockPill] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useIsoLayoutEffect(() => {
+    try {
+      const stored = window.sessionStorage.getItem(SOLAR_WARP_STORAGE_KEY);
+      if (stored) {
+        window.sessionStorage.removeItem(SOLAR_WARP_STORAGE_KEY);
+        setWarpColor(stored);
+      }
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }, []);
+
+  useIsoLayoutEffect(() => {
+    const container = dockRef.current;
+    if (!container) return;
+    const measure = () => {
+      const buttons = container.querySelectorAll<HTMLButtonElement>("button.dock-tab");
+      const target = buttons[DOCK_TAB_ORDER.indexOf(activeTab)];
+      if (!target) return;
+      setDockPill({
+        left: target.offsetLeft,
+        top: target.offsetTop,
+        width: target.offsetWidth,
+        height: target.offsetHeight,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [activeTab]);
 
   const [isAddingError, setIsAddingError] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskDetailItem | null>(null);
@@ -506,9 +563,18 @@ export function SubjectDetailView({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
+      {warpColor && (
+        <div
+          aria-hidden="true"
+          data-testid="solar-warp-reveal"
+          className="solar-warp-reveal fixed inset-0 z-[90] pointer-events-none"
+          style={{ "--wc": warpColor } as CSSProperties}
+          onAnimationEnd={() => setWarpColor(null)}
+        />
+      )}
       {/* 1. Header de la Materia con Banner y Color Apple */}
       <div
-        className="apple-card p-5 sm:p-6 rounded-3xl border border-black/5 relative overflow-hidden space-y-4"
+        className="subject-hero-in apple-card p-5 sm:p-6 rounded-3xl border border-black/5 relative overflow-hidden space-y-4"
         style={{
           background: `linear-gradient(135deg, ${subject.color}15 0%, #FFFFFF 100%)`,
         }}
@@ -600,11 +666,15 @@ export function SubjectDetailView({
         </div>
 
         {/* Apple Segmented Control para Sub-pestañas (grid responsivo sin scroll horizontal) */}
-        <div className="segmented-control grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1 bg-[#E5E5EA] p-1 rounded-xl text-[11px] sm:text-xs font-semibold max-w-5xl">
+        <div
+          ref={dockRef}
+          data-testid="subject-dock-tabs"
+          className="dock-tabs segmented-control relative grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1 bg-[#E5E5EA] p-1 rounded-xl text-[11px] sm:text-xs font-semibold max-w-5xl"
+        >
           <button
             onClick={() => setActiveTab("notes")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "notes" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "notes" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             📝 Apuntes ({subject.notes.length})
@@ -612,52 +682,65 @@ export function SubjectDetailView({
           <button
             onClick={() => setActiveTab("roadmap")}
             data-testid="tab-roadmap-btn"
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "roadmap" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "roadmap" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             🗺️ Temario ({studyRoadmap?.topics.length || 0})
           </button>
           <button
             onClick={() => setActiveTab("deliverables")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "deliverables" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "deliverables" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             💼 Entregas ({deliverableTasks.length})
           </button>
           <button
             onClick={() => setActiveTab("tasks")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "tasks" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "tasks" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             🎯 Parciales ({examTasks.length})
           </button>
           <button
             onClick={() => setActiveTab("sessions")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "sessions" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "sessions" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             🎙️ Sesiones ({subject.sessions?.length || 0})
           </button>
           <button
             onClick={() => setActiveTab("grades")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "grades" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "grades" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             🧮 Notas ({subject.grades.length})
           </button>
           <button
             onClick={() => setActiveTab("errors")}
-            className={`py-2 px-1.5 sm:px-2.5 rounded-lg transition-all truncate text-center ${
-              activeTab === "errors" ? "bg-white text-[#1C1C1E] shadow-xs" : "text-[#8E8E93]"
+            className={`dock-tab relative z-10 py-2 px-1.5 sm:px-2.5 rounded-lg truncate text-center ${
+              activeTab === "errors" ? "text-[#1C1C1E]" : "text-[#8E8E93]"
             }`}
           >
             ⚠️ Mis errores ({subject.errorLogs?.length || 0})
           </button>
+          {dockPill && (
+            <span
+              aria-hidden="true"
+              data-testid="dock-pill"
+              className="dock-pill bg-white shadow-xs"
+              style={{
+                left: dockPill.left,
+                top: dockPill.top,
+                width: dockPill.width,
+                height: dockPill.height,
+              }}
+            />
+          )}
         </div>
       </div>
 

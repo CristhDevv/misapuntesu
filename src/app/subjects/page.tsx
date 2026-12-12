@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSubjectsList } from "@/server/queries";
+import { getSolarSubjectStats } from "@/server/solar-queries";
 import { SubjectsListView } from "@/components/subjects/SubjectsListView";
 
 export default async function SubjectsPage() {
@@ -11,9 +12,9 @@ export default async function SubjectsPage() {
   const subjects = await getSubjectsList(user.id);
   const subjectIds = subjects.map((s) => s.id);
 
-  const metaRows =
+  const [metaRows, solarStats] = await Promise.all([
     subjectIds.length > 0
-      ? await prisma.subject.findMany({
+      ? prisma.subject.findMany({
           where: { id: { in: subjectIds } },
           select: {
             id: true,
@@ -23,18 +24,27 @@ export default async function SubjectsPage() {
             isArchived: true,
           },
         })
-      : [];
+      : Promise.resolve([]),
+    getSolarSubjectStats(user.id, subjectIds),
+  ]);
 
   const metaMap = new Map(metaRows.map((m) => [m.id, m]));
 
   const enrichedSubjects = subjects.map((sub) => {
     const meta = metaMap.get(sub.id);
+    const stats = solarStats.get(sub.id);
     return {
       ...sub,
       semesterLabel: meta?.semesterLabel ?? "Semestre Actual",
       credits: meta?.credits ?? 3,
       targetGrade: meta?.targetGrade ?? 4.3,
       isArchived: meta?.isArchived ?? false,
+      topicsTotal: stats?.topicsTotal ?? 0,
+      topicsMastered: stats?.topicsMastered ?? 0,
+      masteryPct: stats?.masteryPct ?? 0,
+      pendingTasks: stats?.pendingTasks ?? 0,
+      nextDueDays: stats?.nextDueDays ?? null,
+      nextDueTitle: stats?.nextDueTitle ?? null,
     };
   });
 
